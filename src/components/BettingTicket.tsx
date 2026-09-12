@@ -1,0 +1,456 @@
+import { useMemo, useState } from 'react';
+import { Ticket, Coins, Check, AlertCircle, Bot, TrendingUp, RefreshCw, Trophy, Save } from 'lucide-react';
+import { Horse, Jockey, Race } from '../types';
+import { useLanguage } from '../context/LanguageContext';
+import { SimulationLegalNotice } from './SimulationLegalNotice';
+import { db, auth } from '../lib/firebase';
+import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import {
+  scoreField,
+  legWinPercent,
+  ticketWinPercent,
+  flattenResults,
+  type SimContext,
+  type HorseSimScore,
+} from '../utils/simulationEngine';
+
+interface Props {
+  horses: Horse[];
+  liveWeather?: any;
+  jockeys?: Jockey[];
+  selectedRace?: Race | null;
+  /** TJK sonuç scrape — soft-fail */
+  recentResults?: unknown;
+}
+
+export function BettingTicketSimulation({ horses, liveWeather, jockeys, selectedRace, recentResults }: Props) {
+  const { t, language } = useLanguage();
+  const [loginPrompt, setLoginPrompt] = useState(false);
+
+  // Aynı sanal heuristik (LiveRaceSimulation ile paylaşılan motor)
+  const fieldScores = useMemo(() => {
+    const ctx: SimContext = {
+      trackType: selectedRace?.trackType,
+      distance: selectedRace?.distance,
+      precipitation: liveWeather?.precipitation || 0,
+      jockeys,
+      recentResults: flattenResults(recentResults),
+    };
+    return scoreField(horses, ctx);
+  }, [horses, liveWeather, jockeys, selectedRace, recentResults]);
+
+  const aiAnalyzedHorses = useMemo(() => {
+    const byId = new Map<string, HorseSimScore>(fieldScores.map((s) => [s.horseId, s] as const));
+    return horses
+      .map((h) => {
+        const s = byId.get(h.id);
+        return {
+          horse: h,
+          aiScore: s?.rawScore ?? 0,
+          winPercent: s?.winPercent ?? 0,
+          odds: h.bettingHistory?.closingOdds || h.liveOdds || 5,
+        };
+      })
+      .sort((a, b) => b.aiScore - a.aiScore);
+  }, [horses, fieldScores]);
+
+  const [betFormat, setBetFormat] = useState<'pari-mutuel' | 'fixed-odds'>('pari-mutuel');
+  const [selectedHorses, setSelectedHorses] = useState<string[][]>([[], [], [], [], [], []]);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [showSimulatedTicket, setShowSimulatedTicket] = useState(false);
+  const [betAmount, setBetAmount] = useState<number>(1);
+
+  const handleFormatChange = (format: 'pari-mutuel' | 'fixed-odds') => {
+    setBetFormat(format);
+    if (format === 'fixed-odds') {
+      setSelectedHorses([[], [], [], [], [], []]);
+    } else {
+      setSelectedHorses([[], [], [], [], [], []]);
+    }
+  };
+
+  const handleAIPick = () => {
+    const newSelection: string[][] = [[], [], [], [], [], []];
+    
+    if (betFormat === 'fixed-odds') {
+      // Pick top 3 for race 1
+      const topHorses = aiAnalyzedHorses.map(h => h.horse.id).slice(0, 3);
+      newSelection[0] = topHorses;
+    } else {
+      const topHorses = aiAnalyzedHorses.map(h => h.horse.id);
+      topHorses.forEach((id, idx) => {
+        if (idx < 6) newSelection[idx] = [id]; // still distributing into 6 legs
+      });
+    }
+    setSelectedHorses(newSelection);
+    setShowSimulatedTicket(false);
+    setSaveSuccess(false);
+  };
+
+  const clearTicket = () => {
+    setSelectedHorses([[], [], [], [], [], []]);
+    setSaveSuccess(false);
+  };
+
+  const getBetType = (count: number) => {
+    switch (count) {
+      case 1: return t('ticket.betType.1');
+      case 2: return t('ticket.betType.2');
+      case 3: return t('ticket.betType.3');
+      case 4: return t('ticket.betType.4');
+      case 5: return t('ticket.betType.5');
+      case 6: return t('ticket.betType.6');
+      case 7: return t('ticket.betType.7');
+      default: return `${count} ${t('ticket.betType.combined')}`;
+    }
+  };
+
+  const toggleHorseLeg = (legIndex: number, horseId: string) => {
+    const newSelection = [...selectedHorses];
+    if (newSelection[legIndex].includes(horseId)) {
+      newSelection[legIndex] = newSelection[legIndex].filter(id => id !== horseId);
+    } else {
+      newSelection[legIndex] = [...newSelection[legIndex], horseId];
+    }
+    setSelectedHorses(newSelection);
+    setShowSimulatedTicket(false);
+    setSaveSuccess(false);
+  };
+
+  const validLegCount = selectedHorses.filter(leg => leg.length > 0).length;
+
+  const saveTicketToFirebase = async () => {
+    if (!auth.currentUser) {
+      setLoginPrompt(true);
+      return;
+    }
+    try {
+      setIsSaving(true);
+      setLoginPrompt(false);
+      await addDoc(collection(db, 'saved_tickets'), {
+        amount: betAmount,
+        cost: totalCost,
+        potentialReturn: potentialWin,
+        legs: ticketLegs,
+        odds: combinedOdds,
+        userId: auth.currentUser.uid,
+        createdAt: serverTimestamp(),
+      });
+      setSaveSuccess(true);
+    } catch (e) {
+      console.error("Error saving ticket", e);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // Heuristik kazanma % — LiveRace ile aynı scoreField (SIMULATION.md)
+  const legPercents = selectedHorses
+    .filter((leg) => leg.length > 0)
+    .map((leg) => legWinPercent(leg, fieldScores));
+  const avgProbability =
+    validLegCount > 0 ? ticketWinPercent(legPercents).toFixed(1) : '0.0';
+
+  const getLegCombinations = () => {
+    const validLegs = selectedHorses.filter(leg => leg.length > 0);
+    if (validLegs.length === 0) return 0;
+    return validLegs.reduce((acc, leg) => acc * leg.length, 1);
+  };
+
+  const totalCostNumber = betAmount;
+  const totalCost = totalCostNumber.toFixed(2);
+  
+  const combinedOdds = validLegCount > 0 
+    ? selectedHorses.filter(leg => leg.length > 0).reduce((acc, leg) => {
+        const avgLegOdd = leg.reduce((sum, id) => {
+          const horse = horses.find(h => h.id === id);
+          return sum + (horse ? horse.bettingHistory.closingOdds : 0);
+        }, 0) / leg.length;
+        return acc * avgLegOdd;
+      }, 1).toFixed(2)
+    : "0.00";
+
+  const numCombinations = Math.max(1, getLegCombinations());
+  const unitStake = totalCostNumber / numCombinations;
+  const potentialWin = (parseFloat(combinedOdds) * unitStake).toFixed(2);
+
+  const playTicket = () => {
+    if (validLegCount === 0) return;
+    setIsPlaying(true);
+    
+    setTimeout(() => {
+      setIsPlaying(false);
+      setShowSimulatedTicket(true);
+    }, 1500);
+  };
+
+  // Generate legs for the ticket
+  const ticketLegs = selectedHorses.map((leg, index) => {
+    if (leg.length === 0) return null;
+    const selectedNames = leg.map(id => {
+      const horse = horses.find(h => h.id === id);
+      return horse?.name || t('ticket.unknown');
+    }).join(', ');
+    
+    return {
+      leg: index + 1,
+      horseName: selectedNames
+    };
+  }).filter(Boolean);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1 px-2">
+        <h2 className="text-2xl font-black text-gray-900 tracking-tight">{t('ticket.header')}</h2>
+        <p className="text-gray-500 font-medium">{t('ticket.headerDesc')}</p>
+        <SimulationLegalNotice variant="inline" className="mt-2" />
+      </div>
+      
+      <div className="bg-amber-50 rounded-3xl border border-amber-200 p-6 shadow-sm flex flex-col relative overflow-hidden">
+        <div className="absolute top-0 right-0 p-12 opacity-5 pointer-events-none text-amber-900">
+          <Ticket size={160} />
+        </div>
+      
+      <div className="flex items-center justify-between mb-6 relative z-10">
+        <div>
+          <h3 className="font-black text-gray-900 flex items-center gap-2 text-xl">
+            <Ticket size={24} className="text-amber-500" />
+            {t('ticket.title')}
+          </h3>
+          <p className="text-sm font-medium text-amber-700/80 mt-1">{t('ticket.subtitle')}</p>
+        </div>
+        <button 
+          onClick={handleAIPick}
+          className="bg-white border border-amber-200 text-amber-700 hover:bg-amber-100 font-bold px-4 py-2 rounded-xl text-sm flex items-center gap-2 transition shadow-sm"
+        >
+          <Bot size={16} />
+          <span>{betFormat === 'pari-mutuel' ? t('ticket.aiPicksPariMutuel') : t('ticket.aiPicksFixed')}</span>
+        </button>
+      </div>
+
+      <div className="flex gap-2 mb-6 relative z-10 bg-white/50 p-1.5 rounded-2xl border border-amber-200">
+        <button 
+          onClick={() => handleFormatChange('pari-mutuel')}
+          className={`flex-1 py-3 rounded-xl font-black text-sm transition-all ${betFormat === 'pari-mutuel' ? 'bg-amber-500 text-white shadow-md' : 'text-amber-700 hover:bg-white'}`}
+        >
+          {t('ticket.pariMutuel')}
+        </button>
+        <button
+          onClick={() => handleFormatChange('fixed-odds')}
+          className={`flex-1 py-3 rounded-xl font-black text-sm transition-all ${betFormat === 'fixed-odds' ? 'bg-amber-500 text-white shadow-md' : 'text-amber-700 hover:bg-white'}`}
+        >
+          {t('ticket.fixedOdds')}
+        </button>
+      </div>
+
+      <div className="bg-white/80 backdrop-blur-sm border border-amber-100 rounded-2xl p-4 mb-6 relative z-10">
+        <div className="flex justify-between items-center mb-4">
+          <h4 className="font-bold text-indigo-900">{t('ticket.create')}</h4>
+          <button 
+            onClick={clearTicket}
+            className="text-xs font-bold text-rose-500 hover:bg-rose-50 px-3 py-1.5 rounded-lg transition"
+          >
+            {t('ticket.clear')}
+          </button>
+        </div>
+        <div className="space-y-3">
+          {selectedHorses.map((legSelections, index) => {
+            if (betFormat === 'fixed-odds' && index > 0) return null; // Sabit ihtimalli için sadece 1 yarış göster
+
+            return (
+              <div key={index} className={`flex flex-col md:flex-row items-start md:items-center gap-3 p-3 rounded-xl border-2 transition-all ${legSelections.length > 0 ? 'border-amber-500 bg-amber-50 shadow-sm' : 'border-indigo-100 bg-indigo-50/50'}`}>
+                <div className="flex items-center gap-3 w-full md:w-auto md:flex-col">
+                  <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm shrink-0 ${legSelections.length > 0 ? 'bg-amber-500 text-white' : 'bg-indigo-300 text-indigo-900'}`}>
+                    {betFormat === 'fixed-odds' ? t('ticket.firstRaceShort') : index + 1}
+                  </div>
+                  {legSelections.length > 0 && (
+                    <div className="text-sm font-black text-indigo-600 block md:hidden">
+                      {legSelections.length} {t('ticket.horsesSelectedCount')}
+                    </div>
+                  )}
+                </div>
+                <div className="flex-1 w-full relative">
+                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                     {aiAnalyzedHorses.map(item => {
+                       const isSelected = legSelections.includes(item.horse.id);
+                       return (
+                         <button
+                           key={item.horse.id}
+                           onClick={() => toggleHorseLeg(index, item.horse.id)}
+                           className={`p-2 flex flex-col items-center justify-center text-center text-xs font-bold rounded-lg border transition-all overflow-hidden ${
+                             isSelected 
+                               ? 'bg-amber-500 text-white border-amber-600 shadow-md transform scale-[1.02]' 
+                               : 'bg-indigo-600 text-white border-indigo-700 hover:bg-indigo-700 hover:border-indigo-800 opacity-90 hover:opacity-100'
+                           }`}
+                         >
+                           <span className="truncate w-full block">{item.horse.name}</span>
+                           <span className={`text-[10px] mt-0.5 ${isSelected ? 'text-amber-100' : 'text-indigo-200'}`}>
+                             %{item.winPercent.toFixed(1)} · {betFormat === 'fixed-odds' ? item.odds : t('ticket.winOddsAbbr') + ' ' + Number(item.odds).toFixed(2)}
+                           </span>
+                         </button>
+                       );
+                     })}
+                   </div>
+                </div>
+                {legSelections.length > 0 && (
+                  <div className="text-sm font-black text-indigo-600 md:w-16 md:text-right hidden md:block">
+                    {legSelections.length} {t('ticket.horseCount')}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-col lg:flex-row items-center gap-6 justify-between bg-white rounded-2xl border border-amber-200 p-5 relative z-10 shadow-sm">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap w-full lg:w-auto items-center gap-4 sm:gap-6">
+          <div className="flex flex-col">
+            <span className="text-xs font-bold text-indigo-400 uppercase tracking-widest">{t('ticket.cost') || 'Kupon Bedeli'}</span>
+            <div className="flex items-center gap-1">
+              <input 
+                type="number" 
+                min="0.1"
+                step="1"
+                value={betAmount || ''} 
+                onChange={(e) => setBetAmount(parseFloat(e.target.value) || 0)}
+                className="w-20 font-black text-indigo-900 text-xl bg-transparent border-b-2 border-indigo-200 focus:border-amber-500 outline-none p-0 text-center"
+              />
+              <span className="text-sm font-bold text-indigo-400 mt-1">TL</span>
+            </div>
+            {getLegCombinations() > 1 && (
+              <div className="text-[10px] font-medium text-indigo-400 mt-1 leading-tight">{getLegCombinations()} {t('ticket.combinationsAbbr')}</div>
+            )}
+          </div>
+          <div className="w-px h-10 bg-indigo-100 hidden sm:block"></div>
+          <div className="flex flex-col">
+            <span className="text-xs font-bold text-indigo-400 uppercase tracking-widest">{t('ticket.unitPrice')} (TL)</span>
+            <div className="flex items-center gap-1">
+              <span className="font-black text-indigo-900 text-xl">{unitStake.toFixed(2)}</span>
+            </div>
+          </div>
+          <div className="w-px h-10 bg-indigo-100 hidden sm:block"></div>
+          <div className="flex flex-col">
+            <span className="text-xs font-bold text-indigo-400 uppercase tracking-widest">{t('ticket.totalOdds')}</span>
+            <span className="font-black text-indigo-600 text-xl">{combinedOdds}</span>
+          </div>
+          <div className="w-px h-10 bg-indigo-100 hidden sm:block"></div>
+          <div className="flex flex-col">
+            <span className="text-xs font-bold text-emerald-600 uppercase tracking-widest">{t('ticket.potential')}</span>
+            <span className="font-black text-emerald-600 text-xl flex items-center gap-1">{potentialWin} <span className="text-sm font-bold text-emerald-500/70">TL</span></span>
+          </div>
+        </div>
+
+        <button 
+          onClick={playTicket}
+          disabled={selectedHorses.length === 0 || isPlaying}
+          className={`w-full lg:w-auto px-8 py-3.5 rounded-xl font-black transition flex items-center justify-center gap-2 shrink-0 ${
+            selectedHorses.length === 0 
+              ? 'bg-indigo-100 text-indigo-300 cursor-not-allowed' 
+              : isPlaying 
+                ? 'bg-amber-200 text-amber-700 cursor-wait'
+                : 'bg-amber-500 text-white hover:bg-amber-600 shadow-xl shadow-amber-500/20'
+          }`}
+        >
+          {isPlaying ? (
+            <>
+              <RefreshCw size={20} className="animate-spin" />
+              {t('ticket.simulating')}
+            </>
+          ) : (
+             <>
+              <Coins size={20} />
+               {t('ticket.simBtn')}
+             </>
+          )}
+        </button>
+      </div>
+      
+      {showSimulatedTicket && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden relative pb-6 border border-indigo-200 max-h-[90vh] flex flex-col">
+            <div className="overflow-y-auto w-full">
+              <div className="bg-[#FFFFD0] p-6 border-b-2 border-dashed border-indigo-300 relative text-center">
+                <div className="font-mono font-black text-indigo-900 text-xl tracking-widest border-b border-indigo-200 pb-2 mb-2 inline-block">{t('ticket.simTitle')}</div>
+                <div className="mb-3 text-left">
+                  <SimulationLegalNotice variant="inline" className="bg-slate-900 text-[11px]" />
+                </div>
+                <div className="text-base font-mono font-black text-indigo-900 mb-1">{t('ticket.date')}: {new Date().toLocaleDateString(language === 'tr' ? 'tr-TR' : language === 'en' ? 'en-US' : 'es-ES')}</div>
+                <div className="text-base font-mono font-black text-indigo-900 mb-4">{t('ticket.serialNo')}: {Math.random().toString(36).substring(2, 10).toUpperCase()}</div>
+                
+                <div className="bg-white/90 rounded-xl p-4 text-left border border-indigo-200 shadow-sm">
+                  <div className="font-black text-indigo-900 mb-3 border-b border-indigo-200 pb-2 text-base uppercase tracking-wide">{t('ticket.betType')}: {getBetType(selectedHorses.length)}</div>
+                  {ticketLegs.map(leg => (
+                    <div key={leg.leg} className="flex justify-between items-center py-2.5 border-b border-indigo-100 last:border-0 font-mono text-base">
+                      <span className="font-black text-indigo-900 shrink-0">{leg.leg}. {t('ticket.leg')}</span>
+                      <span className="font-black text-indigo-700 text-right text-sm ml-4 leading-tight">{leg.horseName}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              
+              <div className="p-6 bg-white text-center pb-8 relative shrink-0">
+                <div className="flex justify-between items-center bg-indigo-50 rounded-xl p-4 border border-indigo-100 mb-6 shadow-inner">
+                  <div className="text-left">
+                    <div className="text-sm font-black text-indigo-900 uppercase tracking-wider mb-1">{t('ticket.winProb')}</div>
+                    <div className="text-3xl font-black text-emerald-600">%{avgProbability}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-sm font-black text-indigo-900 uppercase tracking-wider mb-1">{t('ticket.maxWin')}</div>
+                    <div className="text-xl font-black text-indigo-700">{potentialWin} TL</div>
+                  </div>
+                </div>
+                
+                {loginPrompt && (
+                  <div className="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm font-medium">
+                    {t('auth.loginRequired')}
+                  </div>
+                )}
+
+                <div className="flex gap-2">
+                  <button 
+                    onClick={saveTicketToFirebase}
+                    disabled={isSaving || saveSuccess}
+                    className={`w-full py-3 rounded-xl font-bold transition shadow-md flex items-center justify-center gap-2 ${
+                       saveSuccess 
+                        ? 'bg-emerald-500 text-white' 
+                        : 'bg-white border-2 border-indigo-900 text-indigo-900 hover:bg-indigo-50'
+                    }`}
+                  >
+                    {saveSuccess ? (
+                      <><Check size={18} /> {t('ticket.saved')}</>
+                    ) : isSaving ? (
+                      <><RefreshCw size={18} className="animate-spin" /> {t('ticket.saving')}</>
+                    ) : (
+                      <><Save size={18} /> {t('ticket.save')}</>
+                    )}
+                  </button>
+                  <button 
+                    onClick={() => {
+                      setShowSimulatedTicket(false);
+                    }}
+                    className="w-full py-3 rounded-xl bg-indigo-900 text-white font-bold hover:bg-indigo-800 transition shadow-md shadow-indigo-900/20"
+                  >
+                    {t('ticket.close')}
+                  </button>
+                </div>
+              </div>
+              
+              {/* Ticket zig-zag borders at bottom */}
+              <div className="absolute bottom-0 left-0 right-0 h-4 w-full"
+                   style={{ 
+                     backgroundImage: 'radial-gradient(circle at 10px 16px, transparent 10px, #ffffff 11px)',
+                     backgroundSize: '20px 20px',
+                     backgroundPosition: '-10px -2px'
+                   }}>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+    </div>
+  );
+}

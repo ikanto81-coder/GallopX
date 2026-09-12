@@ -1,0 +1,118 @@
+import { Horse } from '../types';
+import { calculateRisk } from '../utils/riskCalculator';
+import { ShieldAlert, CheckCircle2 } from 'lucide-react';
+import { useMemo } from 'react';
+import { useLanguage } from '../context/LanguageContext';
+import { APP_IMAGES } from '../assets/images';
+
+interface Props {
+  horses: Horse[];
+  targetDistance: number | 'all';
+  targetTrackType: 'all' | 'Çim' | 'Kum' | 'Sentetik';
+  selectedId?: string | null;
+  onSelect: (id: string) => void;
+  limit?: number;
+}
+
+export function HorseList({ horses, targetDistance, targetTrackType, selectedId, onSelect, limit }: Props) {
+  const { t } = useLanguage();
+
+  const getRiskColor = (score: number) => {
+    if (score > 66) return 'text-red-700 bg-red-50 border border-red-100';
+    if (score > 33) return 'text-amber-700 bg-amber-50 border border-amber-100';
+    return 'text-emerald-700 bg-emerald-50 border border-emerald-100';
+  };
+
+  const getConfColor = (score: number) => {
+    if (score > 66) return 'text-emerald-700 bg-emerald-50 border border-emerald-100';
+    if (score > 33) return 'text-amber-700 bg-amber-50 border border-amber-100';
+    return 'text-red-700 bg-red-50 border border-red-100';
+  };
+
+  const sortedHorses = useMemo(() => {
+    let sorted = [...horses]
+      .map(horse => {
+        const analysis = calculateRisk(horse, targetDistance, targetTrackType, t);
+        return { horse, analysis };
+      })
+      .sort((a, b) => a.analysis.riskScore - b.analysis.riskScore); // Düşük riskli atlar üstte
+      
+    if (limit) {
+      sorted = sorted.slice(0, limit);
+    }
+    return sorted;
+  }, [horses, targetDistance, targetTrackType, t, limit]);
+
+  return (
+    <div className="flex flex-col gap-4">
+      {sortedHorses.map(({ horse, analysis }) => {
+        const mainInsight = analysis.explanation.pros.length > 0 
+          ? { text: `+ ${analysis.explanation.pros[0]}`, isPro: true }
+          : analysis.explanation.cons.length > 0 
+            ? { text: `- ${analysis.explanation.cons[0]}`, isPro: false }
+            : null;
+
+        return (
+          <button
+            key={horse.id}
+            onClick={() => onSelect(horse.id)}
+            className={`group flex text-left p-4 rounded-2xl border-2 transition-all duration-300 ease-out outline-none ${
+              selectedId === horse.id
+                ? 'border-indigo-500 bg-indigo-50/60 shadow-md ring-4 ring-indigo-50/50'
+                : 'border-transparent bg-white shadow-sm hover:border-indigo-200 hover:shadow-xl hover:-translate-y-1'
+            }`}
+          >
+            {/* Image Section */}
+            <div className="w-24 sm:w-28 shrink-0 rounded-xl overflow-hidden bg-gray-50 mr-4 border border-gray-100 flex items-center justify-center relative p-1">
+              <img 
+                referrerPolicy="no-referrer"
+                src={APP_IMAGES.logo} 
+                alt={horse.name} 
+                className="w-16 h-16 object-contain opacity-80" 
+              />
+            </div>
+
+            <div className="flex flex-col flex-1 min-w-0">
+              <div className="flex justify-between items-start w-full mb-3">
+                <span className="font-bold text-lg text-gray-900 leading-tight group-hover:text-indigo-700 transition-colors truncate pr-2">{horse.name}</span>
+                <span className="text-[10px] sm:text-xs font-bold bg-gray-100 text-gray-600 px-2 py-1 rounded-md shrink-0">
+                  {horse.age} {t('horse_list.age')}
+                </span>
+              </div>
+              
+              <div className="flex flex-wrap gap-2 mb-3">
+                <div className={`flex items-center gap-1 px-2 py-1 rounded-md ${getRiskColor(analysis.riskScore)}`}>
+                  <ShieldAlert size={12} className="shrink-0" />
+                  <span className="text-[10px] font-bold uppercase tracking-wider">{t('horse_list.risk')} {analysis.riskScore}</span>
+                </div>
+                <div className={`flex items-center gap-1 px-2 py-1 rounded-md ${getConfColor(analysis.confidenceScore)}`}>
+                  <CheckCircle2 size={12} className="shrink-0" />
+                  <span className="text-[10px] font-bold uppercase tracking-wider">{t('horse_list.confidence')} {analysis.confidenceScore}</span>
+                </div>
+              </div>
+
+              <div className="flex justify-between w-full text-sm text-gray-500 font-medium pb-3 mb-2 border-b border-gray-100/60">
+                <span className="flex flex-col gap-0.5 min-w-0">
+                  <span className="text-[9px] font-bold text-gray-400 uppercase tracking-widest">{t('horse_list.jockey')}</span>
+                  <span className="text-gray-900 text-[11px] sm:text-xs font-semibold truncate max-w-[80px] sm:max-w-[100px]">{horse.jockey}</span>
+                </span>
+                <span className="flex flex-col items-end gap-0.5 shrink-0">
+                  <span className="text-[9px] font-bold text-gray-400 uppercase tracking-widest">{t('horse_list.weight')}</span>
+                  <span className="text-gray-900 text-[11px] sm:text-xs font-semibold">{horse.weight} kg</span>
+                </span>
+              </div>
+              
+              {mainInsight && (
+                <div className="mt-auto">
+                  <p className={`text-[11px] font-bold truncate w-full ${mainInsight.isPro ? 'text-emerald-600' : 'text-red-500'}`}>
+                    {mainInsight.text}
+                  </p>
+                </div>
+              )}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

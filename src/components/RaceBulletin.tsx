@@ -1,0 +1,187 @@
+import { useState, useMemo } from 'react';
+import { Horse, Jockey, Race } from '../types';
+import { Layers, Search } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
+
+export type BulletinDataSource = 'tjk-api' | 'tjk-html' | 'demo' | string;
+
+interface Props {
+  horses: Horse[];
+  jockeys: Jockey[];
+  selectedRace: Race | null;
+  onNavigateToHorse: (id: string) => void;
+  dataSource?: BulletinDataSource;
+  sourceWarning?: string | null;
+}
+
+export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse, dataSource = 'demo', sourceWarning }: Props) {
+  const { t } = useLanguage();
+
+  const getFormaColor = (index: number) => {
+    const colors = [
+      'bg-red-500', 'bg-blue-500', 'bg-green-500', 'bg-yellow-500', 
+      'bg-purple-500', 'bg-pink-500', 'bg-indigo-500', 'bg-teal-500',
+      'bg-orange-500', 'bg-cyan-500', 'bg-emerald-500', 'bg-fuchsia-500'
+    ];
+    return colors[index % colors.length];
+  };
+
+  const getAgeString = (age: number) => {
+    const genders = ['y a a', 'y d a', 'y k a'];
+    return `${age}${genders[age % 3]}`;
+  };
+
+  const getRandomOwner = (id: string, name: string) => {
+    const lastChar = id.charCodeAt(id.length - 1);
+    const prefixes = ['Ali', 'Mehmet', 'Ayşe', 'Hakan', 'Selin', 'TJK', 'Can', 'Kemal', 'Zeynep'];
+    const surnames = ['Yılmaz', 'Kaya', 'Demir', 'Şahin', 'Çelik', 'Yıldız', 'Öztürk', 'Koç'];
+    return `${prefixes[lastChar % prefixes.length]} ${surnames[(lastChar * 2) % surnames.length]}`;
+  };
+
+  const getHK = (horse: Horse) => {
+    return Math.floor(horse.condition.fitness * 0.7 + horse.condition.stamina * 0.3) + 15;
+  };
+  
+  const getSon6 = (horse: Horse) => {
+    // Generate mock string like "1-34415" from horse history
+    if (!horse.history || horse.history.length === 0) return '0-00000';
+    let positions = horse.history.slice(0, 6).map(h => h.position <= 9 && h.position > 0 ? h.position : '0').join('');
+    // Ensure length 6
+    while(positions.length < 6) positions += Math.floor(Math.random() * 9 + 1);
+    return `${positions.substring(0, 1)}-${positions.substring(1, 6)}`;
+  };
+
+  if (!selectedRace) {
+    return (
+      <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center flex flex-col items-center justify-center min-h-[400px]">
+        <Layers size={48} className="text-gray-300 mb-4" />
+        <h3 className="text-xl font-bold text-gray-500">Program Bulunamadı</h3>
+        <p className="text-gray-400 mt-2">Lütfen yukarıdan bir yarış seçiniz.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-white rounded-3xl border border-gray-200 shadow-sm overflow-hidden flex flex-col">
+      <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-gray-50 flex-wrap gap-4">
+        <div>
+          <h2 className="text-xl font-black text-gray-900 flex items-center gap-2">
+            <Layers className="text-indigo-600" />
+            {t('bulletin.title')}
+          </h2>
+          <p className="text-sm font-medium text-gray-500 mt-1">{t('bulletin.subtitle')}</p>
+        </div>
+        {(() => {
+          const src = dataSource || 'demo';
+          const isDemo = src === 'demo';
+          const isHtml = src === 'tjk-html';
+          const label = isDemo
+            ? t('bulletin.sourceDemo')
+            : isHtml
+              ? t('bulletin.sourceHtml')
+              : t('bulletin.sourceApi');
+          const color = isDemo
+            ? 'bg-amber-100 text-amber-800 border-amber-200'
+            : 'bg-emerald-100 text-emerald-700 border-emerald-200';
+          const dot = isDemo ? 'bg-amber-500' : 'bg-emerald-500 animate-pulse';
+          return (
+            <div className={`flex flex-col items-end gap-1`}>
+              <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold border ${color}`}>
+                <div className={`w-2 h-2 rounded-full ${dot}`}></div>
+                {label}
+              </div>
+              {sourceWarning ? (
+                <span className="text-[10px] text-amber-600 max-w-[220px] text-right leading-tight">{sourceWarning}</span>
+              ) : null}
+            </div>
+          );
+        })()}
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm text-left">
+          <thead className="bg-[#124d77] text-white font-bold text-xs uppercase shadow-inner block md:table-header-group">
+            <tr className="block md:table-row border-b md:border-none border-blue-800">
+              <th className="px-3 py-3 text-center w-12 hidden md:table-cell">{t('bulletin.no')}</th>
+              <th className="px-3 py-3 text-center hidden md:table-cell">{t('bulletin.forma')}</th>
+              <th className="px-4 py-3">{t('bulletin.horseName')}</th>
+              <th className="px-2 py-3">{t('bulletin.age')}</th>
+              <th className="px-2 py-3 text-center">{t('bulletin.weight')}</th>
+              <th className="px-4 py-3">{t('bulletin.jockey')}</th>
+              <th className="px-4 py-3 hidden lg:table-cell">{t('bulletin.owner')}</th>
+              <th className="px-4 py-3 hidden sm:table-cell">{t('bulletin.trainer')}</th>
+              <th className="px-3 py-3 font-mono text-center">{t('bulletin.last6')}</th>
+              <th className="px-2 py-3 text-center">{t('bulletin.hk')}</th>
+              <th className="px-3 py-3 text-center font-black">{t('bulletin.agf')}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100 block md:table-row-group">
+            {horses.map((horse, idx) => (
+              <tr 
+                key={horse.id} 
+                className="hover:bg-indigo-50/50 transition-colors cursor-pointer block md:table-row py-2 md:py-0"
+                onClick={() => onNavigateToHorse(horse.id)}
+              >
+                <td className="px-3 py-4 text-center font-black text-gray-600 md:table-cell hidden">
+                  {idx + 1}
+                </td>
+                <td className="px-3 py-4 md:flex justify-center items-center h-full hidden">
+                  <div className={`w-8 h-8 rounded-full ${getFormaColor(idx)} border-2 border-white shadow-sm flex-shrink-0`}></div>
+                </td>
+                <td className="px-4 py-2 md:py-4 flex md:table-cell items-center justify-between">
+                  {/* Mobile header view */}
+                  <div className="md:hidden flex items-center gap-2 mb-1">
+                    <span className="font-black text-gray-600 text-xs bg-gray-100 px-1.5 py-0.5 rounded">{idx + 1}</span>
+                    <div className={`w-4 h-4 rounded-full ${getFormaColor(idx)} border border-gray-300`}></div>
+                  </div>
+                  {/* Name value */}
+                  <div>
+                    <span className="font-extrabold text-[#113a5d] text-base hover:text-indigo-600 truncate max-w-[150px] inline-block">{horse.name}</span>
+                  </div>
+                </td>
+                <td className="px-4 py-1 md:py-4 md:table-cell text-gray-600 font-medium">
+                  <span className="md:hidden text-xs text-gray-400 font-normal w-16 inline-block">{t('bulletin.age')}:</span>
+                  {getAgeString(horse.age)}
+                </td>
+                <td className="px-4 py-1 md:py-4 md:table-cell text-center font-bold text-gray-800">
+                  <span className="md:hidden inline-block w-16 text-left text-xs text-gray-400 font-normal">{t('bulletin.weight')}:</span>
+                  {horse.weight}
+                </td>
+                <td className="px-4 py-1 md:py-4 md:table-cell">
+                  <span className="md:hidden inline-block w-16 text-left text-xs text-gray-400 font-normal">{t('bulletin.jockey')}:</span>
+                  <span className="font-bold text-indigo-700">{horse.jockey}</span>
+                  {idx === 0 || idx === 3 ? <span className="ml-1 text-[10px] bg-red-100 text-red-700 px-1 rounded-sm uppercase font-bold">{t('bulletin.ap')}</span> : null}
+                </td>
+                <td className="px-4 py-1 md:py-4 hidden lg:table-cell text-gray-600 truncate max-w-[120px]">
+                  {getRandomOwner(horse.id, horse.name)}
+                </td>
+                <td className="px-4 py-1 md:py-4 hidden sm:table-cell text-gray-600 truncate max-w-[120px]">
+                  {horse.trainer}
+                </td>
+                <td className="px-4 py-1 md:py-4 font-mono font-medium text-gray-700 text-center md:table-cell text-[13px] tracking-tight whitespace-nowrap">
+                  <span className="md:hidden inline-block w-16 text-left text-xs font-sans text-gray-400 font-normal tracking-normal">{t('bulletin.last6')}:</span>
+                  {getSon6(horse)}
+                </td>
+                <td className="px-4 py-2 md:py-4 text-center md:table-cell">
+                  <span className="md:hidden inline-block w-16 text-left text-xs text-gray-400 font-normal">{t('bulletin.hk')}:</span>
+                  <span className="bg-gray-100 text-gray-700 px-2 py-0.5 rounded-md font-bold text-xs ring-1 ring-gray-200">{getHK(horse)}</span>
+                </td>
+                <td className="px-4 py-2 md:py-4 text-center md:table-cell">
+                  <span className="md:hidden inline-block w-16 text-left text-xs text-gray-400 font-normal">AGF:</span>
+                  <div className="flex flex-col items-center">
+                    <span className="bg-rose-100 text-rose-700 px-2 py-0.5 rounded-md font-black text-sm w-full md:w-auto shadow-sm tracking-tight inline-flex items-center justify-center gap-1">
+                      {horse.agf ? `%${horse.agf}` : t('bulletin.notDetermined')}
+                    </span>
+                    {horse.liveOdds && (
+                      <span className="text-[10px] text-gray-500 font-bold mt-1">{t('bulletin.europe')}: {horse.liveOdds}</span>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

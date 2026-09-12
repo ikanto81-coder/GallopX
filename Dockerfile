@@ -1,0 +1,34 @@
+# GallopX Intelligence — production multi-stage image
+# Build: docker build -t gallopx-intelligence .
+# Run:  docker run -p 3000:3000 -e GEMINI_API_KEY=... -e APP_URL=https://... gallopx-intelligence
+
+# ---------- build ----------
+FROM node:20-alpine AS builder
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY . .
+# Vite client → dist/ ; esbuild server → dist/server.cjs
+RUN npm run build
+
+# ---------- runtime ----------
+FROM node:20-alpine AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV PORT=3000
+
+# Production deps only (vite stays in dependencies — server imports it at module load)
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+COPY --from=builder /app/dist ./dist
+
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+USER node
+CMD ["node", "dist/server.cjs"]

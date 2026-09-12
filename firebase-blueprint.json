@@ -1,0 +1,55 @@
+{
+  "entities": {
+    "Horse": {
+      "title": "Horse",
+      "description": "Details of a race horse",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "form": { "type": "string" },
+        "currentOdds": { "type": "number" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["name", "form", "currentOdds", "createdAt", "updatedAt"]
+    },
+    "Jockey": {
+      "title": "Jockey",
+      "description": "Details of a jockey",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "wins": { "type": "number" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["name", "wins", "createdAt", "updatedAt"]
+    },
+    "News": {
+      "title": "News",
+      "description": "News article about horse racing",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["title", "content", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "horses/{horseId}": {
+      "schema": { "$ref": "#/entities/Horse" },
+      "description": "Stores all horses"
+    },
+    "jockeys/{jockeyId}": {
+      "schema": { "$ref": "#/entities/Jockey" },
+      "description": "Stores all jockeys"
+    },
+    "news/{newsId}": {
+      "schema": { "$ref": "#/entities/News" },
+      "description": "Stores all news articles"
+    }
+  }
+}
