@@ -1,7 +1,9 @@
 /**
- * GallopX legal pages (TR + EN). Placeholders in [BRACKETS] must be filled by the seller
- * before going live — never invent personal/company data.
+ * GallopX legal pages (TR + EN). Seller data below is provided by the seller (İsmail Kanto).
  * Shared by React pages (src/components/legal) and server-side meta injection (server.ts).
+ *
+ * SUPPORT E-MAIL: set SUPPORT_EMAIL (single constant) when the support address exists;
+ * every page (seller blocks, KVKK application, cancellation/refund/complaint channels) picks it up.
  */
 
 export type LegalLang = 'tr' | 'en';
@@ -29,49 +31,48 @@ export const LEGAL_NOTICE: Record<LegalLang, string> = {
   en: 'GallopX does not offer real betting or gambling; it provides analysis and virtual simulation only. No money is wagered, no bets are placed, and no coupons are sent to TJK or any betting site.',
 };
 
-/** Every placeholder used in legal pages (for the seller's checklist). */
-export const LEGAL_PLACEHOLDERS = [
-  '[SATICI AD SOYAD / UNVAN]',
-  '[ADRES]',
-  '[VERGİ NO / TCKN]',
-  '[VERGİ DAİRESİ]',
-  '[MERSİS]',
-  '[KEP]',
-  '[TELEFON]',
-  '[DESTEK E-POSTA]',
-  '[VERBİS DURUMU]',
-  '[YETKİLİ MAHKEME İLİ]',
-  '[SUNUCU KONUMU]',
-] as const;
+/** Support e-mail — leave '' until the address exists; pages then fall back to phone + contact page. */
+export const SUPPORT_EMAIL = '';
+
+export const SELLER = {
+  nameTr: 'İsmail Kanto (gerçek kişi / şahıs)',
+  nameEn: 'İsmail Kanto (individual, sole proprietor)',
+  address: 'Fatih Mahallesi Cebir Sokak No:18A, Binkılıç, Çatalca, İstanbul, Türkiye',
+  phone: '+90 532 747 63 88',
+} as const;
+
+/** Where users can reach us (used inside sentences: "... üzerinden" / "via ..."). */
+const CONTACT_TR = SUPPORT_EMAIL
+  ? `${SUPPORT_EMAIL} e-posta adresi veya ${SELLER.phone} numaralı telefon`
+  : `${SELLER.phone} numaralı telefon ve İletişim sayfası`;
+const CONTACT_EN = SUPPORT_EMAIL
+  ? `the e-mail address ${SUPPORT_EMAIL} or phone ${SELLER.phone}`
+  : `phone ${SELLER.phone} and the Contact page`;
 
 const SELLER_BLOCK_TR = [
-  'Satıcı / Veri Sorumlusu: [SATICI AD SOYAD / UNVAN]',
-  'Adres: [ADRES]',
-  'Vergi No / TCKN: [VERGİ NO / TCKN] — Vergi Dairesi: [VERGİ DAİRESİ]',
-  'MERSİS: [MERSİS]',
-  'KEP: [KEP]',
-  'Telefon: [TELEFON]',
-  'E-posta: [DESTEK E-POSTA]',
+  `Satıcı / Veri Sorumlusu: ${SELLER.nameTr}`,
+  `Adres: ${SELLER.address}`,
+  `Telefon: ${SELLER.phone}`,
+  ...(SUPPORT_EMAIL ? [`E-posta: ${SUPPORT_EMAIL}`] : []),
+  'Vergi numarası fatura üzerinde belirtilir.',
 ];
 const SELLER_BLOCK_EN = [
-  'Seller / Data Controller: [SATICI AD SOYAD / UNVAN]',
-  'Address: [ADRES]',
-  'Tax No / Turkish ID No: [VERGİ NO / TCKN] — Tax Office: [VERGİ DAİRESİ]',
-  'MERSIS No: [MERSİS]',
-  'Registered e-mail (KEP): [KEP]',
-  'Phone: [TELEFON]',
-  'E-mail: [DESTEK E-POSTA]',
+  `Seller / Data Controller: ${SELLER.nameEn}`,
+  `Address: ${SELLER.address}`,
+  `Phone: ${SELLER.phone}`,
+  ...(SUPPORT_EMAIL ? [`E-mail: ${SUPPORT_EMAIL}`] : []),
+  'Tax number is stated on the invoice.',
 ];
 
 const PROCESSORS_TR = [
-  'Google / Firebase (Google LLC ve bağlı şirketleri): Google ile giriş (Firebase Authentication) ve hesap/uygulama verilerinin saklanması (Cloud Firestore). Sunucular yurt dışında bulunabilir.',
-  'Hostinger: Uygulama sunucusu ve barındırma (VPS). Sunucu konumu: [SUNUCU KONUMU].',
+  'Google / Firebase (Google LLC ve bağlı şirketleri): Google ile giriş (Firebase Authentication) ve hesap/uygulama verilerinin saklanması (Cloud Firestore). Firestore verileri Avrupa\'daki (eur3, çok bölgeli) Google veri merkezlerinde, kimlik doğrulama Google\'ın yurt dışındaki altyapısında işlenir.',
+  'Hostinger: Uygulama sunucusu ve barındırma (VPS). Sunucu yurt dışında, Hostinger\'ın ABD\'deki veri merkezinde bulunmaktadır.',
   'Polar (Polar Software, Inc.): Polar ile yapılan ödemelerde satıcı kaydı (merchant of record) olarak ödeme, fatura ve ilgili vergi işlemleri.',
   'iyzico ve PayTR: Lisanslı ödeme kuruluşları olarak kart ile ödeme işlemleri (kullanıldığında).',
 ];
 const PROCESSORS_EN = [
-  'Google / Firebase (Google LLC and affiliates): Google sign-in (Firebase Authentication) and storage of account/app data (Cloud Firestore). Servers may be located outside Türkiye.',
-  'Hostinger: application server and hosting (VPS). Server location: [SUNUCU KONUMU].',
+  'Google / Firebase (Google LLC and affiliates): Google sign-in (Firebase Authentication) and storage of account/app data (Cloud Firestore). Firestore data is stored in Google data centres in Europe (eur3, multi-region); authentication runs on Google infrastructure outside Türkiye.',
+  'Hostinger: application server and hosting (VPS). The server is located outside Türkiye, in a Hostinger data centre in the USA.',
   'Polar (Polar Software, Inc.): for payments made via Polar, acts as merchant of record handling payment, invoicing and related taxes.',
   'iyzico and PayTR: licensed payment institutions processing card payments (when used).',
 ];
@@ -100,7 +101,7 @@ export const LEGAL_PAGES: LegalPage[] = [
           p: [
             '6698 sayılı Kişisel Verilerin Korunması Kanunu ("KVKK") uyarınca kişisel verileriniz, veri sorumlusu sıfatıyla aşağıda bilgileri yer alan GallopX işleteni tarafından işlenmektedir.',
           ],
-          ul: [...SELLER_BLOCK_TR, 'VERBİS kayıt durumu: [VERBİS DURUMU]'],
+          ul: [...SELLER_BLOCK_TR, 'VERBİS: kayıt yükümlülüğü bulunmamaktadır.'],
         },
         {
           h: '2. İşlenen kişisel veriler',
@@ -154,7 +155,7 @@ export const LEGAL_PAGES: LegalPage[] = [
             'Kanuna aykırı işleme nedeniyle zarara uğramanız halinde zararın giderilmesini talep etme.',
           ],
           p: [
-            'Başvurularınızı [DESTEK E-POSTA] adresine kayıtlı e-postanızdan, [KEP] adresine veya [ADRES] adresine yazılı olarak iletebilirsiniz. Başvurular en geç 30 gün içinde ücretsiz sonuçlandırılır (işlemin ayrıca maliyet gerektirmesi halinde Kurul tarifesi uygulanabilir).',
+            `Başvurularınızı ${SELLER.address} adresine yazılı olarak${SUPPORT_EMAIL ? ` veya sistemimizde kayıtlı e-posta adresinizden ${SUPPORT_EMAIL} adresine` : ''} iletebilirsiniz. Sorularınız için ${SELLER.phone} numaralı telefondan da bize ulaşabilirsiniz. Başvurular en geç 30 gün içinde ücretsiz sonuçlandırılır (işlemin ayrıca maliyet gerektirmesi halinde Kurul tarifesi uygulanabilir).`,
           ],
         },
         {
@@ -180,7 +181,7 @@ export const LEGAL_PAGES: LegalPage[] = [
           p: [
             'Under Turkish Personal Data Protection Law No. 6698 ("KVKK"), your personal data is processed by the operator of GallopX as data controller, whose details are below.',
           ],
-          ul: [...SELLER_BLOCK_EN, 'VERBIS registration status: [VERBİS DURUMU]'],
+          ul: [...SELLER_BLOCK_EN, 'VERBIS (Data Controllers Registry): not subject to the registration obligation.'],
         },
         {
           h: '2. Personal data processed',
@@ -234,7 +235,7 @@ export const LEGAL_PAGES: LegalPage[] = [
             'Claim compensation for damage caused by unlawful processing.',
           ],
           p: [
-            'Send requests from your registered e-mail to [DESTEK E-POSTA], to [KEP], or in writing to [ADRES]. Requests are answered free of charge within 30 days at the latest (the Board tariff may apply if the action involves additional cost).',
+            `Send requests in writing to ${SELLER.address}${SUPPORT_EMAIL ? `, or from the e-mail address registered with us to ${SUPPORT_EMAIL}` : ''}. For questions you can also call ${SELLER.phone}. Requests are answered free of charge within 30 days at the latest (the Board tariff may apply if the action involves additional cost).`,
           ],
         },
         {
@@ -300,7 +301,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: 'Haklarınız ve iletişim',
           p: [
-            'Verilerinize erişme, düzeltme, silme ve itiraz haklarınızı [DESTEK E-POSTA] üzerinden kullanabilirsiniz. Hesabınızın silinmesini talep ettiğinizde, yasal saklama yükümlülüğü olan kayıtlar dışındaki veriler silinir.',
+            `Verilerinize erişme, düzeltme, silme ve itiraz haklarınızı ${CONTACT_TR} üzerinden veya KVKK Aydınlatma Metni\'nde belirtilen yöntemlerle kullanabilirsiniz. Hesabınızın silinmesini talep ettiğinizde, yasal saklama yükümlülüğü olan kayıtlar dışındaki veriler silinir.`,
           ],
         },
       ],
@@ -331,7 +332,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: 'Your rights and contact',
           p: [
-            'You can exercise your rights of access, correction, deletion and objection via [DESTEK E-POSTA]. If you request account deletion, data is deleted except records we must keep by law.',
+            `You can exercise your rights of access, correction, deletion and objection via ${CONTACT_EN} or by the methods described in the KVKK Privacy Notice. If you request account deletion, data is deleted except records we must keep by law.`,
           ],
         },
       ],
@@ -429,7 +430,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: '1. Taraflar ve kabul',
           p: [
-            'Bu koşullar, GallopX web sitesi ve uygulamasını ("Hizmet") kullanan kişi ("Kullanıcı") ile Hizmet\'i sunan [SATICI AD SOYAD / UNVAN] ("GallopX") arasındadır. Hizmet\'i kullanarak bu koşulları kabul etmiş olursunuz.',
+            'Bu koşullar, GallopX web sitesi ve uygulamasını ("Hizmet") kullanan kişi ("Kullanıcı") ile Hizmet\'i sunan İsmail Kanto ("GallopX") arasındadır. Hizmet\'i kullanarak bu koşulları kabul etmiş olursunuz.',
           ],
         },
         {
@@ -486,7 +487,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: '9. Uygulanacak hukuk ve uyuşmazlıklar',
           p: [
-            'Bu koşullara Türkiye Cumhuriyeti hukuku uygulanır. Tüketici uyuşmazlıklarında, Ticaret Bakanlığınca ilan edilen parasal sınırlar dahilinde yerleşim yerinizdeki veya işlemin yapıldığı yerdeki Tüketici Hakem Heyetleri ile Tüketici Mahkemeleri yetkilidir. Tüketici sıfatı taşımayan kullanıcılarla uyuşmazlıklarda [YETKİLİ MAHKEME İLİ] mahkemeleri ve icra daireleri yetkilidir.',
+            'Bu koşullara Türkiye Cumhuriyeti hukuku uygulanır. Tüketici uyuşmazlıklarında, Ticaret Bakanlığınca ilan edilen parasal sınırlar dahilinde yerleşim yerinizdeki veya işlemin yapıldığı yerdeki Tüketici Hakem Heyetleri ile Tüketici Mahkemeleri yetkilidir. Yetkili mahkeme ve icra daireleri İstanbul mahkemeleri ve icra daireleridir; tüketiciler bakımından 6502 sayılı Tüketicinin Korunması Hakkında Kanun kapsamındaki kanuni yetki kuralları saklıdır.',
           ],
         },
       ],
@@ -494,7 +495,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: '1. Parties and acceptance',
           p: [
-            'These terms are between the person using the GallopX website and app (the "Service") ("User") and [SATICI AD SOYAD / UNVAN] ("GallopX"), who provides the Service. By using the Service you accept these terms.',
+            'These terms are between the person using the GallopX website and app (the "Service") ("User") and İsmail Kanto ("GallopX"), who provides the Service. By using the Service you accept these terms.',
           ],
         },
         {
@@ -551,7 +552,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: '9. Governing law and disputes',
           p: [
-            'These terms are governed by the laws of the Republic of Türkiye. For consumer disputes, the Consumer Arbitration Committees (within the monetary limits announced by the Ministry of Trade) and Consumer Courts at your place of residence or where the transaction took place have jurisdiction. For non-consumer users, the courts and enforcement offices of [YETKİLİ MAHKEME İLİ] have jurisdiction.',
+            'These terms are governed by the laws of the Republic of Türkiye. For consumer disputes, the Consumer Arbitration Committees (within the monetary limits announced by the Ministry of Trade) and Consumer Courts at your place of residence or where the transaction took place have jurisdiction. The courts and enforcement offices of İstanbul have jurisdiction; for consumers, the statutory jurisdiction rules under Consumer Protection Law No. 6502 remain reserved.',
           ],
         },
       ],
@@ -576,7 +577,7 @@ export const LEGAL_PAGES: LegalPage[] = [
           h: '1. Abonelik iptali',
           p: [
             'Aylık ve yıllık abonelikler, siz iptal edene kadar her dönem sonunda otomatik olarak yenilenir ve her yenilemede dönem ücreti aynı ödeme aracından tahsil edilir. Aboneliğinizi dilediğiniz zaman iptal edebilirsiniz: iptal bir sonraki yenilemeyi durdurur, içinde bulunulan dönemin sonuna kadar erişiminiz devam eder ve sonraki dönem için ücret alınmaz. Ömür boyu plan tek seferlik ödemedir ve yenilenmez.',
-            'İptal için ödeme onayı e-postasındaki müşteri portalı bağlantısını (Polar ile ödemelerde) kullanabilir veya [DESTEK E-POSTA] adresine yazabilirsiniz.',
+            `İptal için ödeme onayı e-postasındaki müşteri portalı bağlantısını (Polar ile ödemelerde) kullanabilir veya ${CONTACT_TR} üzerinden bize ulaşabilirsiniz.`,
           ],
         },
         {
@@ -595,13 +596,13 @@ export const LEGAL_PAGES: LegalPage[] = [
             'Mevzuatın veya ödeme sağlayıcısının (ör. Polar iade politikası) iade öngördüğü diğer haller.',
           ],
           p: [
-            'İade talebinizi ödeme tarihi, kullandığınız e-posta ve varsa sipariş numarasıyla birlikte [DESTEK E-POSTA] adresine iletebilirsiniz. Onaylanan iadeler, ödemenin yapıldığı ödeme kuruluşu üzerinden aynı ödeme aracına yapılır; bankanıza yansıma süresi kuruluşa göre değişebilir.',
+            `İade talebinizi ödeme tarihi, kullandığınız e-posta ve varsa sipariş numarasıyla birlikte ${CONTACT_TR} üzerinden iletebilirsiniz. Onaylanan iadeler, ödemenin yapıldığı ödeme kuruluşu üzerinden aynı ödeme aracına yapılır; bankanıza yansıma süresi kuruluşa göre değişebilir.`,
           ],
         },
         {
           h: '4. Şikâyet ve başvuru yolları',
           p: [
-            'Şikâyetlerinizi öncelikle [DESTEK E-POSTA] adresine iletebilirsiniz. Tüketici olarak, parasal sınırlar dahilinde Tüketici Hakem Heyetleri\'ne veya Tüketici Mahkemeleri\'ne başvurma hakkınız saklıdır.',
+            `Şikâyetlerinizi öncelikle ${CONTACT_TR} üzerinden veya ${SELLER.address} adresine yazılı olarak iletebilirsiniz. Tüketici olarak, parasal sınırlar dahilinde Tüketici Hakem Heyetleri\'ne veya Tüketici Mahkemeleri\'ne başvurma hakkınız saklıdır.`,
           ],
         },
       ],
@@ -610,7 +611,7 @@ export const LEGAL_PAGES: LegalPage[] = [
           h: '1. Cancelling a subscription',
           p: [
             'Monthly and annual subscriptions renew automatically at the end of each period until you cancel, and the period fee is charged to the same payment method at each renewal. You can cancel at any time: cancellation stops the next renewal, your access continues until the end of the current period and you are not charged for the next period. The lifetime plan is a one-time payment and does not renew.',
-            'To cancel, use the customer portal link in your payment confirmation e-mail (for payments via Polar) or write to [DESTEK E-POSTA].',
+            `To cancel, use the customer portal link in your payment confirmation e-mail (for payments via Polar) or contact us via ${CONTACT_EN}.`,
           ],
         },
         {
@@ -629,13 +630,13 @@ export const LEGAL_PAGES: LegalPage[] = [
             'Other cases where the law or the payment provider (e.g. Polar refund policy) provides for a refund.',
           ],
           p: [
-            'Send refund requests to [DESTEK E-POSTA] with the payment date, the e-mail used and the order number if available. Approved refunds are made via the payment provider to the original payment method; the time for it to appear depends on the provider/bank.',
+            `Send refund requests via ${CONTACT_EN} with the payment date, the e-mail used and the order number if available. Approved refunds are made via the payment provider to the original payment method; the time for it to appear depends on the provider/bank.`,
           ],
         },
         {
           h: '4. Complaints',
           p: [
-            'Please send complaints first to [DESTEK E-POSTA]. As a consumer you retain the right to apply to Consumer Arbitration Committees or Consumer Courts within the applicable monetary limits.',
+            `Please send complaints first via ${CONTACT_EN} or in writing to ${SELLER.address}. As a consumer you retain the right to apply to Consumer Arbitration Committees or Consumer Courts within the applicable monetary limits.`,
           ],
         },
       ],
@@ -695,7 +696,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: 'A.6 Şikâyet ve itiraz',
           p: [
-            'Şikâyetler [DESTEK E-POSTA], [TELEFON] veya [ADRES] üzerinden iletilebilir. Tüketici, parasal sınırlar dahilinde Tüketici Hakem Heyetleri\'ne ve Tüketici Mahkemeleri\'ne başvurabilir.',
+            `Şikâyetler ${CONTACT_TR} üzerinden veya ${SELLER.address} adresine yazılı olarak iletilebilir. Tüketici, parasal sınırlar dahilinde Tüketici Hakem Heyetleri\'ne ve Tüketici Mahkemeleri\'ne başvurabilir.`,
           ],
         },
         {
@@ -738,7 +739,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: 'Madde 7: Uyuşmazlıklar ve yürürlük',
           p: [
-            'Uyuşmazlıklarda Türkiye Cumhuriyeti hukuku uygulanır; Ticaret Bakanlığınca ilan edilen parasal sınırlar dahilinde Tüketici Hakem Heyetleri, aşan hallerde Tüketici Mahkemeleri yetkilidir. ALICI, siparişi onayladığında ön bilgilendirme formunu ve işbu sözleşmeyi okuduğunu ve kabul ettiğini beyan eder; sözleşme bu anda elektronik ortamda kurulur.',
+            'Uyuşmazlıklarda Türkiye Cumhuriyeti hukuku uygulanır; Ticaret Bakanlığınca ilan edilen parasal sınırlar dahilinde Tüketici Hakem Heyetleri, aşan hallerde Tüketici Mahkemeleri yetkilidir. Bunun dışındaki uyuşmazlıklarda İstanbul mahkemeleri ve icra daireleri yetkilidir; tüketiciler bakımından 6502 sayılı Kanun kapsamındaki kanuni yetki saklıdır. ALICI, siparişi onayladığında ön bilgilendirme formunu ve işbu sözleşmeyi okuduğunu ve kabul ettiğini beyan eder; sözleşme bu anda elektronik ortamda kurulur.',
           ],
         },
       ],
@@ -779,7 +780,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: 'A.6 Complaints',
           p: [
-            'Complaints can be sent via [DESTEK E-POSTA], [TELEFON] or [ADRES]. Consumers may apply to Consumer Arbitration Committees and Consumer Courts within the applicable monetary limits.',
+            `Complaints can be sent via ${CONTACT_EN} or in writing to ${SELLER.address}. Consumers may apply to Consumer Arbitration Committees and Consumer Courts within the applicable monetary limits.`,
           ],
         },
         {
@@ -822,7 +823,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: 'Article 7: Disputes and entry into force',
           p: [
-            'Turkish law applies. Consumer Arbitration Committees have jurisdiction within the monetary limits announced by the Ministry of Trade, and Consumer Courts above those limits. By confirming the order the BUYER declares having read and accepted the pre-contract information form and this contract; the contract is concluded electronically at that moment.',
+            'Turkish law applies. Consumer Arbitration Committees have jurisdiction within the monetary limits announced by the Ministry of Trade, and Consumer Courts above those limits. Otherwise the courts and enforcement offices of İstanbul have jurisdiction; for consumers, the statutory jurisdiction under Law No. 6502 remains reserved. By confirming the order the BUYER declares having read and accepted the pre-contract information form and this contract; the contract is concluded electronically at that moment.',
           ],
         },
       ],
@@ -905,26 +906,26 @@ export const LEGAL_PAGES: LegalPage[] = [
     h1: { tr: 'İletişim', en: 'Contact' },
     sections: {
       tr: [
-        { h: 'İletişim bilgileri', ul: SELLER_BLOCK_TR.map((s) => s.replace('Satıcı / Veri Sorumlusu', 'Unvan')) },
+        { h: 'İletişim bilgileri', ul: SELLER_BLOCK_TR.map((s) => s.replace('Satıcı / Veri Sorumlusu', 'Ad Soyad')) },
         {
           h: 'Hangi konularda yazabilirsiniz?',
           ul: [
             'Hesap ve teknik destek,',
             'Abonelik, iptal ve iade talepleri (ödeme tarihi ve e-postanızı ekleyin),',
-            'KVKK kapsamındaki başvurular (kayıtlı e-postanızdan veya KEP ile),',
+            SUPPORT_EMAIL ? 'KVKK kapsamındaki başvurular (adresimize yazılı olarak veya kayıtlı e-postanızdan),' : 'KVKK kapsamındaki başvurular (adresimize yazılı olarak),',
             'Hata bildirimi ve öneriler.',
           ],
           p: ['Taleplere genellikle birkaç iş günü içinde yanıt verilir; KVKK başvuruları en geç 30 gün içinde sonuçlandırılır.'],
         },
       ],
       en: [
-        { h: 'Contact details', ul: SELLER_BLOCK_EN.map((s) => s.replace('Seller / Data Controller', 'Name / Company')) },
+        { h: 'Contact details', ul: SELLER_BLOCK_EN.map((s) => s.replace('Seller / Data Controller', 'Name')) },
         {
           h: 'What can you contact us about?',
           ul: [
             'Account and technical support,',
             'Subscription, cancellation and refund requests (include payment date and e-mail),',
-            'Data protection (KVKK) requests (from your registered e-mail or via KEP),',
+            SUPPORT_EMAIL ? 'Data protection (KVKK) requests (in writing to our address or from your registered e-mail),' : 'Data protection (KVKK) requests (in writing to our address),',
             'Bug reports and suggestions.',
           ],
           p: ['We usually reply within a few business days; KVKK requests are answered within 30 days at the latest.'],
