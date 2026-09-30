@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from "express";
 import path from "path";
+import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import { fetchNews } from './scraper.js';
 import Stripe from 'stripe';
@@ -13,6 +14,7 @@ import {
   updateUserPlanInFirestore,
   planFromMetadata,
   claimBillingEvent,
+  patchPolarManagedUser,
   syncUserPlanExpiry,
 } from './src/lib/stripe-billing.js';
 import {
@@ -28,6 +30,27 @@ import {
   resolveClientIp,
   planLabelTr,
 } from './src/lib/paytr-billing.js';
+import {
+  polarConfigured,
+  getPolarStatus,
+  productIdForPlan as polarProductIdForPlan,
+  createPolarCheckout,
+  extractPolarGrant,
+  extractPolarSubscription,
+  classifyPolarEvent,
+  futureIsoOrNull,
+  polarServer,
+  publicClientIp,
+  verifyPolarWebhookSignature,
+} from './src/lib/polar-billing.js';
+import {
+  iyzicoConfigured,
+  getIyzicoStatus,
+  initializeSubscriptionCheckout,
+  retrieveSubscriptionCheckoutResult,
+  decodeConversationId,
+  pricingPlanRefForPlan,
+} from './src/lib/iyzico-billing.js';
 import {
   INTERNATIONAL_HORSES,
   INTERNATIONAL_JOCKEYS,
@@ -45,6 +68,21 @@ import {
   DEFAULT_NEWS_COUNTRY,
   isTurkeyCountry,
 } from './src/lib/features.js';
+import {
+  adminCredentialsConfigured,
+  getAdminEmail,
+  getAdminPassword,
+  timingSafeEqualStr,
+  createAdminToken,
+  setAdminCookie,
+  clearAdminCookie,
+  readAdminSession,
+  getClientIp,
+  checkAdminLoginRateLimit,
+  recordAdminLoginFailure,
+  clearAdminLoginRateLimit,
+  ADMIN_LOGIN_GENERIC_401,
+} from './src/lib/adminAuth.js';
 import axios from 'axios';
 
 const STATIC_HIPPODROMES = MVP_TURKEY_ONLY ? TURKEY_HIPPODROMES : HIPPODROMES;
@@ -52,9 +90,216 @@ const STATIC_HORSES = MVP_TURKEY_ONLY ? TURKEY_HORSES : INTERNATIONAL_HORSES;
 const STATIC_JOCKEYS = MVP_TURKEY_ONLY ? TURKEY_JOCKEYS : INTERNATIONAL_JOCKEYS;
 const STATIC_RACES = MVP_TURKEY_ONLY ? TURKEY_RACES : RACES;
 
+const DEFAULT_PUBLIC_APP_URL = "http://72.62.165.94:3000";
+
+/** Public site origin from APP_URL (no trailing slash). Domain switch = one env change. */
+function getPublicAppUrl(): string {
+  const raw = (process.env.APP_URL || "").trim() || DEFAULT_PUBLIC_APP_URL;
+  return raw.replace(/\/+$/, "");
+}
+
+const PUBLIC_SITEMAP_PATHS: { path: string; changefreq: string; priority: string }[] = [
+  { path: "/", changefreq: "daily", priority: "1.0" },
+  { path: "/analiz", changefreq: "weekly", priority: "0.9" },
+  { path: "/agf-analizi", changefreq: "weekly", priority: "0.85" },
+  { path: "/sanal-kupon", changefreq: "weekly", priority: "0.85" },
+];
+
+/** Path-specific title/description/FAQ for SPA index injection (crawlers + share cards). */
+const SEO_ROUTE_META: Record<
+  string,
+  { title: string; description: string; faqs: { question: string; answer: string }[] }
+> = {
+  "/analiz": {
+    title: "At Yarışı Analiz — Veri, Olasılık ve Simülasyon | GallopX",
+    description:
+      "At yarışı analiz nedir? TJK programı, form, AGF ve risk verisini nasıl okuyacağınızı öğrenin. GallopX ile eğitim, analiz ve sanal olasılık simülasyonu — gerçek bahis değildir.",
+    faqs: [
+      {
+        question: "At yarışı analiz nedir?",
+        answer:
+          "At yarışı analiz; form, jokey-antrenör istatistikleri, pist ve hava koşulları, AGF gibi göstergeleri birlikte yorumlayarak yarış alanını anlamaktır. GallopX bunu eğitim ve sanal simülasyon çerçevesinde sunar; gerçek bahis veya kumar değildir.",
+      },
+      {
+        question: "GallopX gerçek bahis sunuyor mu?",
+        answer:
+          "Hayır. GallopX gerçek bahis/kumar sunmaz; çıktılar eğitim, analiz ve sanal olasılık simülasyonudur. Para yatırılmaz; TJK veya bahis sitelerine kupon iletilmez.",
+      },
+    ],
+  },
+  "/agf-analizi": {
+    title: "AGF Analizi — AGF Nedir, Tablo Nasıl Okunur? | GallopX",
+    description:
+      "AGF analizi: AGF nedir, tablo nasıl okunur, TJK AGF ile form ve olasılık nasıl birlikte yorumlanır? GallopX eğitim ve analiz odaklı rehber — gerçek bahis değildir.",
+    faqs: [
+      {
+        question: "AGF nedir?",
+        answer:
+          "AGF, at yarışında kamuoyu veya piyasa ağırlığını yansıtan bir göstergedir; tek başına kazananı kesinleştirmez. GallopX AGF'yi form, pist ve risk verisiyle birlikte okumayı öğretir.",
+      },
+      {
+        question: "AGF analizi garantili sonuç verir mi?",
+        answer:
+          "Hayır. Hiçbir AGF veya model garantili sonuç vermez. GallopX garantili/banko dili kullanmaz; çıktılar eğitim, analiz ve sanal olasılık simülasyonudur.",
+      },
+    ],
+  },
+  "/sanal-kupon": {
+    title: "Sanal Kupon Olasılık — Simülasyon ile Senaryo Kurma | GallopX",
+    description:
+      "Sanal kupon olasılık nedir? Kupon simülasyonu ile senaryoları eğitim amaçlı nasıl kurarsınız? GallopX sanal olasılık modeli — gerçek bahis veya kumar değildir.",
+    faqs: [
+      {
+        question: "Sanal kupon nedir?",
+        answer:
+          "Sanal kupon, gerçek para veya gerçek bahis olmadan kurulan bir senaryo / olasılık egzersizidir. GallopX'te amaç eğitim ve simülasyondur; TJK veya bahis sitelerine kupon gönderilmez.",
+      },
+      {
+        question: "Kupon simülasyonu ile gerçek kupon aynı mı?",
+        answer:
+          "Hayır. Simülasyon sanal bir laboratuvardır. Gerçek bahis/kumar sunulmaz. GallopX çıktıları eğitim, analiz ve sanal olasılık simülasyonudur.",
+      },
+    ],
+  },
+};
+
+function applyAppUrlPlaceholders(html: string, base: string): string {
+  return html.split("__GALLOPX_APP_URL__").join(base);
+}
+
+function buildRobotsTxt(base: string): string {
+  return [
+    "User-agent: *",
+    "Allow: /",
+    "",
+    `Sitemap: ${base}/sitemap.xml`,
+    "",
+  ].join("\n");
+}
+
+function buildSitemapXml(base: string): string {
+  const urls = PUBLIC_SITEMAP_PATHS.map((entry) => {
+    const loc = entry.path === "/" ? `${base}/` : `${base}${entry.path}`;
+    return [
+      "  <url>",
+      `    <loc>${loc}</loc>`,
+      `    <changefreq>${entry.changefreq}</changefreq>`,
+      `    <priority>${entry.priority}</priority>`,
+      "  </url>",
+    ].join("\n");
+  }).join("\n");
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    urls,
+    "</urlset>",
+    "",
+  ].join("\n");
+}
+
+function injectRouteSeo(html: string, pathname: string, base: string): string {
+  const normalized = (pathname || "/").replace(/\/+$/, "") || "/";
+  const meta = SEO_ROUTE_META[normalized];
+  if (!meta) return html;
+  const esc = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  let out = html;
+  out = out.replace(/<title>[^<]*<\/title>/, `<title>${esc(meta.title)}</title>`);
+  out = out.replace(
+    /<meta\s+name="description"\s+content="[^"]*"\s*\/>/,
+    `<meta name="description" content="${esc(meta.description)}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:title"\s+content="[^"]*"\s*\/>/,
+    `<meta property="og:title" content="${esc(meta.title)}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:description"\s+content="[^"]*"\s*\/>/,
+    `<meta property="og:description" content="${esc(meta.description)}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:url"\s+content="[^"]*"\s*\/>/,
+    `<meta property="og:url" content="${base}${normalized}" />`
+  );
+  out = out.replace(
+    /<link\s+rel="canonical"\s+href="[^"]*"\s*\/>/,
+    `<link rel="canonical" href="${base}${normalized}" />`
+  );
+  const faqLd = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: meta.faqs.map((f) => ({
+      "@type": "Question",
+      name: f.question,
+      acceptedAnswer: { "@type": "Answer", text: f.answer },
+    })),
+  };
+  const faqScript = `<script type="application/ld+json" id="gallopx-faq-jsonld">${JSON.stringify(faqLd)}</script>`;
+  if (!out.includes("gallopx-faq-jsonld")) {
+    out = out.replace("</head>", `    ${faqScript}\n  </head>`);
+  }
+  return out;
+}
+
+function sendInjectedIndex(
+  res: import("express").Response,
+  distPath: string,
+  pathname: string = "/"
+): void {
+  const indexFile = path.join(distPath, "index.html");
+  const base = getPublicAppUrl();
+  try {
+    const raw = fs.readFileSync(indexFile, "utf8");
+    let html = applyAppUrlPlaceholders(raw, base);
+    html = injectRouteSeo(html, pathname, base);
+    res.status(200).type("html").send(html);
+  } catch (e) {
+    console.error("[seo] failed to read index.html:", e);
+    res.status(500).send("index unavailable");
+  }
+}
+
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
+
+  // CORS: Firebase Hosting SPA (authorized domains) → VPS API
+  const corsAllowlist = new Set(
+    [
+      "https://gallopx-auth-host.web.app",
+      "https://gallopx-auth-host.firebaseapp.com",
+      "https://resolute-epoch-8sjh2.web.app",
+      "https://resolute-epoch-8sjh2.firebaseapp.com",
+      "https://72-62-165-94.sslip.io",
+      "http://localhost:3000",
+      "http://127.0.0.1:3000",
+      "http://localhost:5173",
+      "http://127.0.0.1:5173",
+      process.env.APP_URL?.trim().replace(/\/+$/, "") || "",
+      process.env.CORS_EXTRA_ORIGIN?.trim().replace(/\/+$/, "") || "",
+    ].filter(Boolean)
+  );
+  app.use((req, res, next) => {
+    const origin = (req.headers.origin || "").trim();
+    if (origin && corsAllowlist.has(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Vary", "Origin");
+      res.setHeader(
+        "Access-Control-Allow-Headers",
+        req.headers["access-control-request-headers"] ||
+          "Content-Type, Authorization"
+      );
+      res.setHeader(
+        "Access-Control-Allow-Methods",
+        "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+      );
+    }
+    if (req.method === "OPTIONS") {
+      return res.status(204).end();
+    }
+    return next();
+  });
 
   // Stripe webhook needs raw body — mount BEFORE JSON parser
   app.post("/api/billing/webhook", express.raw({ type: "application/json" }), async (req, res) => {
@@ -125,6 +370,138 @@ async function startServer() {
   });
 
   // JSON Body Parser middleware (after webhook raw route)
+  // Polar webhook needs raw body — mount BEFORE JSON parser
+  app.post("/api/billing/polar/webhook", express.raw({ type: "application/json" }), async (req, res) => {
+    try {
+      const secret = process.env.POLAR_WEBHOOK_SECRET?.trim();
+      const rawBuf: Buffer = Buffer.isBuffer(req.body)
+        ? req.body
+        : Buffer.from(typeof req.body === "string" ? req.body : JSON.stringify(req.body || {}), "utf8");
+      const rawStr = rawBuf.toString("utf8");
+
+      if (!polarConfigured()) {
+        console.log("[billing/polar/webhook] stub: POLAR_ACCESS_TOKEN missing — ack");
+        return res.status(202).json({ ok: true, mode: "stub" });
+      }
+
+      if (secret) {
+        const valid = verifyPolarWebhookSignature({
+          rawBody: rawBuf,
+          headers: req.headers as Record<string, string | string[] | undefined>,
+          secret,
+        });
+        if (!valid) {
+          console.error("[billing/polar/webhook] signature verify failed");
+          return res.status(403).json({ ok: false, error: "invalid_signature" });
+        }
+      } else {
+        console.warn(
+          "[billing/polar/webhook] POLAR_WEBHOOK_SECRET missing — accepting unverified JSON (dev only)",
+        );
+      }
+
+      let payload: any;
+      try {
+        payload = JSON.parse(rawStr || "{}");
+      } catch {
+        return res.status(400).json({ ok: false, error: "invalid_json" });
+      }
+
+      const type = String(payload?.type || payload?.event || "");
+      const action = classifyPolarEvent(type);
+      if (action === "ignore") {
+        console.log(`[billing/polar/webhook] ignored type=${type}`);
+        return res.status(202).json({ ok: true, ignored: true, type });
+      }
+
+      const grant = extractPolarGrant(payload);
+      const sub = extractPolarSubscription(payload, type);
+      if (!grant.uid) {
+        console.log("[billing/polar/webhook] missing uid — skip", { type, grant, sub: sub.subscriptionId });
+        return res.status(202).json({ ok: true, skipped: "missing_uid", type });
+      }
+
+      // Idempotency per delivery: webhook-id is stable across Polar retries and unique per event.
+      // (data.id alone is NOT enough — all subscription.* events share the subscription id.)
+      const hdr = req.headers["webhook-id"];
+      const webhookId = String(Array.isArray(hdr) ? hdr[0] : hdr || "").trim();
+      const dataObj = payload?.data ?? {};
+      const claimId = webhookId
+        ? `polar_${webhookId}`
+        : `polar_${type}_${grant.eventId || grant.uid}_${dataObj?.modified_at || dataObj?.created_at || Date.now()}`;
+      const claim = await claimBillingEvent(claimId, {
+        uid: grant.uid,
+        plan: grant.plan || undefined,
+        provider: "polar",
+      });
+      if (claim === "duplicate") {
+        console.log(`[billing/polar/webhook] duplicate id=${claimId} — skip`);
+        return res.status(202).json({ ok: true, duplicate: true, type });
+      }
+
+      let result: string = "noop";
+      if (action === "grant") {
+        if (!grant.plan) {
+          console.log("[billing/polar/webhook] grant event without resolvable plan — skip", { type, uid: grant.uid });
+          return res.status(202).json({ ok: true, skipped: "missing_plan", type });
+        }
+        // Prefer Polar's billing period end; fall back to plan duration (+30d / +365d).
+        const periodEnd =
+          grant.plan === "lifetime" ? null : futureIsoOrNull(sub.currentPeriodEnd);
+        result = await updateUserPlanInFirestore(grant.uid, grant.plan, {
+          ...(periodEnd ? { expiresAt: periodEnd } : {}),
+          extra: {
+            billingProvider: "polar",
+            polarServer: polarServer(),
+            ...(sub.subscriptionId ? { polarSubscriptionId: sub.subscriptionId } : {}),
+            polarStatus: sub.status || (type === "order.paid" ? "paid" : "active"),
+            polarCancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+            polarLastEvent: type,
+          },
+        });
+      } else if (action === "cancel_at_period_end") {
+        const until = futureIsoOrNull(sub.endsAt) || futureIsoOrNull(sub.currentPeriodEnd);
+        result = await patchPolarManagedUser(grant.uid, sub.subscriptionId, {
+          // Keep plan; access ends at period end (sync-plan downgrades after expiry).
+          ...(until ? { subscriptionExpiresAt: until } : {}),
+          polarStatus: sub.status || "canceled",
+          polarCancelAtPeriodEnd: true,
+          polarLastEvent: type,
+        });
+      } else if (action === "revoke") {
+        result = await patchPolarManagedUser(grant.uid, sub.subscriptionId, {
+          subscriptionPlan: "free",
+          subscriptionExpiresAt: null,
+          polarStatus: sub.status || "revoked",
+          polarCancelAtPeriodEnd: false,
+          polarRevokedAt: new Date().toISOString(),
+          polarLastEvent: type,
+        });
+      } else if (action === "sync") {
+        // Never grants. Refresh expiry / cancel flag for users already on this Polar subscription.
+        const patch: Record<string, unknown> = {
+          polarStatus: sub.status,
+          polarCancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+          polarLastEvent: type,
+        };
+        const until = sub.cancelAtPeriodEnd
+          ? futureIsoOrNull(sub.endsAt) || futureIsoOrNull(sub.currentPeriodEnd)
+          : sub.status === "active"
+            ? futureIsoOrNull(sub.currentPeriodEnd)
+            : null;
+        if (until) patch.subscriptionExpiresAt = until;
+        result = await patchPolarManagedUser(grant.uid, sub.subscriptionId, patch);
+      }
+      console.log(
+        `[billing/polar/webhook] type=${type} action=${action} uid=${grant.uid} plan=${grant.plan} sub=${sub.subscriptionId} status=${sub.status} result=${result} claim=${claim}`,
+      );
+      return res.status(202).json({ ok: true, received: true, type, action, result, claim });
+    } catch (e: any) {
+      console.error("[billing/polar/webhook] error:", e);
+      return res.status(500).json({ ok: false, error: e.message || "Webhook handler error" });
+    }
+  });
+
   app.use(express.json());
   // PayTR notify posts application/x-www-form-urlencoded
   app.use(express.urlencoded({ extended: true }));
@@ -178,19 +555,53 @@ async function startServer() {
 
   // Production health check (containers / load balancers)
   apiRouter.get("/health", (_req, res) => {
+    // GROWTH_MODE: unset or "1"/"true" => true during growth; "0"/"false" disables
+    const growthRaw = (process.env.GROWTH_MODE ?? "1").trim().toLowerCase();
+    const growth = !(growthRaw === "0" || growthRaw === "false");
     res.json({
       status: "ok",
       service: "gallopx-intelligence",
+      growth,
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),
       env: {
         gemini: Boolean(process.env.GEMINI_API_KEY?.trim()),
+        polar: Boolean(process.env.POLAR_ACCESS_TOKEN?.trim()),
+        iyzico: Boolean(process.env.IYZICO_API_KEY?.trim() && process.env.IYZICO_SECRET_KEY?.trim()),
         paytr: Boolean(process.env.PAYTR_MERCHANT_ID?.trim() && process.env.PAYTR_MERCHANT_KEY?.trim() && process.env.PAYTR_MERCHANT_SALT?.trim()),
         stripe: Boolean(process.env.STRIPE_SECRET_KEY?.trim()),
         tjk: Boolean(process.env.TJK_AUTH_KEY?.trim()),
         appUrl: Boolean(process.env.APP_URL?.trim()),
         port: Number(process.env.PORT) || 3000,
+        growth,
+        adsense: Boolean(process.env.ADSENSE_CLIENT_ID?.trim() || process.env.VITE_ADSENSE_CLIENT_ID?.trim()),
       },
+    });
+  });
+
+  // Public AdSense config (publisher id + slot ids are semi-public; appear in page HTML).
+  // Allows Docker runtime -e without Vite rebuild. Empty => client keeps placeholder.
+  apiRouter.get("/adsense-config", (_req, res) => {
+    const clientId = (
+      process.env.VITE_ADSENSE_CLIENT_ID?.trim() ||
+      process.env.ADSENSE_CLIENT_ID?.trim() ||
+      process.env.VITE_ADSENSE_CLIENT?.trim() ||
+      ""
+    );
+    const slotBanner = (
+      process.env.VITE_ADSENSE_SLOT_BANNER?.trim() ||
+      process.env.ADSENSE_SLOT_BANNER?.trim() ||
+      ""
+    );
+    const slotInline = (
+      process.env.VITE_ADSENSE_SLOT_INLINE?.trim() ||
+      process.env.ADSENSE_SLOT_INLINE?.trim() ||
+      ""
+    );
+    res.json({
+      clientId: clientId || null,
+      slotBanner: slotBanner || null,
+      slotInline: slotInline || null,
     });
   });
 
@@ -636,18 +1047,32 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
      }
   });
 
-  // --- Billing (PayTR primary + Stripe backup) ---
+  // --- Billing (Polar > iyzico > PayTR > Stripe) ---
   apiRouter.get("/billing/status", (_req, res) => {
+    const polar = getPolarStatus();
+    const iyzico = getIyzicoStatus();
     const paytr = getPaytrStatus();
     const stripe = getStripeStatus();
-    const primary = paytr.configured ? "paytr" : stripe.configured ? "stripe" : "none";
+    const primary = polar.configured
+      ? "polar"
+      : iyzico.configured
+        ? "iyzico"
+        : paytr.configured
+          ? "paytr"
+          : stripe.configured
+            ? "stripe"
+            : "none";
     res.json({
       ok: true,
       primary,
+      polarConfigured: polar.configured,
+      iyzicoConfigured: iyzico.configured,
       paytrConfigured: paytr.configured,
       stripeConfigured: stripe.configured,
       // Backward-compat: "configured" = preferred provider ready
       configured: primary !== "none",
+      polar,
+      iyzico,
       paytr,
       stripe,
       // Legacy stripe fields (SubscriptionPanel may still read these)
@@ -792,6 +1217,337 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     }
   });
 
+  // --- Polar checkout (redirect URL) ---
+  apiRouter.post("/billing/polar/checkout", async (req, res) => {
+    try {
+      const authHeader = req.headers.authorization || "";
+      const idToken = authHeader.startsWith("Bearer ")
+        ? authHeader.slice(7).trim()
+        : "";
+
+      let identity: { uid: string; email?: string | null } | null = null;
+      if (idToken) {
+        identity = await verifyFirebaseIdToken(idToken);
+      }
+      if (!identity?.uid) {
+        const session = readAdminSession(req);
+        if (session?.email) {
+          identity = {
+            uid: `admin:${session.email}`,
+            email: session.email,
+          };
+        }
+      }
+      if (!identity?.uid) {
+        return res.status(401).json({
+          ok: false,
+          error: "login_required",
+          message:
+            "Ödeme için giriş yapmanız gerekiyor. Google ile veya yönetici hesabıyla oturum açın.",
+        });
+      }
+
+      const planRaw = String(req.body?.plan || "").trim();
+      if (!isPaidPlan(planRaw)) {
+        return res.status(400).json({
+          ok: false,
+          error: "invalid_plan",
+          message: "Geçersiz plan. Ücretli bir plan seçin (standard / premium / …).",
+        });
+      }
+
+      if (!polarConfigured()) {
+        return res.json({
+          ok: false,
+          mode: "stub",
+          message:
+            "Ödeme yakında / yapılandırma bekleniyor. Polar access token sunucuda tanımlı değil.",
+        });
+      }
+
+      if (!polarProductIdForPlan(planRaw)) {
+        return res.json({
+          ok: false,
+          mode: "stub",
+          message: `Polar Product ID eksik (plan: ${planRaw}). POLAR_PRODUCT_* env değişkenlerini ayarlayın.`,
+        });
+      }
+
+      const origin =
+        (req.headers.origin as string) ||
+        process.env.APP_URL?.trim() ||
+        `http://localhost:${PORT}`;
+      const base = origin.replace(/\/$/, "");
+      const successUrl = `${base}/?billing=success&provider=polar&plan=${encodeURIComponent(planRaw)}`;
+      const returnUrl = `${base}/?billing=cancel&provider=polar`;
+
+      const result = await createPolarCheckout({
+        plan: planRaw,
+        uid: identity.uid,
+        email: identity.email,
+        successUrl,
+        returnUrl,
+        customerIp: publicClientIp(req.headers["x-forwarded-for"], req.socket?.remoteAddress),
+      });
+
+      if (result.ok === false) {
+        const stub =
+          result.error === "not_configured" || result.error === "missing_product";
+        return res.status(stub ? 200 : 502).json({
+          ok: false,
+          mode: stub ? "stub" : "polar",
+          error: result.error,
+          message: result.message,
+          polar: result.body,
+        });
+      }
+
+      return res.json({
+        ok: true,
+        mode: "polar",
+        url: result.url,
+        checkoutId: result.checkoutId,
+        plan: planRaw,
+      });
+    } catch (e: any) {
+      console.error("[billing/polar/checkout] error:", e);
+      return res.status(500).json({
+        ok: false,
+        error: "polar_checkout_error",
+        message: e.message || "Polar checkout isteği başarısız.",
+      });
+    }
+  });
+
+  // --- iyzico subscription checkout-form initialize ---
+  apiRouter.post("/billing/iyzico/checkout", async (req, res) => {
+    try {
+      const authHeader = req.headers.authorization || "";
+      const idToken = authHeader.startsWith("Bearer ")
+        ? authHeader.slice(7).trim()
+        : "";
+
+      let identity: { uid: string; email?: string | null } | null = null;
+      if (idToken) {
+        identity = await verifyFirebaseIdToken(idToken);
+      }
+      if (!identity?.uid) {
+        const session = readAdminSession(req);
+        if (session?.email) {
+          identity = {
+            uid: `admin:${session.email}`,
+            email: session.email,
+          };
+        }
+      }
+      if (!identity?.uid) {
+        return res.status(401).json({
+          ok: false,
+          error: "login_required",
+          message:
+            "Ödeme için giriş yapmanız gerekiyor. Google ile veya yönetici hesabıyla oturum açın.",
+        });
+      }
+
+      const planRaw = String(req.body?.plan || "").trim();
+      if (!isPaidPlan(planRaw)) {
+        return res.status(400).json({
+          ok: false,
+          error: "invalid_plan",
+          message: "Geçersiz plan. Ücretli bir plan seçin (standard / premium / …).",
+        });
+      }
+
+      if (!iyzicoConfigured()) {
+        return res.json({
+          ok: false,
+          mode: "stub",
+          message:
+            "Ödeme yakında / yapılandırma bekleniyor. iyzico API anahtarları sunucuda tanımlı değil.",
+        });
+      }
+
+      if (!pricingPlanRefForPlan(planRaw)) {
+        return res.json({
+          ok: false,
+          mode: "stub",
+          message: `iyzico pricing plan referans kodu eksik (plan: ${planRaw}). IYZICO_PLAN_* env ayarlayın.`,
+        });
+      }
+
+      const origin =
+        (req.headers.origin as string) ||
+        process.env.APP_URL?.trim() ||
+        `http://localhost:${PORT}`;
+      const base = origin.replace(/\/$/, "");
+      const callbackUrl = `${base}/api/billing/iyzico/callback`;
+
+      const email =
+        identity.email ||
+        String(req.body?.email || "").trim() ||
+        `${identity.uid}@users.gallopx.local`;
+
+      const result = await initializeSubscriptionCheckout({
+        plan: planRaw,
+        uid: identity.uid,
+        callbackUrl,
+        customer: {
+          email,
+          name: String(req.body?.name || "").trim() || undefined,
+          surname: String(req.body?.surname || "").trim() || undefined,
+          gsmNumber: String(req.body?.gsmNumber || "").trim() || undefined,
+          identityNumber: String(req.body?.identityNumber || "").trim() || undefined,
+          address: String(req.body?.address || "").trim() || undefined,
+          city: String(req.body?.city || "").trim() || undefined,
+        },
+      });
+
+      if (result.ok === false) {
+        const stub =
+          result.error === "not_configured" || result.error === "missing_plan";
+        return res.status(stub ? 200 : 502).json({
+          ok: false,
+          mode: stub ? "stub" : "iyzico",
+          error: result.error,
+          message: result.message,
+          iyzico: result.body,
+        });
+      }
+
+      return res.json({
+        ok: true,
+        mode: "iyzico",
+        token: result.token,
+        checkoutFormContent: result.checkoutFormContent,
+        tokenExpireTime: result.tokenExpireTime,
+        conversationId: result.conversationId,
+        plan: planRaw,
+        // Client can inject checkoutFormContent into DOM or open a modal
+      });
+    } catch (e: any) {
+      console.error("[billing/iyzico/checkout] error:", e);
+      return res.status(500).json({
+        ok: false,
+        error: "iyzico_checkout_error",
+        message: e.message || "iyzico checkout isteği başarısız.",
+      });
+    }
+  });
+
+  /**
+   * iyzico callback after checkout form.
+   * First success → claim + grant one-shot expiry (same as PayTR).
+   * TODO: full RECURRING renewals — extend expiresAt on later subscription orders.
+   */
+  apiRouter.post("/billing/iyzico/callback", async (req, res) => {
+    try {
+      if (!iyzicoConfigured()) {
+        console.log("[billing/iyzico/callback] stub: credentials missing");
+        return res.redirect(302, "/?billing=cancel&provider=iyzico&mode=stub");
+      }
+
+      const token = String(
+        req.body?.token || req.query?.token || "",
+      ).trim();
+      if (!token) {
+        console.error("[billing/iyzico/callback] missing token");
+        return res.redirect(302, "/?billing=cancel&provider=iyzico&error=missing_token");
+      }
+
+      const lookup = await retrieveSubscriptionCheckoutResult(token);
+      if (lookup.ok === false) {
+        console.error("[billing/iyzico/callback] result failed:", lookup.message);
+        return res.redirect(
+          302,
+          `/?billing=cancel&provider=iyzico&error=${encodeURIComponent(lookup.error)}`,
+        );
+      }
+
+      const decoded =
+        (lookup.conversationId && decodeConversationId(lookup.conversationId)) ||
+        null;
+
+      if (lookup.paid && decoded) {
+        const claimId =
+          lookup.referenceCode
+            ? `iyzico_${lookup.referenceCode}`
+            : `iyzico_${lookup.conversationId || token}`;
+        const claim = await claimBillingEvent(claimId, {
+          uid: decoded.uid,
+          plan: decoded.plan,
+          provider: "iyzico",
+        });
+        if (claim === "duplicate") {
+          console.log(
+            `[billing/iyzico/callback] duplicate id=${claimId} — skip re-upgrade`,
+          );
+        } else {
+          // One-shot grant even if iyzico plan is RECURRING (renewals TODO)
+          const result = await updateUserPlanInFirestore(decoded.uid, decoded.plan);
+          console.log(
+            `[billing/iyzico/callback] paid uid=${decoded.uid} plan=${decoded.plan} result=${result} claim=${claim}`,
+          );
+        }
+        return res.redirect(
+          302,
+          `/?billing=success&provider=iyzico&plan=${encodeURIComponent(decoded.plan)}`,
+        );
+      }
+
+      console.log(
+        `[billing/iyzico/callback] not paid or undecodable conversationId paid=${lookup.paid} cid=${lookup.conversationId}`,
+      );
+      return res.redirect(302, "/?billing=cancel&provider=iyzico");
+    } catch (e: any) {
+      console.error("[billing/iyzico/callback] error:", e);
+      return res.redirect(302, "/?billing=cancel&provider=iyzico&error=server");
+    }
+  });
+
+  // Also accept GET callback (some iyzico flows redirect with query token)
+  apiRouter.get("/billing/iyzico/callback", async (req, res) => {
+    // Reuse POST handler logic by synthesizing body
+    (req as any).body = { token: req.query?.token };
+    // Delegate: call retrieve inline (avoid double-mount complexity)
+    try {
+      if (!iyzicoConfigured()) {
+        return res.redirect(302, "/?billing=cancel&provider=iyzico&mode=stub");
+      }
+      const token = String(req.query?.token || "").trim();
+      if (!token) {
+        return res.redirect(302, "/?billing=cancel&provider=iyzico&error=missing_token");
+      }
+      const lookup = await retrieveSubscriptionCheckoutResult(token);
+      if (!lookup.ok || !lookup.paid) {
+        return res.redirect(302, "/?billing=cancel&provider=iyzico");
+      }
+      const decoded =
+        (lookup.conversationId && decodeConversationId(lookup.conversationId)) ||
+        null;
+      if (!decoded) {
+        return res.redirect(302, "/?billing=cancel&provider=iyzico&error=bad_conversation");
+      }
+      const claimId = lookup.referenceCode
+        ? `iyzico_${lookup.referenceCode}`
+        : `iyzico_${lookup.conversationId || token}`;
+      const claim = await claimBillingEvent(claimId, {
+        uid: decoded.uid,
+        plan: decoded.plan,
+        provider: "iyzico",
+      });
+      if (claim !== "duplicate") {
+        await updateUserPlanInFirestore(decoded.uid, decoded.plan);
+      }
+      return res.redirect(
+        302,
+        `/?billing=success&provider=iyzico&plan=${encodeURIComponent(decoded.plan)}`,
+      );
+    } catch (e: any) {
+      console.error("[billing/iyzico/callback GET] error:", e);
+      return res.redirect(302, "/?billing=cancel&provider=iyzico&error=server");
+    }
+  });
+
   // --- PayTR iFrame token ---
 
   apiRouter.post("/billing/paytr/token", async (req, res) => {
@@ -800,20 +1556,27 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       const idToken = authHeader.startsWith("Bearer ")
         ? authHeader.slice(7).trim()
         : "";
-      if (!idToken) {
-        return res.status(401).json({
-          ok: false,
-          error: "login_required",
-          message: "Ödeme için giriş yapmanız gerekiyor. Lütfen oturum açın.",
-        });
-      }
 
-      const identity = await verifyFirebaseIdToken(idToken);
+      // Firebase Bearer OR admin cookie session (gallopx_admin)
+      let identity: { uid: string; email?: string | null } | null = null;
+      if (idToken) {
+        identity = await verifyFirebaseIdToken(idToken);
+      }
+      if (!identity?.uid) {
+        const session = readAdminSession(req);
+        if (session?.email) {
+          identity = {
+            uid: `admin:${session.email}`,
+            email: session.email,
+          };
+        }
+      }
       if (!identity?.uid) {
         return res.status(401).json({
           ok: false,
-          error: "invalid_token",
-          message: "Oturum doğrulanamadı. Lütfen tekrar giriş yapın.",
+          error: "login_required",
+          message:
+            "Ödeme için giriş yapmanız gerekiyor. Google ile veya yönetici hesabıyla oturum açın.",
         });
       }
 
@@ -1008,8 +1771,84 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     }
   });
 
+
+  // --- Env-based admin session (email/password; Google remains for normal users) ---
+  apiRouter.post("/auth/admin-login", (req, res) => {
+    try {
+      const ip = getClientIp(req);
+      const limited = checkAdminLoginRateLimit(ip);
+      if (limited) {
+        res.setHeader("Retry-After", String(limited.retryAfterSec));
+        return res.status(429).json({
+          ok: false,
+          error: "Too many attempts. Try again later.",
+        });
+      }
+
+      if (!adminCredentialsConfigured()) {
+        return res.status(503).json({
+          ok: false,
+          error: "Admin login is not configured on this server.",
+        });
+      }
+
+      const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
+      const password = typeof req.body?.password === "string" ? req.body.password : "";
+      // Reject empty/short bodies early with the same generic 401 (no enumeration)
+      if (!email || email.length < 3 || !password || password.length < 4) {
+        recordAdminLoginFailure(ip);
+        return res.status(401).json({ ok: false, error: ADMIN_LOGIN_GENERIC_401 });
+      }
+
+      const expectedEmail = getAdminEmail();
+      const expectedPassword = getAdminPassword();
+      const emailOk = timingSafeEqualStr(email.toLowerCase(), expectedEmail.toLowerCase());
+      const passOk = timingSafeEqualStr(password, expectedPassword);
+      if (!emailOk || !passOk) {
+        recordAdminLoginFailure(ip);
+        return res.status(401).json({ ok: false, error: ADMIN_LOGIN_GENERIC_401 });
+      }
+
+      clearAdminLoginRateLimit(ip);
+      const token = createAdminToken(expectedEmail);
+      setAdminCookie(res, token, req);
+      return res.json({ ok: true, admin: true, email: expectedEmail });
+    } catch (e: any) {
+      console.error("[auth/admin-login] error:", e);
+      return res.status(500).json({ ok: false, error: "Admin login failed" });
+    }
+  });
+
+  apiRouter.post("/auth/admin-logout", (req, res) => {
+    clearAdminCookie(res, req);
+    return res.json({ ok: true });
+  });
+
+  apiRouter.get("/auth/admin-session", (req, res) => {
+    const session = readAdminSession(req);
+    if (!session) {
+      return res.json({ ok: false });
+    }
+    return res.json({ ok: true, admin: true, email: session.email });
+  });
+
   app.use("/api", apiRouter);
 
+
+
+  // SEO: robots/sitemap always driven by APP_URL (before Vite/static)
+  app.get("/robots.txt", (_req, res) => {
+    res
+      .status(200)
+      .type("text/plain; charset=utf-8")
+      .send(buildRobotsTxt(getPublicAppUrl()));
+  });
+  app.get("/sitemap.xml", (_req, res) => {
+    res
+      .status(200)
+      .type("application/xml; charset=utf-8")
+      .send(buildSitemapXml(getPublicAppUrl()));
+  });
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
@@ -1020,10 +1859,16 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     app.use(vite.middlewares);
   } else {
     // Production static file serving
-    const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    const distPath = path.join(process.cwd(), "dist");
+
+    // Inject APP_URL into canonical / og:url / JSON-LD placeholders
+    app.get(["/", "/index.html"], (req, res) => {
+      sendInjectedIndex(res, distPath, req.path);
+    });
+
+    app.use(express.static(distPath, { index: false }));
+    app.get("*", (req, res) => {
+      sendInjectedIndex(res, distPath, req.path);
     });
   }
 

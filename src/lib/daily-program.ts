@@ -163,6 +163,20 @@ export function normalizeFromHtml(program: DailyProgramResult): {
       for (const h of race.horses) {
         const id = h.atId ? `tjk_h_${h.atId}` : `${raceId}_n${h.horseNo || horseIds.length + 1}`;
         horseIds.push(id);
+        // TJK HP (handicap puanı) varsa kondisyon varsayılanını ondan türet — scoreField daha gerçekçi
+        const hp = typeof h.hp === 'number' && h.hp > 0 ? h.hp : undefined;
+        const condFromHp = hp
+          ? {
+              fitness: Math.max(40, Math.min(98, Math.round(hp))),
+              stamina: Math.max(40, Math.min(98, Math.round(hp * 0.95))),
+              injuryRisk: Math.max(3, Math.min(40, Math.round(100 - hp))),
+              muscleTone: (hp >= 85 ? 'Mükemmel' : hp >= 70 ? 'İyi' : hp >= 55 ? 'Orta' : 'Zayıf') as
+                | 'Mükemmel'
+                | 'İyi'
+                | 'Orta'
+                | 'Zayıf',
+            }
+          : undefined;
         horses.push(
           horseDefaults({
             id,
@@ -177,6 +191,7 @@ export function normalizeFromHtml(program: DailyProgramResult): {
             lastSix: h.lastSix,
             owner: h.owner,
             scratched: h.scratched,
+            condition: condFromHp,
           }),
         );
       }

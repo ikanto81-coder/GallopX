@@ -7,8 +7,8 @@ import { db, auth } from '../lib/firebase';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import {
   scoreField,
-  legWinPercent,
-  ticketWinPercent,
+  estimateCouponWinPercent,
+  formatWinPercent,
   flattenResults,
   type SimContext,
   type HorseSimScore,
@@ -60,6 +60,8 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [showSimulatedTicket, setShowSimulatedTicket] = useState(false);
+  /** Simüle anında dondurulan AI/heuristik kazanma % (scoreField tabanlı) */
+  const [simulatedWinPercent, setSimulatedWinPercent] = useState<number>(0);
   const [betAmount, setBetAmount] = useState<number>(1);
 
   const handleFormatChange = (format: 'pari-mutuel' | 'fixed-odds') => {
@@ -86,6 +88,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
     }
     setSelectedHorses(newSelection);
     setShowSimulatedTicket(false);
+    setSimulatedWinPercent(0);
     setSaveSuccess(false);
   };
 
@@ -116,6 +119,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
     }
     setSelectedHorses(newSelection);
     setShowSimulatedTicket(false);
+    setSimulatedWinPercent(0);
     setSaveSuccess(false);
   };
 
@@ -146,12 +150,27 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
     }
   };
 
-  // Heuristik kazanma % — LiveRace ile aynı scoreField (SIMULATION.md)
-  const legPercents = selectedHorses
-    .filter((leg) => leg.length > 0)
-    .map((leg) => legWinPercent(leg, fieldScores));
-  const avgProbability =
-    validLegCount > 0 ? ticketWinPercent(legPercents).toFixed(1) : '0.0';
+  /**
+   * Tahmini kazanma % — LiveRace / SystemAnalysis ile aynı simulationEngine.
+   * Tek bacak: seçimin alan win%'i; çok bacak: bağımsız bacak isabet % çarpımı.
+   * Analiz/skor eksikse estimateCouponWinPercent alanı yeniden scoreField eder.
+   */
+  const couponEstimate = useMemo(() => {
+    // Her zaman simulationEngine: eksik analizde scoreField yeniden çalışır (stub yok).
+    const ctx: SimContext = {
+      trackType: selectedRace?.trackType,
+      distance: selectedRace?.distance,
+      precipitation: liveWeather?.precipitation || 0,
+      jockeys,
+      recentResults: flattenResults(recentResults),
+    };
+    return estimateCouponWinPercent(selectedHorses, horses, ctx);
+  }, [selectedHorses, horses, liveWeather, jockeys, selectedRace, recentResults]);
+
+  const liveWinPercent = couponEstimate.winPercent;
+  const avgProbability = formatWinPercent(
+    showSimulatedTicket ? simulatedWinPercent : liveWinPercent,
+  );
 
   const getLegCombinations = () => {
     const validLegs = selectedHorses.filter(leg => leg.length > 0);
@@ -179,7 +198,9 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   const playTicket = () => {
     if (validLegCount === 0) return;
     setIsPlaying(true);
-    
+    // Simüle anındaki AI/heuristik tahmini dondur (stub/odds değil)
+    setSimulatedWinPercent(liveWinPercent);
+
     setTimeout(() => {
       setIsPlaying(false);
       setShowSimulatedTicket(true);
@@ -345,9 +366,9 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
 
         <button 
           onClick={playTicket}
-          disabled={selectedHorses.length === 0 || isPlaying}
+          disabled={validLegCount === 0 || isPlaying}
           className={`w-full lg:w-auto px-8 py-3.5 rounded-xl font-black transition flex items-center justify-center gap-2 shrink-0 ${
-            selectedHorses.length === 0 
+            validLegCount === 0 
               ? 'bg-indigo-100 text-indigo-300 cursor-not-allowed' 
               : isPlaying 
                 ? 'bg-amber-200 text-amber-700 cursor-wait'
@@ -381,7 +402,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
                 <div className="text-base font-mono font-black text-indigo-900 mb-4">{t('ticket.serialNo')}: {Math.random().toString(36).substring(2, 10).toUpperCase()}</div>
                 
                 <div className="bg-white/90 rounded-xl p-4 text-left border border-indigo-200 shadow-sm">
-                  <div className="font-black text-indigo-900 mb-3 border-b border-indigo-200 pb-2 text-base uppercase tracking-wide">{t('ticket.betType')}: {getBetType(selectedHorses.length)}</div>
+                  <div className="font-black text-indigo-900 mb-3 border-b border-indigo-200 pb-2 text-base uppercase tracking-wide">{t('ticket.betType')}: {getBetType(validLegCount)}</div>
                   {ticketLegs.map(leg => (
                     <div key={leg.leg} className="flex justify-between items-center py-2.5 border-b border-indigo-100 last:border-0 font-mono text-base">
                       <span className="font-black text-indigo-900 shrink-0">{leg.leg}. {t('ticket.leg')}</span>

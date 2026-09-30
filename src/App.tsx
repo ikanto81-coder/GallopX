@@ -53,7 +53,12 @@ export default function App() {
   const [isDarkMode, setIsDarkMode] = useState(true);
   const {
     user,
+    isAdmin,
+    isAuthenticated,
+    displayEmail,
     loading: authLoading,
+    authError,
+    clearAuthError,
     subscriptionPlan,
     setSubscriptionPlan,
     logout,
@@ -61,6 +66,10 @@ export default function App() {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  // After Google redirect failure, surface authError in AuthModal
+  useEffect(() => {
+    if (authError) setShowAuthModal(true);
+  }, [authError]);
   const [showAdminDashboard, setShowAdminDashboard] = useState(false);
   const [showPremiumUpsell, setShowPremiumUpsell] = useState(false);
   const pendingEnterAfterAuth = useRef(false);
@@ -94,13 +103,25 @@ export default function App() {
   };
 
   const handleEnterApp = () => {
-    if (user) {
-      enterApp({ welcome: true, upsell: subscriptionPlan === "free" });
+    if (isAuthenticated) {
+      enterApp({ welcome: true, upsell: subscriptionPlan === "free" && !isAdmin });
       return;
     }
     pendingEnterAfterAuth.current = true;
     setShowAuthModal(true);
   };
+
+  const enterQueryHandled = useRef(false);
+  useEffect(() => {
+    if (enterQueryHandled.current || authLoading) return;
+    try {
+      if (!new URLSearchParams(window.location.search).has("enter")) return;
+    } catch {
+      return;
+    }
+    enterQueryHandled.current = true;
+    handleEnterApp();
+  }, [authLoading, isAuthenticated]);
 
   // API Data States
   const [apiHorses, setApiHorses] = useState<Horse[]>([]);
@@ -293,7 +314,7 @@ export default function App() {
   // Logged-out users must stay on landing (refresh / logout must not skip into app)
   useEffect(() => {
     if (authLoading) return;
-    if (!user) {
+    if (!isAuthenticated) {
       setShowLandingPage(true);
       setShowWelcome(false);
       setShowPremiumUpsell(false);
@@ -305,14 +326,14 @@ export default function App() {
       wasAuthenticated.current = true;
       enterApp({
         welcome: true,
-        upsell: true, // banner self-hides if plan is not free
+        upsell: !isAdmin, // banner self-hides if plan is not free
       });
       return;
     }
     if (!wasAuthenticated.current) {
       wasAuthenticated.current = true;
     }
-  }, [user, authLoading]);
+  }, [isAuthenticated, isAdmin, authLoading]);
 
   // Handle race horses: prefer daily-program horses; demo generator only as labeled fallback
   useEffect(() => {
@@ -443,11 +464,12 @@ export default function App() {
       open={showAuthModal}
       onClose={() => {
         setShowAuthModal(false);
+        clearAuthError();
         // Cancelling auth while logged out keeps them on landing
-        if (!user) pendingEnterAfterAuth.current = false;
+        if (!isAuthenticated) pendingEnterAfterAuth.current = false;
       }}
       onSuccess={() => {
-        // onAuthStateChanged effect also handles enter; mark intent
+        // onAuthStateChanged / admin login effect also handles enter; mark intent
         pendingEnterAfterAuth.current = true;
       }}
       initialMode="register"
@@ -455,7 +477,7 @@ export default function App() {
   );
 
   // Hard gate: no sidebar app without auth; landing is the public front door
-  if (!user || showLandingPage) {
+  if ((!user && !isAdmin) || showLandingPage) {
     return (
       <>
         {authModal}
@@ -470,6 +492,14 @@ export default function App() {
       {showAdminDashboard && (
         <AdminDashboard
           onClose={() => setShowAdminDashboard(false)}
+          onLogout={async () => {
+            setShowAdminDashboard(false);
+            await logout();
+            setShowLandingPage(true);
+            setShowWelcome(false);
+            setShowPremiumUpsell(false);
+            setShowAuthModal(true);
+          }}
           systemErrors={systemErrors}
           onClearErrors={() => setSystemErrors([])}
         />
@@ -610,14 +640,33 @@ export default function App() {
                 </div>
               )}
 
-              <div className="relative">
-                {user ? (
+              <div className="relative flex items-center gap-2">
+                {isAuthenticated && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setShowUserMenu(false);
+                      setShowAdminDashboard(false);
+                      await logout();
+                      setShowLandingPage(true);
+                      setShowWelcome(false);
+                      setShowPremiumUpsell(false);
+                      // Land on public door so Google/Firebase login is available
+                      setShowAuthModal(true);
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-black transition-all shadow-sm"
+                    title={t("app.logout")}
+                  >
+                    {t("app.logout")}
+                  </button>
+                )}
+                {isAuthenticated ? (
                   <button
                     onClick={() => setShowUserMenu(!showUserMenu)}
                     className="w-8 h-8 rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 flex items-center justify-center text-white font-bold text-xs ring-2 ring-transparent focus:ring-indigo-300 transition-all"
-                    title={user.email || undefined}
+                    title={displayEmail || undefined}
                   >
-                    {(user.email || "U").slice(0, 2).toUpperCase()}
+                    {(displayEmail || (isAdmin ? "A" : "U")).slice(0, 2).toUpperCase()}
                   </button>
                 ) : (
                   <button
@@ -629,14 +678,14 @@ export default function App() {
                   </button>
                 )}
 
-                {showUserMenu && user && (
+                {showUserMenu && isAuthenticated && (
                   <div className="absolute top-full mt-2 right-0 w-64 bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-800 z-50 overflow-hidden transform origin-top-right transition-all">
                     <div className="p-4 border-b border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/50">
                       <p className="font-bold text-gray-900 dark:text-white">
-                        {t("app.analystDemo")}
+                        {isAdmin ? "Admin" : t("app.analystDemo")}
                       </p>
                       <p className="text-xs text-gray-500 font-medium truncate">
-                        {user.email}
+                        {displayEmail}
                       </p>
                       <div className="mt-3 flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
@@ -687,14 +736,17 @@ export default function App() {
                       <button
                         onClick={async () => {
                           setShowUserMenu(false);
+                          setShowAdminDashboard(false);
                           await logout();
                           setShowLandingPage(true);
                           setShowWelcome(false);
                           setShowPremiumUpsell(false);
+                          setShowAuthModal(true);
                         }}
-                        className="w-full text-left px-3 py-2 text-sm font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
+                        className="w-full text-left px-3 py-2.5 text-sm font-black text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors border border-red-200 dark:border-red-800"
                       >
                         {t("app.logout")}
+                        {isAdmin ? " · Google ile devam" : ""}
                       </button>
                     </div>
                   </div>
@@ -1164,6 +1216,7 @@ export default function App() {
                     isDarkMode={isDarkMode}
                     onToggleDarkMode={() => setIsDarkMode(!isDarkMode)}
                     subscriptionPlan={subscriptionPlan}
+                    isAdmin={isAdmin}
                   />
                 )}
 
@@ -1171,6 +1224,7 @@ export default function App() {
                   <SubscriptionPanel
                     currentPlan={subscriptionPlan}
                     onSelectPlan={setSubscriptionPlan}
+                    onNeedLogin={() => setShowAuthModal(true)}
                   />
                 )}
 

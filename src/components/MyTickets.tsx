@@ -7,12 +7,13 @@ import { useAuth } from '../context/AuthContext';
 
 export function MyTickets() {
   const { t } = useLanguage();
-  const { user, loading: authLoading } = useAuth();
+  const { user, isAdmin, loading: authLoading } = useAuth();
   const [tickets, setTickets] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (authLoading) return;
+    // Admin cookie session has no Firebase uid — do not query/write fake docs
     if (!user) {
       setTickets([]);
       setLoading(false);
@@ -71,8 +72,14 @@ export function MyTickets() {
       <div className="bg-white rounded-3xl shadow-sm border border-gray-200 p-6">
         <div className="text-center p-12 bg-gray-50 rounded-2xl border border-dashed border-gray-200">
           <LogIn size={48} className="mx-auto text-indigo-300 mb-4" />
-          <h3 className="text-lg font-bold text-gray-700">{t('auth.loginRequiredTitle')}</h3>
-          <p className="text-sm text-gray-500 mt-2">{t('auth.loginRequiredTickets')}</p>
+          <h3 className="text-lg font-bold text-gray-700">
+            {isAdmin ? 'Admin oturumu' : t('auth.loginRequiredTitle')}
+          </h3>
+          <p className="text-sm text-gray-500 mt-2">
+            {isAdmin
+              ? 'Bulut biletleri Firebase hesabı gerektirir. Admin girişi ile Firestore bileti kaydedilmez.'
+              : t('auth.loginRequiredTickets')}
+          </p>
         </div>
       </div>
     );

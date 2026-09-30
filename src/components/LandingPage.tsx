@@ -5,6 +5,8 @@ import { HowItWorks } from './HowItWorks';
 import { SimulationLegalNotice } from './SimulationLegalNotice';
 import { useLanguage } from '../context/LanguageContext';
 import { APP_IMAGES } from '../assets/images';
+import { GROWTH_MODE } from '../lib/features';
+import { AdSlot } from './AdSlot';
 
 interface Props {
   onEnterApp: () => void;
@@ -45,6 +47,11 @@ export function LandingPage({ onEnterApp }: Props) {
             </div>
           </div>
           <div className="flex items-center gap-6">
+            <div className="hidden md:flex items-center gap-4 text-sm font-semibold text-slate-300">
+              <a href="/analiz" className="hover:text-white transition">Analiz</a>
+              <a href="/agf-analizi" className="hover:text-white transition">AGF</a>
+              <a href="/sanal-kupon" className="hover:text-white transition">Sanal Kupon</a>
+            </div>
             <div className="relative group flex items-center gap-2 cursor-pointer bg-white/5 hover:bg-white/10 px-3 py-1.5 rounded-lg border border-white/10 transition">
               <Globe size={16} className="text-blue-400" />
               <select 
@@ -71,10 +78,15 @@ export function LandingPage({ onEnterApp }: Props) {
       {/* Persistent legal separator — sticky under navbar */}
       <div className="fixed top-20 left-0 right-0 z-40">
         <SimulationLegalNotice variant="banner" className="bg-slate-950/90 backdrop-blur-md border-t-0" />
+        {GROWTH_MODE && (
+          <div className="bg-emerald-600/95 text-white text-center text-sm sm:text-base font-bold px-4 py-2 border-b border-emerald-400/40 shadow-md">
+            {t('growth.landingBanner')}
+          </div>
+        )}
       </div>
 
       {/* Hero Section */}
-      <section className="relative pt-40 pb-20 lg:pt-52 lg:pb-32 overflow-hidden px-6">
+      <section className="relative pt-48 pb-20 lg:pt-60 lg:pb-32 overflow-hidden px-6">
         {/* Background glow */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-blue-600/20 blur-[120px] rounded-full pointer-events-none"></div>
         
@@ -98,6 +110,9 @@ export function LandingPage({ onEnterApp }: Props) {
                 {t('landing.title2')}
               </span>
             </h1>
+            <p className="text-xl md:text-2xl font-bold text-indigo-200/90 tracking-tight">
+              {t('landing.revolution')}
+            </p>
             
             <div className="bg-gradient-to-br from-indigo-900/60 to-blue-900/40 border border-blue-400/30 rounded-2xl p-6 shadow-2xl relative overflow-hidden mt-2 max-w-2xl backdrop-blur-sm">
               <div className="absolute top-[-50%] right-[-10%] w-64 h-64 bg-blue-500/20 rounded-full blur-[60px] pointer-events-none"></div>
@@ -372,6 +387,13 @@ export function LandingPage({ onEnterApp }: Props) {
         </div>
       </section>
 
+      {/* Discreet sponsor / AdSense area — below-fold; real ads only when client+slot set */}
+      <section className="px-6 pb-4" aria-label="Sponsor">
+        <div className="max-w-3xl mx-auto">
+          <AdSlot subscriptionPlan="free" variant="banner" theme="dark" className="max-w-3xl mx-auto" />
+        </div>
+      </section>
+
       {/* CTA Bottom */}
       <section className="py-24 border-t border-white/10 text-center px-6 relative overflow-hidden">
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full h-[500px] bg-blue-600/10 blur-[100px] rounded-full pointer-events-none"></div>
@@ -393,7 +415,13 @@ export function LandingPage({ onEnterApp }: Props) {
         </div>
       </section>
       
-      <footer className="footer py-8 border-t border-white/5 bg-black/50 text-center text-sm text-gray-500">
+      <footer className="footer py-10 border-t border-white/5 bg-black/50 text-center text-sm text-gray-500 px-6">
+        <nav aria-label="Rehber" className="flex flex-wrap justify-center gap-4 mb-4 text-slate-400 font-semibold">
+          <a href="/analiz" className="hover:text-blue-400 transition">At Yarışı Analiz</a>
+          <a href="/agf-analizi" className="hover:text-blue-400 transition">AGF Analizi</a>
+          <a href="/sanal-kupon" className="hover:text-blue-400 transition">Sanal Kupon</a>
+        </nav>
+        <p className="font-bold text-slate-300 mb-1">GallopX Intelligence — Türkiye At Yarışı Analiz &amp; Simülasyon</p>
         <p>&copy; {new Date().getFullYear()} GallopX Intelligence. {t('landing.footer')}</p>
       </footer>
       </div>

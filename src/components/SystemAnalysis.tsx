@@ -4,6 +4,7 @@ import { useMemo, useState, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { APP_IMAGES } from '../assets/images';
 import { geminiFallbackAnalysis } from '../utils/simulationEngine';
+import { apiUrl } from '../lib/api';
 
 interface Props {
   horses: Horse[];
@@ -36,7 +37,7 @@ export function SystemAnalysis({ horses, jockeys, selectedRace, onNavigateToHors
       setAiAnalysis(null);
 
       try {
-        const response = await fetch('/api/analyze-weather-horse', {
+        const response = await fetch(apiUrl('/api/analyze-weather-horse'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

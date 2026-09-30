@@ -7,12 +7,15 @@ import React, {
   useCallback,
   useRef,
 } from 'react';
+import { apiUrl } from '../lib/api';
 import {
   User,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   GoogleAuthProvider,
   signOut as firebaseSignOut,
 } from 'firebase/auth';
@@ -33,19 +36,48 @@ import {
 
 interface AuthContextValue {
   user: User | null;
+  isAdmin: boolean;
+  isAuthenticated: boolean;
+  displayEmail: string | null;
   loading: boolean;
+  /** Visible Firebase/auth error after redirect or Google login (Turkish-friendly codes). */
+  authError: string | null;
+  clearAuthError: () => void;
   subscriptionPlan: SubscriptionPlan;
   subscriptionExpiresAt: string | null;
   setSubscriptionPlan: (plan: SubscriptionPlan) => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
+  loginAdmin: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const googleProvider = new GoogleAuthProvider();
+
+/** Clear TR message when Firebase authorizedDomains lacks this host. */
+const UNAUTHORIZED_DOMAIN_TR =
+  'Bu site adresi Firebase yetkili domain listesinde değil. Google girişi için Firebase Console → Authentication → Settings → Authorized domains altına 72.62.165.94 eklenmeli.';
+
+function firebaseErrorCode(err: unknown): string {
+  if (err && typeof err === 'object' && 'code' in err) {
+    return String((err as { code?: string }).code || '');
+  }
+  return '';
+}
+
+function mapGoogleAuthError(err: unknown): Error {
+  const code = firebaseErrorCode(err);
+  if (code.includes('unauthorized-domain')) {
+    const e = new Error(UNAUTHORIZED_DOMAIN_TR) as Error & { code?: string };
+    e.code = 'auth/unauthorized-domain';
+    return e;
+  }
+  return err instanceof Error ? err : new Error(String(err));
+}
+
 
 function expiresAtToIso(raw: unknown): string | null {
   if (raw == null || raw === '') return null;
@@ -101,7 +133,7 @@ async function softSyncPlanFromServer() {
   try {
     const token = await auth.currentUser?.getIdToken();
     if (!token) return;
-    await fetch('/api/billing/sync-plan', {
+    await fetch(apiUrl('/api/billing/sync-plan'), {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -112,39 +144,119 @@ async function softSyncPlanFromServer() {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminEmail, setAdminEmail] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [subscriptionPlan, setSubscriptionPlanState] =
     useState<SubscriptionPlan>('free');
   const [subscriptionExpiresAt, setSubscriptionExpiresAt] = useState<
     string | null
   >(null);
   const wroteBackRef = useRef<string | null>(null);
+  const isAdminRef = useRef(false);
+  const firebaseReadyRef = useRef(false);
+  const adminReadyRef = useRef(false);
 
+  const markReady = useCallback(() => {
+    if (firebaseReadyRef.current && adminReadyRef.current) {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    isAdminRef.current = isAdmin;
+  }, [isAdmin]);
+
+  // Firebase auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       if (firebaseUser) {
         try {
           await ensureUserDoc(firebaseUser);
-          // Fire-and-forget server expiry sync
           void softSyncPlanFromServer();
         } catch (e) {
           console.error('ensureUserDoc failed', e);
         }
-      } else {
+      } else if (!isAdminRef.current) {
         setSubscriptionPlanState('free');
         setSubscriptionExpiresAt(null);
         wroteBackRef.current = null;
       }
-      setLoading(false);
+      firebaseReadyRef.current = true;
+      markReady();
     });
     return () => unsub();
+  }, [markReady]);
+
+  // Admin cookie session check on mount
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(apiUrl('/api/auth/admin-session'), {
+          method: 'GET',
+          credentials: 'include',
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          admin?: boolean;
+          email?: string;
+        };
+        if (!cancelled && data?.ok && data?.admin) {
+          setIsAdmin(true);
+          setAdminEmail(typeof data.email === 'string' ? data.email : null);
+          setSubscriptionPlanState('premium');
+          setSubscriptionExpiresAt(null);
+        }
+      } catch (e) {
+        console.warn('admin-session check failed', e);
+      } finally {
+        if (!cancelled) {
+          adminReadyRef.current = true;
+          markReady();
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [markReady]);
+
+
+  // Complete Google redirect sign-in (popup-blocked fallback) on app load
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const result = await getRedirectResult(auth);
+        if (cancelled) return;
+        if (result?.user) {
+          setAuthError(null);
+        }
+      } catch (e) {
+        if (cancelled) return;
+        console.error('getRedirectResult failed', e);
+        const mapped = mapGoogleAuthError(e);
+        setAuthError(mapped.message || UNAUTHORIZED_DOMAIN_TR);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
+  // Firestore subscription for Firebase users only (never write fake admin docs)
   useEffect(() => {
     if (!user) {
-      setSubscriptionPlanState('free');
-      setSubscriptionExpiresAt(null);
+      if (isAdminRef.current) {
+        setSubscriptionPlanState('premium');
+        setSubscriptionExpiresAt(null);
+      } else {
+        setSubscriptionPlanState('free');
+        setSubscriptionExpiresAt(null);
+      }
       return;
     }
     const ref = doc(db, 'users', user.uid);
@@ -158,11 +270,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const expiresIso = expiresAtToIso(expiresRaw);
           setSubscriptionExpiresAt(expiresIso);
 
-          const effective = resolveEffectivePlan(stored, expiresRaw);
-          setSubscriptionPlanState(effective);
+          // Admin bypass unlocks premium even if Firestore says free
+          if (isAdminRef.current) {
+            setSubscriptionPlanState('premium');
+          } else {
+            const effective = resolveEffectivePlan(stored, expiresRaw);
+            setSubscriptionPlanState(effective);
+          }
 
           // Async write-back to free when expired (once per uid+plan)
           if (
+            !isAdminRef.current &&
             isSubscriptionExpired(stored, expiresRaw) &&
             stored !== 'free' &&
             stored !== 'lifetime'
@@ -182,6 +300,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               ).catch((err) => console.warn('expiry write-back failed', err));
             }
           }
+        } else if (isAdminRef.current) {
+          setSubscriptionPlanState('premium');
+          setSubscriptionExpiresAt(null);
         } else {
           setSubscriptionPlanState('free');
           setSubscriptionExpiresAt(null);
@@ -194,10 +315,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => unsub();
   }, [user]);
 
+  // Keep premium while admin (e.g. after loginAdmin with no Firebase user)
+  useEffect(() => {
+    if (isAdmin && !user) {
+      setSubscriptionPlanState('premium');
+      setSubscriptionExpiresAt(null);
+    }
+  }, [isAdmin, user]);
+
   const setSubscriptionPlan = useCallback(
     async (plan: SubscriptionPlan) => {
-      const expiresAt = computeExpiresAtIso(plan);
       setSubscriptionPlanState(plan);
+      const expiresAt = computeExpiresAtIso(plan);
       setSubscriptionExpiresAt(expiresAt);
       if (!auth.currentUser) return;
       const ref = doc(db, 'users', auth.currentUser.uid);
@@ -222,27 +351,124 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await createUserWithEmailAndPassword(auth, email, password);
   }, []);
 
+  const clearAuthError = useCallback(() => setAuthError(null), []);
+
   const loginWithGoogle = useCallback(async () => {
-    await signInWithPopup(auth, googleProvider);
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const code = firebaseErrorCode(err);
+      if (code.includes('unauthorized-domain')) {
+        const mapped = mapGoogleAuthError(err);
+        setAuthError(mapped.message);
+        throw mapped;
+      }
+      // Popup blocked → redirect flow; getRedirectResult completes on next app load.
+      // popup-closed-by-user: optional — do not auto-redirect (user dismissed popup).
+      if (code.includes('popup-blocked')) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          const mapped = mapGoogleAuthError(redirectErr);
+          setAuthError(mapped.message);
+          throw mapped;
+        }
+      }
+      const mapped = mapGoogleAuthError(err);
+      setAuthError(mapped.message);
+      throw mapped;
+    }
+  }, []);
+
+  const loginAdmin = useCallback(async (email: string, password: string) => {
+    const res = await fetch(apiUrl('/api/auth/admin-login'), {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      email?: string;
+      error?: string;
+    };
+    if (!res.ok || !data?.ok) {
+      const err = new Error(data?.error || 'Admin login failed') as Error & {
+        code?: string;
+      };
+      err.code = 'admin/invalid-credential';
+      throw err;
+    }
+    setIsAdmin(true);
+    setAdminEmail(typeof data.email === 'string' ? data.email : email.trim());
+    setSubscriptionPlanState('premium');
+    setSubscriptionExpiresAt(null);
   }, []);
 
   const logout = useCallback(async () => {
-    await firebaseSignOut(auth);
+    // Clear admin first so UI drops isAdmin even if network/cookie clear is slow
+    setIsAdmin(false);
+    setAdminEmail(null);
+    isAdminRef.current = false;
     setSubscriptionPlanState('free');
     setSubscriptionExpiresAt(null);
+    wroteBackRef.current = null;
+    try {
+      const res = await fetch(apiUrl('/api/auth/admin-logout'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Cache-Control': 'no-store' },
+      });
+      if (!res.ok) {
+        console.warn('admin-logout HTTP', res.status);
+      }
+    } catch (e) {
+      console.warn('admin-logout failed', e);
+    }
+    try {
+      await firebaseSignOut(auth);
+    } catch (e) {
+      console.warn('firebase signOut failed', e);
+    }
+    // Best-effort: confirm cookie gone (ignore errors)
+    try {
+      await fetch(apiUrl('/api/auth/admin-session'), {
+        method: 'GET',
+        credentials: 'include',
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    } catch {
+      /* ignore */
+    }
   }, []);
+
+  const displayEmail = user?.email ?? adminEmail;
+  const isAuthenticated = !!user || isAdmin;
+  // Growth unlock is feature-side (standard-only via canUseStandardFeatures); normal users stay on Firestore free plan.
+  // Admin remains premium for ops; do not auto-upgrade free users during growth.
+  const effectivePlan: SubscriptionPlan = isAdmin
+    ? 'premium'
+    : subscriptionPlan;
 
   return (
     <AuthContext.Provider
       value={{
         user,
+        isAdmin,
+        isAuthenticated,
+        displayEmail,
         loading,
-        subscriptionPlan,
+        authError,
+        clearAuthError,
+        subscriptionPlan: effectivePlan,
         subscriptionExpiresAt,
         setSubscriptionPlan,
         login,
         register,
         loginWithGoogle,
+        loginAdmin,
         logout,
       }}
     >

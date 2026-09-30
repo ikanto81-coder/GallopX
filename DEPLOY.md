@@ -71,3 +71,11 @@ After the first public URL is live:
 4. Optionally `GEMINI_API_KEY` and any Stripe backup keys if used.
 
 Do not commit real secrets; keep them only in Railway env / local `.env` (gitignored).
+
+## Canlı Google Auth (2026-09-15)
+
+- **Auth SPA (use this for Google login):** https://gallopx-auth-host.web.app
+- **API (HTTPS):** https://72-62-165-94.sslip.io → VPS `:3000`
+- Firebase project: `gallopx-auth-host` (Spark). AI Studio project `resolute-epoch-8sjh2` Hosting deploy/authorized-domain edits are 403 on Starter Tier.
+- Do **not** open raw `http://72.62.165.94:3000` for Google sign-in (unauthorized domain).
+

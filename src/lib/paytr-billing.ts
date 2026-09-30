@@ -1,7 +1,13 @@
 /**
  * PayTR iFrame billing helpers (server-side).
  * One-shot plan upgrade scaffolding — no fake live secrets.
- * Recurring (Abonelik) requires separate PayTR yetkisi; see PAYTR.md.
+ *
+ * TODO (kritik #4 — ONLY after PayTR Abonelik + Non3D yetkisi confirmed):
+ * - Recurring charge helpers (utoken/ctoken, recurring_payment=1, non_3d=1)
+ * - Do NOT implement half-broken recurring here until yetki + PREP-CRIT-4 checklist
+ * - See /workspace/gallopx/PREP-CRIT-4-RECURRING.md and PAYTR.md
+ *
+ * Recurring (Abonelik) requires separate PayTR yetkisi; current product = one-shot only.
  */
 import crypto from 'crypto';
 import type { SubscriptionPlan } from '../types.js';

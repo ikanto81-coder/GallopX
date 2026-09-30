@@ -2,14 +2,17 @@ import { Settings2, Bell, Cpu, Globe, Moon, Shield, Save, Lock, Languages } from
 import { useState } from 'react';
 import { SubscriptionPlan } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import { canUsePremiumFeatures } from '../lib/features';
 
 interface Props {
   isDarkMode: boolean;
   onToggleDarkMode: () => void;
   subscriptionPlan: SubscriptionPlan;
+  /** Only admins may change AI motor toggles (not unlocked by growth/plan). */
+  isAdmin?: boolean;
 }
 
-export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan }: Props) {
+export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan, isAdmin = false }: Props) {
   const { t, language, setLanguage } = useLanguage();
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   
@@ -18,8 +21,10 @@ export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan }
     setTimeout(() => setSaveStatus(null), 3000);
   };
 
-  const isPremium = subscriptionPlan === 'premium';
-  const isStandard = subscriptionPlan === 'standard' || subscriptionPlan === 'premium';
+  // Growth mode unlocks standard locks only; premium stays plan-gated
+  // AI motor section is admin-only — never unlocked via GROWTH_MODE / canUseStandardFeatures
+  const isPremium = canUsePremiumFeatures(subscriptionPlan);
+  const canEditAiMotor = isAdmin;
 
   return (
     <div className="flex flex-col gap-6 h-full max-w-4xl">
@@ -29,39 +34,46 @@ export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan }
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* AI Motor Ayarları */}
-        <div className="bg-white rounded-3xl border border-gray-200 p-6 shadow-sm">
-          <h3 className="text-lg font-black text-gray-900 mb-6 flex items-center gap-2">
+        {/* AI Motor Ayarları — admin only */}
+        <div className={`bg-white rounded-3xl border border-gray-200 p-6 shadow-sm ${!canEditAiMotor ? 'relative' : ''}`}>
+          <h3 className="text-lg font-black text-gray-900 mb-2 flex items-center gap-2">
             <Cpu className="text-indigo-500" size={20} />
             {t('settings.aiEngine')}
+            {!canEditAiMotor && <Lock size={16} className="text-gray-400" />}
           </h3>
+          {!canEditAiMotor && (
+            <p className="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2 mb-4">
+              AI motor ayarları yalnızca yönetici tarafından değiştirilebilir
+            </p>
+          )}
           
-          <div className="space-y-5">
+          <div className={`space-y-5 ${!canEditAiMotor ? 'opacity-60 pointer-events-none' : ''}`}>
             <div>
               <label className="block text-sm font-bold text-gray-700 mb-2">{t('settings.simulationAccuracy')}</label>
               <select 
                 defaultValue={t('settings.balancedModel')} 
-                className="w-full bg-gray-50 border border-gray-200 text-gray-900 text-sm rounded-xl focus:ring-indigo-500 focus:border-indigo-500 block p-3 font-medium"
+                disabled={!canEditAiMotor}
+                className="w-full bg-gray-50 border border-gray-200 text-gray-900 text-sm rounded-xl focus:ring-indigo-500 focus:border-indigo-500 block p-3 font-medium disabled:cursor-not-allowed"
               >
-                <option disabled={!isStandard}>{t('settings.fastModel')} {!isStandard && '(Standart+)'}</option>
+                <option>{t('settings.fastModel')}</option>
                 <option>{t('settings.balancedModel')}</option>
-                <option disabled={!isPremium}>{t('settings.deepModel')} {!isPremium && '(Premium)'}</option>
+                <option>{t('settings.deepModel')}</option>
               </select>
             </div>
             <div>
               <label className="block text-sm font-bold text-gray-700 mb-2">{t('settings.riskFactors')}</label>
               <div className="space-y-2">
-                <label className={`flex items-center gap-3 ${!isPremium ? 'opacity-50' : ''}`}>
-                  <input type="checkbox" disabled={!isPremium} defaultChecked={isPremium} className="w-4 h-4 text-indigo-600 bg-gray-100 border-gray-300 rounded focus:ring-indigo-500" />
-                  <span className="text-sm font-medium text-gray-700 flex items-center gap-1">{t('settings.weatherFactor')} {!isPremium && <Lock size={12} />}</span>
+                <label className={`flex items-center gap-3 ${!canEditAiMotor ? 'opacity-50' : ''}`}>
+                  <input type="checkbox" disabled={!canEditAiMotor} defaultChecked={canEditAiMotor} className="w-4 h-4 text-indigo-600 bg-gray-100 border-gray-300 rounded focus:ring-indigo-500" />
+                  <span className="text-sm font-medium text-gray-700 flex items-center gap-1">{t('settings.weatherFactor')} {!canEditAiMotor && <Lock size={12} />}</span>
                 </label>
-                <label className={`flex items-center gap-3 ${!isPremium ? 'opacity-50' : ''}`}>
-                  <input type="checkbox" disabled={!isPremium} defaultChecked={isPremium} className="w-4 h-4 text-indigo-600 bg-gray-100 border-gray-300 rounded focus:ring-indigo-500" />
-                  <span className="text-sm font-medium text-gray-700 flex items-center gap-1">{t('settings.jockeyFactor')} {!isPremium && <Lock size={12} />}</span>
+                <label className={`flex items-center gap-3 ${!canEditAiMotor ? 'opacity-50' : ''}`}>
+                  <input type="checkbox" disabled={!canEditAiMotor} defaultChecked={canEditAiMotor} className="w-4 h-4 text-indigo-600 bg-gray-100 border-gray-300 rounded focus:ring-indigo-500" />
+                  <span className="text-sm font-medium text-gray-700 flex items-center gap-1">{t('settings.jockeyFactor')} {!canEditAiMotor && <Lock size={12} />}</span>
                 </label>
-                <label className={`flex items-center gap-3 ${!isStandard ? 'opacity-50' : ''}`}>
-                  <input type="checkbox" disabled={!isStandard} className="w-4 h-4 text-indigo-600 bg-gray-100 border-gray-300 rounded focus:ring-indigo-500" />
-                  <span className="text-sm font-medium text-gray-700 flex items-center gap-1">{t('settings.varianceFactor')} {!isStandard && <Lock size={12} />}</span>
+                <label className={`flex items-center gap-3 ${!canEditAiMotor ? 'opacity-50' : ''}`}>
+                  <input type="checkbox" disabled={!canEditAiMotor} className="w-4 h-4 text-indigo-600 bg-gray-100 border-gray-300 rounded focus:ring-indigo-500" />
+                  <span className="text-sm font-medium text-gray-700 flex items-center gap-1">{t('settings.varianceFactor')} {!canEditAiMotor && <Lock size={12} />}</span>
                 </label>
               </div>
             </div>

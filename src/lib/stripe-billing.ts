@@ -159,8 +159,15 @@ export type PlanUpdateResult = 'updated' | 'stub';
 export async function updateUserPlanInFirestore(
   uid: string,
   plan: SubscriptionPlan,
+  opts?: {
+    /** Override computed expiry (e.g. provider current_period_end). */
+    expiresAt?: string | null;
+    /** Extra fields merged into users/{uid} (e.g. billingProvider, polarSubscriptionId). */
+    extra?: Record<string, unknown>;
+  },
 ): Promise<PlanUpdateResult> {
-  const expiresAt = computeExpiresAtIso(plan);
+  const expiresAt =
+    opts && opts.expiresAt !== undefined ? opts.expiresAt : computeExpiresAtIso(plan);
   const app = await getFirebaseAdmin();
   if (!app) {
     console.log(
@@ -176,6 +183,7 @@ export async function updateUserPlanInFirestore(
       subscriptionExpiresAt: expiresAt,
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       stripeUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      ...(opts?.extra || {}),
     };
     await firestore.collection('users').doc(uid).set(payload, { merge: true });
     return 'updated';
@@ -184,6 +192,54 @@ export async function updateUserPlanInFirestore(
     console.log(
       `[billing] stub fallback: users/${uid}.subscriptionPlan=${plan} expiresAt=${expiresAt}`,
     );
+    return 'stub';
+  }
+}
+
+export type PolarPatchResult = 'updated' | 'not_polar_managed' | 'missing' | 'stub';
+
+/**
+ * Patch users/{uid} only if the plan is currently managed by this Polar subscription
+ * (billingProvider === 'polar' and polarSubscriptionId matches or is unset).
+ * Prevents a Polar cancel/revoke from wiping a plan granted via PayTR/iyzico/admin.
+ * `patch.subscriptionPlan === 'free'` → revoke (expiry cleared).
+ */
+export async function patchPolarManagedUser(
+  uid: string,
+  subscriptionId: string | null,
+  patch: Record<string, unknown>,
+): Promise<PolarPatchResult> {
+  const app = await getFirebaseAdmin();
+  if (!app) {
+    console.log(`[billing] stub: would patch polar user users/${uid}`, patch);
+    return 'stub';
+  }
+  try {
+    const admin = await import('firebase-admin');
+    const firestore = resolveFirestore(admin, app);
+    const ref = firestore.collection('users').doc(uid);
+    return await firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return 'missing' as const;
+      const data = snap.data() || {};
+      const provider = String(data.billingProvider || '');
+      const storedSub = data.polarSubscriptionId ? String(data.polarSubscriptionId) : '';
+      if (provider !== 'polar') return 'not_polar_managed' as const;
+      if (subscriptionId && storedSub && storedSub !== subscriptionId) {
+        return 'not_polar_managed' as const;
+      }
+      tx.set(
+        ref,
+        {
+          ...patch,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+      return 'updated' as const;
+    });
+  } catch (e) {
+    console.error('[billing] patchPolarManagedUser failed:', e);
     return 'stub';
   }
 }
@@ -199,7 +255,7 @@ export async function claimBillingEvent(
   meta: {
     uid?: string;
     plan?: string;
-    provider: 'paytr' | 'stripe';
+    provider: 'paytr' | 'stripe' | 'polar' | 'iyzico';
     amount?: string;
   },
 ): Promise<ClaimResult> {

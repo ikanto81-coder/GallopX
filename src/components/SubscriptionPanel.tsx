@@ -10,35 +10,51 @@ import {
   tryFromKurus,
   type PaidPlan,
 } from '../lib/subscription';
+import { apiUrl } from '../lib/api';
+import { GROWTH_MODE } from '../lib/features';
 
 interface Props {
   currentPlan: SubscriptionPlan;
   onSelectPlan: (plan: SubscriptionPlan) => void;
+  /** Open AuthModal when PayTR needs login / Firebase token */
+  onNeedLogin?: () => void;
 }
 
 interface BillingStatus {
   configured?: boolean;
+  polarConfigured?: boolean;
+  iyzicoConfigured?: boolean;
   paytrConfigured?: boolean;
   stripeConfigured?: boolean;
-  primary?: 'paytr' | 'stripe' | 'none';
+  primary?: 'polar' | 'iyzico' | 'paytr' | 'stripe' | 'none';
   webhookConfigured?: boolean;
   prices?: Record<string, boolean>;
   paytr?: {
     configured?: boolean;
     amounts?: Partial<Record<PaidPlan, number>>;
   };
+  iyzico?: {
+    configured?: boolean;
+    amountsTry?: Partial<Record<PaidPlan, number>>;
+  };
 }
 
-export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
+export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Props) {
   const { t } = useLanguage();
-  const { user, subscriptionExpiresAt } = useAuth();
+  const { user, isAdmin, isAuthenticated, subscriptionExpiresAt } = useAuth();
+  const [primary, setPrimary] = useState<'polar' | 'iyzico' | 'paytr' | 'stripe' | 'none'>('none');
+  const [polarConfigured, setPolarConfigured] = useState(false);
+  const [iyzicoConfigured, setIyzicoConfigured] = useState(false);
   const [paytrConfigured, setPaytrConfigured] = useState(false);
   const [stripeConfigured, setStripeConfigured] = useState(false);
   const [statusLoaded, setStatusLoaded] = useState(false);
   const [checkoutBusy, setCheckoutBusy] = useState<SubscriptionPlan | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
+  const [bannerTone, setBannerTone] = useState<'error' | 'ok' | 'info'>('error');
   const [paytrIframeUrl, setPaytrIframeUrl] = useState<string | null>(null);
   const [paytrPlan, setPaytrPlan] = useState<SubscriptionPlan | null>(null);
+  const [iyzicoFormHtml, setIyzicoFormHtml] = useState<string | null>(null);
+  const [iyzicoPlan, setIyzicoPlan] = useState<SubscriptionPlan | null>(null);
   const [tryAmounts, setTryAmounts] = useState<Record<PaidPlan, number>>({
     ...DEFAULT_TRY_AMOUNTS,
   });
@@ -47,15 +63,32 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch('/api/billing/status');
+        const res = await fetch(apiUrl('/api/billing/status'));
         const data = (await res.json()) as BillingStatus;
         if (!cancelled) {
+          const polar = Boolean(data.polarConfigured);
+          const iyzico = Boolean(data.iyzicoConfigured);
           const paytr = Boolean(data.paytrConfigured);
           const stripe = Boolean(data.stripeConfigured ?? data.configured);
+          setPolarConfigured(polar);
+          setIyzicoConfigured(iyzico);
           setPaytrConfigured(paytr);
           setStripeConfigured(stripe);
+          setPrimary(
+            data.primary ||
+              (polar ? 'polar' : iyzico ? 'iyzico' : paytr ? 'paytr' : stripe ? 'stripe' : 'none'),
+          );
           const amounts = data.paytr?.amounts;
-          if (amounts) {
+          const tryAmt = data.iyzico?.amountsTry;
+          if (tryAmt) {
+            setTryAmounts({
+              standard: tryAmt.standard ?? DEFAULT_TRY_AMOUNTS.standard,
+              standard_annual: tryAmt.standard_annual ?? DEFAULT_TRY_AMOUNTS.standard_annual,
+              premium: tryAmt.premium ?? DEFAULT_TRY_AMOUNTS.premium,
+              premium_annual: tryAmt.premium_annual ?? DEFAULT_TRY_AMOUNTS.premium_annual,
+              lifetime: tryAmt.lifetime ?? DEFAULT_TRY_AMOUNTS.lifetime,
+            });
+          } else if (amounts) {
             setTryAmounts({
               standard: tryFromKurus(amounts.standard, DEFAULT_TRY_AMOUNTS.standard),
               standard_annual: tryFromKurus(
@@ -74,8 +107,11 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
         }
       } catch {
         if (!cancelled) {
+          setPolarConfigured(false);
+          setIyzicoConfigured(false);
           setPaytrConfigured(false);
           setStripeConfigured(false);
+          setPrimary('none');
           setStatusLoaded(true);
         }
       }
@@ -101,33 +137,174 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
     setPaytrPlan(null);
   }, []);
 
+  const closeIyzicoModal = useCallback(() => {
+    setIyzicoFormHtml(null);
+    setIyzicoPlan(null);
+  }, []);
+
+  const showBanner = useCallback((msg: string, tone: 'error' | 'ok' | 'info' = 'error') => {
+    setBannerTone(tone);
+    setBanner(msg);
+    try {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+
+  const authHeaders = useCallback(async (): Promise<
+    { ok: true; headers: Record<string, string> } | { ok: false; reason: string }
+  > => {
+    let token: string | undefined;
+    if (user || auth.currentUser) {
+      try {
+        token =
+          (await auth.currentUser?.getIdToken(true)) ||
+          (await auth.currentUser?.getIdToken());
+      } catch {
+        token = undefined;
+      }
+    }
+    if ((user || auth.currentUser) && !token) {
+      return { ok: false, reason: 'token' };
+    }
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return { ok: true, headers };
+  }, [user]);
+
   const handlePaidPlan = useCallback(
     async (plan: SubscriptionPlan) => {
       if (plan === 'free') {
         onSelectPlan('free');
         return;
       }
+      // Growth mode: paid checkout disabled — do not call Polar/iyzico/PayTR/Stripe
+      if (GROWTH_MODE) {
+        showBanner(
+          t('growth.checkoutDisabled') ||
+            'Üst paketler çok yakında aktif. Şimdilik ücretsiz kullanmaya devam edin.',
+          'info',
+        );
+        return;
+      }
 
-      // Prefer PayTR when configured
-      if (paytrConfigured) {
-        if (!user) {
-          setBanner('Ödeme için giriş yapmanız gerekiyor. Lütfen oturum açın.');
-          return;
-        }
+      if (!isAuthenticated || (!user && !isAdmin)) {
+        showBanner('Giriş gerekli — ödeme için Google ile oturum açın.', 'error');
+        onNeedLogin?.();
+        return;
+      }
+
+      const authRes = await authHeaders();
+      if (!authRes.ok) {
+        showBanner(
+          'Oturum jetonu alınamadı. Lütfen Google ile tekrar giriş yapın.',
+          'error',
+        );
+        onNeedLogin?.();
+        return;
+      }
+
+      // 1) Prefer Polar (redirect)
+      if (polarConfigured || primary === 'polar') {
         setCheckoutBusy(plan);
         setBanner(null);
         try {
-          const token = await auth.currentUser?.getIdToken();
-          if (!token) {
-            setBanner('Oturum jetonu alınamadı. Lütfen tekrar giriş yapın.');
+          const res = await fetch(apiUrl('/api/billing/polar/checkout'), {
+            method: 'POST',
+            credentials: 'include',
+            headers: authRes.headers,
+            body: JSON.stringify({ plan }),
+          });
+          const data = await res.json();
+          if (data.ok && data.url) {
+            showBanner('Polar ödeme sayfasına yönlendiriliyorsunuz…', 'ok');
+            window.location.href = data.url;
             return;
           }
-          const res = await fetch('/api/billing/paytr/token', {
+          if (!data.ok) {
+            showBanner(
+              data.message ||
+                (data.mode === 'stub'
+                  ? 'Ödeme yakında / yapılandırma bekleniyor. Polar yapılandırması eksik.'
+                  : 'Polar ödeme başlatılamadı.'),
+              data.mode === 'stub' ? 'info' : 'error',
+            );
+            if (res.status === 401 || data.error === 'login_required' || data.error === 'invalid_token') {
+              onNeedLogin?.();
+            }
+            if (data.mode === 'stub' && !iyzicoConfigured && !paytrConfigured) {
+              onSelectPlan(plan);
+            }
+            // Fall through to next provider if polar stub but others exist
+            if (data.mode !== 'stub' || (!iyzicoConfigured && !paytrConfigured && !stripeConfigured)) {
+              return;
+            }
+          }
+        } catch (e: any) {
+          showBanner(e?.message || 'Polar ödeme servisine ulaşılamadı.', 'error');
+          if (!iyzicoConfigured && !paytrConfigured) return;
+        } finally {
+          setCheckoutBusy(null);
+        }
+        if (polarConfigured && primary === 'polar' && !iyzicoConfigured && !paytrConfigured) {
+          return;
+        }
+      }
+
+      // 2) iyzico checkout form
+      if (iyzicoConfigured || primary === 'iyzico') {
+        setCheckoutBusy(plan);
+        setBanner(null);
+        try {
+          const res = await fetch(apiUrl('/api/billing/iyzico/checkout'), {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
-            },
+            credentials: 'include',
+            headers: authRes.headers,
+            body: JSON.stringify({ plan }),
+          });
+          const data = await res.json();
+          if (data.ok && data.checkoutFormContent) {
+            setIyzicoPlan(plan);
+            setIyzicoFormHtml(data.checkoutFormContent);
+            showBanner('iyzico ödeme formu açıldı. Ödemeyi tamamlayın.', 'ok');
+            return;
+          }
+          if (!data.ok) {
+            showBanner(
+              data.message ||
+                (data.mode === 'stub'
+                  ? 'Ödeme yakında / yapılandırma bekleniyor. iyzico yapılandırması eksik.'
+                  : 'iyzico ödeme başlatılamadı.'),
+              data.mode === 'stub' ? 'info' : 'error',
+            );
+            if (res.status === 401 || data.error === 'login_required' || data.error === 'invalid_token') {
+              onNeedLogin?.();
+            }
+            if (data.mode === 'stub' && !paytrConfigured) onSelectPlan(plan);
+            if (data.mode !== 'stub' || !paytrConfigured) return;
+          }
+        } catch (e: any) {
+          showBanner(e?.message || 'iyzico ödeme servisine ulaşılamadı.', 'error');
+          if (!paytrConfigured) return;
+        } finally {
+          setCheckoutBusy(null);
+        }
+        if (iyzicoConfigured && primary === 'iyzico' && !paytrConfigured) return;
+      }
+
+      // 3) PayTR iframe (legacy fallback — still available when Polar/iyzico unset)
+      if (paytrConfigured) {
+        setCheckoutBusy(plan);
+        setBanner(null);
+        try {
+          const res = await fetch(apiUrl('/api/billing/paytr/token'), {
+            method: 'POST',
+            credentials: 'include',
+            headers: authRes.headers,
             body: JSON.stringify({ plan }),
           });
           const data = await res.json();
@@ -137,42 +314,50 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
               `https://www.paytr.com/odeme/guvenli/${data.token}`;
             setPaytrPlan(plan);
             setPaytrIframeUrl(url);
-            setBanner('PayTR ödeme penceresi açıldı. Ödemeyi tamamlayın.');
+            showBanner('PayTR ödeme penceresi açıldı. Ödemeyi tamamlayın.', 'ok');
             return;
           }
-          if (data.mode === 'stub' || !data.ok) {
-            setBanner(
+          if (!data.ok) {
+            showBanner(
               data.message ||
-                'Ödeme yakında / yapılandırma bekleniyor. PayTR yapılandırması eksik.',
+                (data.mode === 'stub'
+                  ? 'Ödeme yakında / yapılandırma bekleniyor. PayTR yapılandırması eksik.'
+                  : 'PayTR ödeme başlatılamadı.'),
+              data.mode === 'stub' ? 'info' : 'error',
             );
-            onSelectPlan(plan);
+            if (res.status === 401 || data.error === 'login_required' || data.error === 'invalid_token') {
+              onNeedLogin?.();
+            }
+            if (data.mode === 'stub') onSelectPlan(plan);
             return;
           }
-          setBanner(data.message || 'PayTR ödeme başlatılamadı.');
+          showBanner(data.message || 'PayTR ödeme başlatılamadı.', 'error');
         } catch (e: any) {
-          setBanner(e?.message || 'PayTR ödeme servisine ulaşılamadı.');
+          showBanner(e?.message || 'PayTR ödeme servisine ulaşılamadı.', 'error');
         } finally {
           setCheckoutBusy(null);
         }
         return;
       }
 
-      // Else Stripe checkout
+      // 4) Stripe stub (TR merchants typically cannot open Stripe)
       if (stripeConfigured) {
-        if (!user) {
-          setBanner('Ödeme için giriş yapmanız gerekiyor. Lütfen oturum açın.');
-          return;
-        }
         setCheckoutBusy(plan);
         setBanner(null);
         try {
-          const token = await auth.currentUser?.getIdToken();
+          const token = user ? await auth.currentUser?.getIdToken() : undefined;
           if (!token) {
-            setBanner('Oturum jetonu alınamadı. Lütfen tekrar giriş yapın.');
+            showBanner(
+              isAdmin
+                ? 'Stripe için Google (Firebase) girişi gerekli.'
+                : 'Oturum jetonu alınamadı. Lütfen tekrar giriş yapın.',
+              'error',
+            );
             return;
           }
-          const res = await fetch('/api/billing/checkout', {
+          const res = await fetch(apiUrl('/api/billing/checkout'), {
             method: 'POST',
+            credentials: 'include',
             headers: {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${token}`,
@@ -185,48 +370,69 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
             return;
           }
           if (data.mode === 'stub' || !data.ok) {
-            setBanner(
+            showBanner(
               data.message ||
                 'Ödeme yakında / yapılandırma bekleniyor. Şimdilik demo yükseltme kullanılabilir.',
+              'info',
             );
             onSelectPlan(plan);
             return;
           }
-          setBanner(data.message || 'Checkout başlatılamadı.');
+          showBanner(data.message || 'Checkout başlatılamadı.', 'error');
         } catch (e: any) {
-          setBanner(e?.message || 'Ödeme servisine ulaşılamadı.');
+          showBanner(e?.message || 'Ödeme servisine ulaşılamadı.', 'error');
         } finally {
           setCheckoutBusy(null);
         }
         return;
       }
 
-      // Neither → demo upgrade stub
-      setBanner(
-        'Ödeme yakında / yapılandırma bekleniyor (PayTR / Stripe yok). Demo yükseltme uygulanıyor.',
+      showBanner(
+        'Ödeme yakında / yapılandırma bekleniyor (Polar / iyzico / PayTR yok). Demo yükseltme uygulanıyor.',
+        'info',
       );
       onSelectPlan(plan);
     },
-    [paytrConfigured, stripeConfigured, user, onSelectPlan],
+    [
+      polarConfigured,
+      iyzicoConfigured,
+      paytrConfigured,
+      stripeConfigured,
+      primary,
+      user,
+      isAdmin,
+      isAuthenticated,
+      onSelectPlan,
+      onNeedLogin,
+      t,
+      showBanner,
+      authHeaders,
+    ],
   );
+
+  const providerPayLabel = (price: string, annual: boolean) => {
+    const suffix = annual ? `yıllık ${price}` : price;
+    if (primary === 'polar' || polarConfigured) return `Polar ile öde · ${suffix}`;
+    if (primary === 'iyzico' || iyzicoConfigured) return `iyzico ile öde · ${suffix}`;
+    if (paytrConfigured) return `PayTR ile öde · ${suffix}`;
+    if (stripeConfigured) {
+      return annual
+        ? `${t('sub.plan.annual.select')} (${price})`
+        : `${t('sub.plan.monthly.select')} (${price})`;
+    }
+    return annual
+      ? `Demo yükseltme (yapılandırma bekleniyor) · yıllık ${price}`
+      : `Demo yükseltme (yapılandırma bekleniyor) · ${price}`;
+  };
 
   const paidLabel = (isCurrent: boolean, monthly: boolean, price: string) => {
     if (isCurrent) {
       return monthly ? t('sub.plan.monthly.current') : t('sub.plan.annual.current');
     }
-    if (paytrConfigured) {
-      return monthly
-        ? `PayTR ile öde · ${price}`
-        : `PayTR ile öde · yıllık ${price}`;
+    if (GROWTH_MODE) {
+      return t('growth.comingSoonBtn');
     }
-    if (stripeConfigured) {
-      return monthly
-        ? `${t('sub.plan.monthly.select')} (${price})`
-        : `${t('sub.plan.annual.select')} (${price})`;
-    }
-    return monthly
-      ? `Demo yükseltme (yapılandırma bekleniyor) · ${price}`
-      : `Demo yükseltme (yapılandırma bekleniyor) · yıllık ${price}`;
+    return providerPayLabel(price, !monthly);
   };
 
   const busy = (plan: SubscriptionPlan) => checkoutBusy === plan;
@@ -242,14 +448,34 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
 
   return (
     <div className="flex flex-col gap-6 h-full max-w-6xl mx-auto py-8">
+      {banner && (
+        <div
+          role="alert"
+          className={
+            bannerTone === 'ok'
+              ? 'sticky top-0 z-30 text-center text-base font-black text-emerald-950 bg-emerald-100 border-2 border-emerald-500 px-4 py-4 rounded-xl shadow-lg'
+              : bannerTone === 'info'
+                ? 'sticky top-0 z-30 text-center text-base font-black text-indigo-950 bg-indigo-100 border-2 border-indigo-400 px-4 py-4 rounded-xl shadow-lg'
+                : 'sticky top-0 z-30 text-center text-base font-black text-rose-950 bg-rose-200 border-2 border-rose-500 px-4 py-4 rounded-xl shadow-lg animate-pulse'
+          }
+        >
+          {banner}
+        </div>
+      )}
       <div className="text-center mb-8">
         <h2 className="text-3xl font-black text-gray-900 mb-4 tracking-tight">{t('sub.title')}</h2>
         <p className="text-lg font-medium text-gray-500 max-w-2xl mx-auto">{t('sub.desc')}</p>
 
+        {GROWTH_MODE && (
+          <p className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-emerald-900 bg-emerald-50 border border-emerald-200 px-4 py-2 rounded-xl">
+            {t('growth.subBanner')}
+          </p>
+        )}
+
         <p className="mt-4 max-w-2xl mx-auto text-sm font-semibold text-slate-700 bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl leading-relaxed">
-          Ücretli planlar <strong>tek çekim</strong>dir: aylık paketlerde{' '}
-          <strong>30 gün</strong>, yıllık paketlerde <strong>365 gün</strong> erişim.
-          PayTR Abonelik yetkisi gelene kadar <strong>otomatik yenileme yoktur</strong>;
+          Ücretli planlar <strong>tek çekim erişim</strong> yazar: aylık paketlerde{' '}
+          <strong>30 gün</strong>, yıllık paketlerde <strong>365 gün</strong>.
+          İlk sürümde <strong>otomatik yenileme yoktur</strong> (iyzico recurring TODO);
           süre bitince plan ücretsiz olur ve yeniden ödeme gerekir. Ömür boyu plan süresizdir.
         </p>
 
@@ -259,24 +485,29 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
           </p>
         )}
 
-        {statusLoaded && !paytrConfigured && !stripeConfigured && (
+        {!GROWTH_MODE && statusLoaded && primary === 'none' && (
           <p className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-amber-800 bg-amber-50 border border-amber-200 px-4 py-2 rounded-xl">
-            Ödeme yakında / yapılandırma bekleniyor — ücretli planlar şu an demo yükseltme (PayTR / Stripe yok).
+            Ödeme yakında / yapılandırma bekleniyor — ücretli planlar şu an demo yükseltme (Polar / iyzico / PayTR yok).
           </p>
         )}
-        {statusLoaded && paytrConfigured && (
+        {!GROWTH_MODE && statusLoaded && primary === 'polar' && (
           <p className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-4 py-2 rounded-xl">
-            PayTR bağlı — ücretli planlar güvenli iFrame ile ödenir (PayTR ile öde).
+            Polar bağlı — ücretli planlar güvenli Polar Checkout ile ödenir.
           </p>
         )}
-        {statusLoaded && !paytrConfigured && stripeConfigured && (
+        {!GROWTH_MODE && statusLoaded && primary === 'iyzico' && (
           <p className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-4 py-2 rounded-xl">
-            Stripe bağlı (yedek) — ücretli planlar güvenli Checkout ile açılır.
+            iyzico bağlı — ücretli planlar abonelik ödeme formu ile ödenir.
           </p>
         )}
-        {banner && (
-          <p className="mt-3 text-sm font-semibold text-indigo-800 bg-indigo-50 border border-indigo-100 px-4 py-2 rounded-xl max-w-xl mx-auto">
-            {banner}
+        {!GROWTH_MODE && statusLoaded && primary === 'paytr' && (
+          <p className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-4 py-2 rounded-xl">
+            PayTR bağlı (yedek) — ücretli planlar güvenli iFrame ile ödenir.
+          </p>
+        )}
+        {!GROWTH_MODE && statusLoaded && primary === 'stripe' && (
+          <p className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-4 py-2 rounded-xl">
+            Stripe bağlı (yedek stub) — TR mağazalar için genelde kullanılamaz.
           </p>
         )}
       </div>
@@ -295,6 +526,11 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
               <span className="text-4xl font-black text-gray-900">0 TL</span>
               <span className="text-gray-500 font-bold mb-1">{t('sub.month')}</span>
             </div>
+            {GROWTH_MODE && (
+              <p className="mt-3 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 leading-relaxed">
+                {t('growth.free.standardNote')}
+              </p>
+            )}
           </div>
           
           <ul className="space-y-4 mb-8 flex-1">
@@ -310,6 +546,12 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
               <Check size={20} className="text-emerald-500 shrink-0 mt-0.5" />
               <span className="text-sm font-bold text-gray-700">{t('sub.free.f3')}</span>
             </li>
+            {GROWTH_MODE && (
+              <li className="flex items-start gap-3">
+                <Check size={20} className="text-emerald-500 shrink-0 mt-0.5" />
+                <span className="text-sm font-bold text-emerald-800">{t('growth.free.standardFeature')}</span>
+              </li>
+            )}
           </ul>
 
           <button 
@@ -333,11 +575,23 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
               <Star size={20} className="text-amber-500" fill="currentColor" />
               {t('sub.std.title')}
             </h3>
-            <div className="flex items-end gap-1">
-              <span className="text-4xl font-black text-gray-900">{priceLabel.standard}</span>
-              <span className="text-gray-500 font-bold mb-1">/ 30 gün</span>
-            </div>
-            <p className="text-xs font-semibold text-gray-400 mt-2">Tek çekim · otomatik yenileme yok</p>
+            {GROWTH_MODE ? (
+              <div className="flex flex-col gap-2">
+                <span className="inline-flex w-fit items-center rounded-full bg-amber-100 text-amber-800 text-[10px] font-black uppercase tracking-widest px-3 py-1">
+                  {t('growth.comingSoonBadge')}
+                </span>
+                <span className="text-3xl font-black text-gray-500">{t('growth.priceHidden')}</span>
+                <p className="text-xs font-semibold text-gray-400">{t('growth.priceHint')}</p>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-end gap-1">
+                  <span className="text-4xl font-black text-gray-900">{priceLabel.standard}</span>
+                  <span className="text-gray-500 font-bold mb-1">/ 30 gün</span>
+                </div>
+                <p className="text-xs font-semibold text-gray-400 mt-2">Tek çekim · otomatik yenileme yok</p>
+              </>
+            )}
           </div>
           
           <ul className="space-y-4 mb-8 flex-1">
@@ -357,7 +611,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
 
           <div className="flex flex-col gap-3">
             <button 
-              disabled={currentPlan === 'standard' || busy('standard')}
+              disabled={GROWTH_MODE || currentPlan === 'standard' || busy('standard')}
               onClick={() => handlePaidPlan('standard')}
               className={`w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 ${currentPlan === 'standard' ? 'bg-amber-100 text-amber-800 cursor-default shadow-inner' : 'bg-amber-50 text-amber-700 hover:bg-amber-100'}`}
             >
@@ -365,7 +619,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
               {paidLabel(currentPlan === 'standard', true, priceLabel.standard)}
             </button>
             <button 
-              disabled={currentPlan === 'standard_annual' || busy('standard_annual')}
+              disabled={GROWTH_MODE || currentPlan === 'standard_annual' || busy('standard_annual')}
               onClick={() => handlePaidPlan('standard_annual')}
               className={`w-full py-3.5 rounded-xl font-bold transition-all relative flex items-center justify-center gap-2 ${currentPlan === 'standard_annual' ? 'bg-amber-50 text-amber-700 cursor-default' : 'bg-amber-500 text-white hover:bg-amber-600 shadow-md shadow-amber-200'}`}
             >
@@ -389,11 +643,23 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
               <Crown size={20} className="text-sky-400" fill="currentColor" />
               {t('sub.pro.title')}
             </h3>
-            <div className="flex items-end gap-1">
-              <span className="text-4xl font-black text-white">{priceLabel.premium}</span>
-              <span className="text-gray-400 font-bold mb-1">/ 30 gün</span>
-            </div>
-            <p className="text-xs font-semibold text-gray-500 mt-2">Tek çekim · otomatik yenileme yok</p>
+            {GROWTH_MODE ? (
+              <div className="flex flex-col gap-2">
+                <span className="inline-flex w-fit items-center rounded-full bg-sky-500/20 text-sky-300 text-[10px] font-black uppercase tracking-widest px-3 py-1">
+                  {t('growth.comingSoonBadge')}
+                </span>
+                <span className="text-3xl font-black text-gray-400">{t('growth.priceHidden')}</span>
+                <p className="text-xs font-semibold text-gray-500">{t('growth.priceHint')}</p>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-end gap-1">
+                  <span className="text-4xl font-black text-white">{priceLabel.premium}</span>
+                  <span className="text-gray-400 font-bold mb-1">/ 30 gün</span>
+                </div>
+                <p className="text-xs font-semibold text-gray-500 mt-2">Tek çekim · otomatik yenileme yok</p>
+              </>
+            )}
           </div>
           
           <ul className="space-y-4 mb-8 flex-1">
@@ -421,7 +687,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
 
           <div className="flex flex-col gap-3">
             <button 
-              disabled={currentPlan === 'premium' || busy('premium')}
+              disabled={GROWTH_MODE || currentPlan === 'premium' || busy('premium')}
               onClick={() => handlePaidPlan('premium')}
               className={`w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 ${currentPlan === 'premium' ? 'bg-gray-800 text-sky-400 cursor-default shadow-inner' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}`}
             >
@@ -429,7 +695,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
               {paidLabel(currentPlan === 'premium', true, priceLabel.premium)}
             </button>
             <button 
-              disabled={currentPlan === 'premium_annual' || busy('premium_annual')}
+              disabled={GROWTH_MODE || currentPlan === 'premium_annual' || busy('premium_annual')}
               onClick={() => handlePaidPlan('premium_annual')}
               className={`w-full py-3.5 rounded-xl font-bold transition-all relative flex items-center justify-center gap-2 ${currentPlan === 'premium_annual' ? 'bg-gray-800 text-sky-400 cursor-default' : 'bg-sky-500 text-white hover:bg-sky-600 shadow-md shadow-sky-500/20'}`}
             >
@@ -460,22 +726,31 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
           </div>
         </div>
         <div className="flex flex-col items-center md:items-end gap-4 relative z-10 shrink-0">
-          <div className="text-4xl font-black">
-            {priceLabel.lifetime}{' '}
-            <span className="text-lg text-indigo-300 font-bold">{t('sub.lifetime.price')}</span>
-          </div>
+          {GROWTH_MODE ? (
+            <div className="text-right">
+              <span className="inline-flex items-center rounded-full bg-white/15 text-indigo-100 text-[10px] font-black uppercase tracking-widest px-3 py-1 mb-2">
+                {t('growth.comingSoonBadge')}
+              </span>
+              <div className="text-3xl font-black text-indigo-200">{t('growth.priceHidden')}</div>
+            </div>
+          ) : (
+            <div className="text-4xl font-black">
+              {priceLabel.lifetime}{' '}
+              <span className="text-lg text-indigo-300 font-bold">{t('sub.lifetime.price')}</span>
+            </div>
+          )}
           <button 
-            disabled={currentPlan === 'lifetime' || busy('lifetime')}
+            disabled={GROWTH_MODE || currentPlan === 'lifetime' || busy('lifetime')}
             onClick={() => handlePaidPlan('lifetime')}
-            className={`px-8 py-4 rounded-xl font-black transition shadow-lg w-full md:w-auto flex items-center justify-center gap-2 ${currentPlan === 'lifetime' ? 'bg-indigo-800 text-white cursor-default' : 'bg-white text-indigo-900 hover:bg-indigo-50'}`}
+            className={`px-8 py-4 rounded-xl font-black transition shadow-lg w-full md:w-auto flex items-center justify-center gap-2 ${currentPlan === 'lifetime' ? 'bg-indigo-800 text-white cursor-default' : GROWTH_MODE ? 'bg-white/40 text-indigo-900/70 cursor-not-allowed' : 'bg-white text-indigo-900 hover:bg-indigo-50'}`}
           >
             {busy('lifetime') && <Loader2 size={16} className="animate-spin" />}
             {currentPlan === 'lifetime'
               ? t('sub.current')
-              : paytrConfigured
-                ? `PayTR ile öde · ${priceLabel.lifetime}`
-                : stripeConfigured
-                  ? t('sub.lifetime.btn')
+              : GROWTH_MODE
+                ? t('growth.comingSoonBtn')
+                : primary !== 'none'
+                  ? providerPayLabel(priceLabel.lifetime, false)
                   : 'Demo yükseltme (yapılandırma bekleniyor)'}
           </button>
         </div>
@@ -521,6 +796,49 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan }: Props) {
               <button
                 type="button"
                 onClick={closePaytrModal}
+                className="font-bold text-indigo-700 hover:underline"
+              >
+                Kapat
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* iyzico checkout form modal */}
+      {iyzicoFormHtml && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="iyzico ödeme"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+              <div>
+                <h3 className="font-black text-gray-900">iyzico ile öde</h3>
+                <p className="text-xs font-semibold text-gray-500">
+                  {iyzicoPlan ? `Plan: ${iyzicoPlan}` : 'Güvenli abonelik formu'} — tek çekim erişim; tamamlayınca bu pencereyi kapatabilirsiniz.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeIyzicoModal}
+                className="p-2 rounded-lg hover:bg-gray-100 text-gray-600"
+                aria-label="Kapat"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div
+              className="flex-1 min-h-[480px] bg-gray-50 overflow-auto p-4"
+              dangerouslySetInnerHTML={{ __html: iyzicoFormHtml }}
+            />
+            <div className="px-5 py-3 border-t border-gray-100 text-xs text-gray-500 font-medium flex justify-between gap-3">
+              <span>Ödeme sonrası plan callback ile güncellenir (ilk başarı = tek çekim erişim; recurring yenileme TODO).</span>
+              <button
+                type="button"
+                onClick={closeIyzicoModal}
                 className="font-bold text-indigo-700 hover:underline"
               >
                 Kapat

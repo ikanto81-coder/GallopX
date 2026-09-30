@@ -5,11 +5,12 @@ import axios from 'axios';
 
 interface AdminDashboardProps {
   onClose: () => void;
+  onLogout?: () => void | Promise<void>;
   systemErrors: any[];
   onClearErrors: () => void;
 }
 
-export function AdminDashboard({ onClose, systemErrors, onClearErrors }: AdminDashboardProps) {
+export function AdminDashboard({ onClose, onLogout, systemErrors, onClearErrors }: AdminDashboardProps) {
   const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState('errors');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
@@ -49,12 +50,23 @@ export function AdminDashboard({ onClose, systemErrors, onClearErrors }: AdminDa
               <p className="text-gray-400 text-xs font-mono mt-1">{t('admin.userRole')}</p>
             </div>
           </div>
-          <button 
-            onClick={onClose}
-            className="p-2 hover:bg-white/10 rounded-full transition-colors text-gray-400 hover:text-white"
-          >
-            <X size={24} />
-          </button>
+          <div className="flex items-center gap-2">
+            {onLogout && (
+              <button
+                type="button"
+                onClick={() => void onLogout()}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-black transition-colors"
+              >
+                Çıkış Yap
+              </button>
+            )}
+            <button 
+              onClick={onClose}
+              className="p-2 hover:bg-white/10 rounded-full transition-colors text-gray-400 hover:text-white"
+            >
+              <X size={24} />
+            </button>
+          </div>
         </div>
 
         {/* Content */}

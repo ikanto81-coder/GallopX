@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Cloud, Droplets, Wind, MapPin, Users, Send, Database, RefreshCw, Zap, Server } from 'lucide-react';
 import { MVP_TURKEY_ONLY, DEFAULT_COUNTRY_LABEL } from '../lib/features';
+import { apiUrl } from '../lib/api';
 
 interface Props {
   hippodromeId: string;
@@ -27,7 +28,7 @@ export function TrackAndWeatherLive({ hippodromeId, hippodromeName, country, lat
   const fetchData = async () => {
     setLoading(true);
     try {
-      const weatherUrl = lat && lng ? `/api/weather/${hippodromeId}?lat=${lat}&lng=${lng}` : `/api/weather/${hippodromeId}`;
+      const weatherUrl = apiUrl(lat && lng ? `/api/weather/${hippodromeId}?lat=${lat}&lng=${lng}` : `/api/weather/${hippodromeId}`);
       const [wRes, cRes, hRes] = await Promise.all([
         axios.get(weatherUrl).catch(() => ({ data: null })),
         axios.get(`/api/crowdsource/${hippodromeId}`).catch(() => ({ data: null })),
