@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { ArrowRight, BookOpen, Globe } from "lucide-react";
 import { SimulationLegalNotice } from "../SimulationLegalNotice";
+import { LegalFooterLinks } from "../legal/LegalFooterLinks";
 import { APP_IMAGES } from "../../assets/images";
 import {
   SEO_DISCLAIMER,
@@ -193,6 +194,7 @@ export function SeoPageLayout({
             simülasyon.
           </p>
           <p className="text-xs text-slate-600 max-w-xl mx-auto">{SEO_DISCLAIMER}</p>
+          <LegalFooterLinks className="mt-4" />
         </footer>
       </div>
     </div>

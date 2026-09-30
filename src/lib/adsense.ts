@@ -94,9 +94,33 @@ export function canRenderAdSense(cfg: AdSenseConfig | null, variant: AdSenseVari
   return Boolean(slotForVariant(cfg, variant));
 }
 
-/** Load adsbygoogle.js once (async). Safe to call repeatedly. */
+const AD_CONSENT_KEY = 'gallopx_cookie_consent';
+
+/** Stored ad-cookie consent: true (accepted), false (necessary only), null (not asked yet). */
+export function getAdConsent(): boolean | null {
+  try {
+    const v = window.localStorage.getItem(AD_CONSENT_KEY);
+    if (v === 'accepted') return true;
+    if (v === 'necessary') return false;
+  } catch {
+    /* storage blocked */
+  }
+  return null;
+}
+
+export function setAdConsent(accepted: boolean): void {
+  try {
+    window.localStorage.setItem(AD_CONSENT_KEY, accepted ? 'accepted' : 'necessary');
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Load adsbygoogle.js once (async). Safe to call repeatedly. Requires ad-cookie consent. */
 export function ensureAdSenseScript(clientId: string): Promise<void> {
   if (typeof window === 'undefined' || !clientId) return Promise.resolve();
+  // Non-essential cookies: never load the ad script without explicit consent (see CookieConsent).
+  if (getAdConsent() !== true) return Promise.resolve();
   const existing = document.querySelector('script[data-gallopx-adsense]');
   if (existing) {
     // @ts-expect-error adsbygoogle injected

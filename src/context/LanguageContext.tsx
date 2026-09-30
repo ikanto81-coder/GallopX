@@ -539,6 +539,12 @@ const translations: Translations = {
     'landing.ctaBtn': 'Google ile Sisteme Gir',
     
     'landing.footer': 'Tüm hakları saklıdır. Yalnızca analiz ve simülasyon amaçlıdır.',
+    'legal.nav': 'Yasal',
+    'legal.checkoutConsent': 'Ön bilgilendirme formunu ve mesafeli satış sözleşmesini okudum, kabul ediyorum. Dijital hizmetin ödeme onayıyla derhal ifasına başlanmasını onaylıyor ve bu nedenle cayma hakkımın bulunmadığını (Mesafeli Sözleşmeler Yönetmeliği md. 15/1-ğ) kabul ediyorum.',
+    'legal.checkoutConsentRequired': 'Ödemeye devam etmek için ön bilgilendirme / mesafeli satış onay kutusunu işaretleyin.',
+    'legal.link.distance': 'Mesafeli Satış Sözleşmesi',
+    'legal.link.refund': 'İade ve Cayma',
+    'legal.link.terms': 'Kullanım Koşulları',
 
     // Coming Soon
     'comingSoon.title': 'Şu an yapım aşamasında.',
@@ -1099,6 +1105,12 @@ const translations: Translations = {
     'landing.ctaBtn': 'Enter with Google',
     
     'landing.footer': 'All rights reserved. For analytical and simulation purposes only.',
+    'legal.nav': 'Legal',
+    'legal.checkoutConsent': 'I have read and accept the pre-contract information form and the distance sales contract. I consent to the digital service starting immediately upon payment confirmation and acknowledge that I therefore have no right of withdrawal (Distance Contracts Regulation Art. 15/1-ğ).',
+    'legal.checkoutConsentRequired': 'To continue to payment, tick the pre-contract information / distance sales consent box.',
+    'legal.link.distance': 'Distance Sales Contract',
+    'legal.link.refund': 'Refunds & Withdrawal',
+    'legal.link.terms': 'Terms of Use',
 
     // Coming Soon
     'comingSoon.title': 'Currently under construction.',
@@ -1659,6 +1671,12 @@ const translations: Translations = {
     'landing.ctaBtn': 'Entrar con Google',
     
     'landing.footer': 'Todos los derechos reservados. Sólo para fines analíticos.',
+    'legal.nav': 'Legal',
+    'legal.checkoutConsent': 'I have read and accept the pre-contract information form and the distance sales contract. I consent to the digital service starting immediately upon payment confirmation and acknowledge that I therefore have no right of withdrawal (Distance Contracts Regulation Art. 15/1-ğ).',
+    'legal.checkoutConsentRequired': 'To continue to payment, tick the pre-contract information / distance sales consent box.',
+    'legal.link.distance': 'Distance Sales Contract',
+    'legal.link.refund': 'Refunds & Withdrawal',
+    'legal.link.terms': 'Terms of Use',
 
     // Coming Soon
     'comingSoon.title': 'Actualmente en construcción.',

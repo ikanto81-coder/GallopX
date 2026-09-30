@@ -44,6 +44,8 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
   const { user, isAdmin, isAuthenticated, subscriptionExpiresAt } = useAuth();
   const [primary, setPrimary] = useState<'polar' | 'iyzico' | 'paytr' | 'stripe' | 'none'>('none');
   const [polarConfigured, setPolarConfigured] = useState(false);
+  /** Distance-sales / cayma-exception consent (Mesafeli Sözleşmeler Yönetmeliği md. 15/1-ğ). */
+  const [legalConsent, setLegalConsent] = useState(false);
   const [iyzicoConfigured, setIyzicoConfigured] = useState(false);
   const [paytrConfigured, setPaytrConfigured] = useState(false);
   const [stripeConfigured, setStripeConfigured] = useState(false);
@@ -205,6 +207,12 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
           'error',
         );
         onNeedLogin?.();
+        return;
+      }
+
+      // Real checkout requires explicit consent (immediate performance → no right of withdrawal)
+      if (primary !== 'none' && !legalConsent) {
+        showBanner(t('legal.checkoutConsentRequired'), 'error');
         return;
       }
 
@@ -407,6 +415,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
       t,
       showBanner,
       authHeaders,
+      legalConsent,
     ],
   );
 
@@ -478,6 +487,32 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
           İlk sürümde <strong>otomatik yenileme yoktur</strong> (iyzico recurring TODO);
           süre bitince plan ücretsiz olur ve yeniden ödeme gerekir. Ömür boyu plan süresizdir.
         </p>
+
+        {!GROWTH_MODE && primary !== 'none' && (
+          <label className="mt-4 max-w-2xl mx-auto flex items-start gap-3 text-left text-sm text-slate-700 bg-white border border-slate-300 px-4 py-3 rounded-xl cursor-pointer">
+            <input
+              type="checkbox"
+              checked={legalConsent}
+              onChange={(e) => setLegalConsent(e.target.checked)}
+              className="mt-1 h-4 w-4 shrink-0"
+              data-testid="checkout-legal-consent"
+            />
+            <span>
+              {t('legal.checkoutConsent')}{' '}
+              <a href="/mesafeli-satis" target="_blank" rel="noopener" className="text-blue-600 underline">
+                {t('legal.link.distance')}
+              </a>
+              {' · '}
+              <a href="/iade-iptal" target="_blank" rel="noopener" className="text-blue-600 underline">
+                {t('legal.link.refund')}
+              </a>
+              {' · '}
+              <a href="/kullanim-kosullari" target="_blank" rel="noopener" className="text-blue-600 underline">
+                {t('legal.link.terms')}
+              </a>
+            </span>
+          </label>
+        )}
 
         {expiresHint && (
           <p className="mt-3 text-sm font-bold text-indigo-800 bg-indigo-50 border border-indigo-100 px-4 py-2 rounded-xl inline-block">

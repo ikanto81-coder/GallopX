@@ -4,6 +4,7 @@ import path from "path";
 import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import { fetchNews } from './scraper.js';
+import { LEGAL_PAGES, getLegalPageByPath } from './src/lib/legal/content.js';
 import Stripe from 'stripe';
 import {
   getStripeStatus,
@@ -117,6 +118,8 @@ const PUBLIC_SITEMAP_PATHS: { path: string; changefreq: string; priority: string
   { path: "/analiz", changefreq: "weekly", priority: "0.9" },
   { path: "/agf-analizi", changefreq: "weekly", priority: "0.85" },
   { path: "/sanal-kupon", changefreq: "weekly", priority: "0.85" },
+  // Legal pages (TR default; ?lang=en in-page toggle)
+  ...LEGAL_PAGES.map((p) => ({ path: p.path, changefreq: "yearly", priority: "0.3" })),
 ];
 
 /** Path-specific title/description/FAQ for SPA index injection (crawlers + share cards). */
@@ -213,7 +216,12 @@ function buildSitemapXml(base: string): string {
 
 function injectRouteSeo(html: string, pathname: string, base: string): string {
   const normalized = (pathname || "/").replace(/\/+$/, "") || "/";
-  const meta = SEO_ROUTE_META[normalized];
+  const legal = getLegalPageByPath(normalized);
+  const meta =
+    SEO_ROUTE_META[normalized] ||
+    (legal
+      ? { title: legal.title.tr, description: legal.description.tr, faqs: [] as { question: string; answer: string }[] }
+      : undefined);
   if (!meta) return html;
   const esc = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
@@ -249,7 +257,7 @@ function injectRouteSeo(html: string, pathname: string, base: string): string {
     })),
   };
   const faqScript = `<script type="application/ld+json" id="gallopx-faq-jsonld">${JSON.stringify(faqLd)}</script>`;
-  if (!out.includes("gallopx-faq-jsonld")) {
+  if (meta.faqs.length && !out.includes("gallopx-faq-jsonld")) {
     out = out.replace("</head>", `    ${faqScript}\n  </head>`);
   }
   return out;

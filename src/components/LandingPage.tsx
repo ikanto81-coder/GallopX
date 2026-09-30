@@ -7,6 +7,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { APP_IMAGES } from '../assets/images';
 import { GROWTH_MODE } from '../lib/features';
 import { AdSlot } from './AdSlot';
+import { LegalFooterLinks } from './legal/LegalFooterLinks';
 
 interface Props {
   onEnterApp: () => void;
@@ -423,6 +424,7 @@ export function LandingPage({ onEnterApp }: Props) {
         </nav>
         <p className="font-bold text-slate-300 mb-1">GallopX Intelligence — Türkiye At Yarışı Analiz &amp; Simülasyon</p>
         <p>&copy; {new Date().getFullYear()} GallopX Intelligence. {t('landing.footer')}</p>
+        <LegalFooterLinks className="mt-4" />
       </footer>
       </div>
     </div>

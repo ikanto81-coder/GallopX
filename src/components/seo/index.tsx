@@ -2,6 +2,8 @@ import { AnalizPage } from "./AnalizPage";
 import { AgfAnaliziPage } from "./AgfAnaliziPage";
 import { SanalKuponPage } from "./SanalKuponPage";
 import { getSeoPageByPath } from "../../lib/seo/pages";
+import { getLegalPageByPath } from "../../lib/legal/content";
+import { LegalPage } from "../legal/LegalPage";
 
 export { AnalizPage, AgfAnaliziPage, SanalKuponPage };
 
@@ -15,8 +17,10 @@ export function renderSeoRoute(pathname: string) {
       return <AgfAnaliziPage />;
     case "/sanal-kupon":
       return <SanalKuponPage />;
-    default:
-      return null;
+    default: {
+      const legal = getLegalPageByPath(normalized);
+      return legal ? <LegalPage page={legal} /> : null;
+    }
   }
 }
 
