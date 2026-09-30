@@ -32,7 +32,7 @@ export const LEGAL_NOTICE: Record<LegalLang, string> = {
 };
 
 /** Support e-mail — leave '' until the address exists; pages then fall back to phone + contact page. */
-export const SUPPORT_EMAIL = '';
+export const SUPPORT_EMAIL = 'destek@cairakuzey.cloud';
 
 export const SELLER = {
   nameTr: 'İsmail Kanto (gerçek kişi / şahıs)',
