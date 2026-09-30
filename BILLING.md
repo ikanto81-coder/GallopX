@@ -62,3 +62,6 @@ Cancel/revoke/update only touch users whose plan is Polar-managed (`billingProvi
 Checkout create sends `currency` (`POLAR_CURRENCY`, default `try`; set empty to rely on org default), `customer_ip_address` (public client IP from X-Forwarded-For when available), `allow_discount_codes=true`, `external_customer_id=<firebase uid>` and `metadata.plan`.
 
 `POLAR_SERVER=sandbox` → `https://sandbox-api.polar.sh`; otherwise `https://api.polar.sh`. Only Standard (monthly/annual) Polar products are set; empty premium/lifetime product IDs → Polar returns stub and the panel falls back to PayTR.
+
+## Billing base URL
+`BILLING_BASE_URL` (e.g. `https://72-62-165-94.sslip.io`) is used for all payment return/callback/notify URLs (Polar success/return, iyzico callback, PayTR ok/fail/notify, Stripe success/cancel). Fallback: request `Origin` → `APP_URL`. `APP_URL` stays the public site origin for SEO (canonical/sitemap/og). Polar webhook URL is set in the Polar dashboard: `{BILLING_BASE_URL}/api/billing/polar/webhook`.

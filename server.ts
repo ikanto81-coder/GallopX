@@ -92,6 +92,20 @@ const STATIC_RACES = MVP_TURKEY_ONLY ? TURKEY_RACES : RACES;
 
 const DEFAULT_PUBLIC_APP_URL = "http://72.62.165.94:3000";
 
+/**
+ * Base URL for payment return / callback / notify URLs (Polar, iyzico, PayTR, Stripe).
+ * BILLING_BASE_URL (e.g. https://72-62-165-94.sslip.io) → request Origin → APP_URL → localhost.
+ * Kept separate from APP_URL so SEO canonical/sitemap/og stay on the public site domain.
+ */
+function billingBaseUrl(req: { headers: Record<string, any> }): string {
+  const raw =
+    process.env.BILLING_BASE_URL?.trim() ||
+    (req.headers.origin as string) ||
+    process.env.APP_URL?.trim() ||
+    `http://localhost:${Number(process.env.PORT) || 3000}`;
+  return String(raw).replace(/\/+$/, "");
+}
+
 /** Public site origin from APP_URL (no trailing slash). Domain switch = one env change. */
 function getPublicAppUrl(): string {
   const raw = (process.env.APP_URL || "").trim() || DEFAULT_PUBLIC_APP_URL;
@@ -1132,10 +1146,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       }
 
       const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!.trim());
-      const origin =
-        (req.headers.origin as string) ||
-        process.env.APP_URL ||
-        `http://localhost:${PORT}`;
+      const origin = billingBaseUrl(req);
 
       const session = await stripe.checkout.sessions.create({
         mode: planRaw === "lifetime" ? "payment" : "subscription",
@@ -1273,11 +1284,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
         });
       }
 
-      const origin =
-        (req.headers.origin as string) ||
-        process.env.APP_URL?.trim() ||
-        `http://localhost:${PORT}`;
-      const base = origin.replace(/\/$/, "");
+      const base = billingBaseUrl(req);
       const successUrl = `${base}/?billing=success&provider=polar&plan=${encodeURIComponent(planRaw)}`;
       const returnUrl = `${base}/?billing=cancel&provider=polar`;
 
@@ -1375,11 +1382,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
         });
       }
 
-      const origin =
-        (req.headers.origin as string) ||
-        process.env.APP_URL?.trim() ||
-        `http://localhost:${PORT}`;
-      const base = origin.replace(/\/$/, "");
+      const base = billingBaseUrl(req);
       const callbackUrl = `${base}/api/billing/iyzico/callback`;
 
       const email =
@@ -1611,11 +1614,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       const noInstallment = "0";
       const maxInstallment = "0";
       const currency = "TL";
-      const origin =
-        (req.headers.origin as string) ||
-        process.env.APP_URL?.trim() ||
-        `http://localhost:${PORT}`;
-      const base = origin.replace(/\/$/, "");
+      const base = billingBaseUrl(req);
       const merchantOkUrl = `${base}/?billing=success&provider=paytr&plan=${encodeURIComponent(planRaw)}`;
       const merchantFailUrl = `${base}/?billing=cancel&provider=paytr`;
       // Notification URL registered with PayTR (also sent for reference)
