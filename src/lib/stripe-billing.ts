@@ -119,6 +119,11 @@ export async function verifyFirebaseIdToken(
     }
   }
   // Soft-decode JWT payload when Admin SDK is missing (scaffolding only).
+  // NEVER in production: an unsigned decode would let anyone impersonate any uid.
+  if ((process.env.NODE_ENV || '').trim() === 'production') {
+    console.error('[billing] Firebase Admin unavailable in production — rejecting ID token');
+    return null;
+  }
   try {
     const parts = idToken.split('.');
     if (parts.length < 2) return null;

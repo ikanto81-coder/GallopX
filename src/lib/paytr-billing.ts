@@ -183,6 +183,9 @@ export function resolveClientIp(req: {
   headers: Record<string, string | string[] | undefined>;
   socket?: { remoteAddress?: string };
 }): string {
+  // Prefer nginx X-Real-IP ($remote_addr, not spoofable); XFF first hop is client-controlled.
+  const realIp = req.headers['x-real-ip'];
+  if (typeof realIp === 'string' && realIp.trim()) return realIp.trim();
   const xff = req.headers['x-forwarded-for'];
   if (typeof xff === 'string' && xff.trim()) {
     return xff.split(',')[0].trim();
@@ -190,8 +193,6 @@ export function resolveClientIp(req: {
   if (Array.isArray(xff) && xff[0]) {
     return String(xff[0]).split(',')[0].trim();
   }
-  const realIp = req.headers['x-real-ip'];
-  if (typeof realIp === 'string' && realIp.trim()) return realIp.trim();
   const ra = req.socket?.remoteAddress || '';
   // Strip IPv6-mapped IPv4
   if (ra.startsWith('::ffff:')) return ra.slice(7);

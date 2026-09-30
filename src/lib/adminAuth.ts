@@ -202,13 +202,15 @@ export function getClientIp(req: Request): string {
     (process.env.TRUST_PROXY || '').trim().toLowerCase() === '1' ||
     (process.env.TRUST_PROXY || '').trim().toLowerCase() === 'true';
   if (trust) {
+    // nginx sets X-Real-IP = $remote_addr (not client-controllable).
+    const real = req.headers['x-real-ip'];
+    if (typeof real === 'string' && real.trim()) return real.trim();
+    // $proxy_add_x_forwarded_for APPENDS the peer → the LAST entry is the one our proxy saw;
+    // the first entries are client-supplied and spoofable.
     const xf = req.headers['x-forwarded-for'];
-    if (typeof xf === 'string' && xf.trim()) {
-      return xf.split(',')[0].trim();
-    }
-    if (Array.isArray(xf) && xf[0]) {
-      return String(xf[0]).split(',')[0].trim();
-    }
+    const xfs = Array.isArray(xf) ? xf.join(',') : typeof xf === 'string' ? xf : '';
+    const parts = xfs.split(',').map((p) => p.trim()).filter(Boolean);
+    if (parts.length) return parts[parts.length - 1];
   }
   return req.socket?.remoteAddress || (req as any).ip || 'unknown';
 }

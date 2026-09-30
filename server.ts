@@ -5,6 +5,7 @@ import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import { fetchNews } from './scraper.js';
 import { LEGAL_PAGES, getLegalPageByPath } from './src/lib/legal/content.js';
+import { securityHeaders, blockServerArtifacts, rateLimit, capMap } from './src/lib/security.js';
 import Stripe from 'stripe';
 import {
   getStripeStatus,
@@ -284,6 +285,19 @@ function sendInjectedIndex(
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
+  app.disable("x-powered-by");
+  app.use(securityHeaders());
+
+  // Rate limits (per client IP; see getClientIp / TRUST_PROXY)
+  const limitApi = rateLimit({ name: "api", windowMs: 60_000, max: 600 });
+  const limitWebhook = rateLimit({ name: "webhook", windowMs: 60_000, max: 120 });
+  const limitWebhookPlain = rateLimit({ name: "webhook-plain", windowMs: 60_000, max: 120, plain: true });
+  const limitCheckout = rateLimit({ name: "checkout", windowMs: 10 * 60_000, max: 30 });
+  const limitAuth = rateLimit({ name: "auth", windowMs: 15 * 60_000, max: 30 });
+  const limitAi = rateLimit({ name: "ai", windowMs: 60_000, max: 30 });
+  const limitUgc = rateLimit({ name: "ugc", windowMs: 60_000, max: 20 });
+  app.use("/api/billing/webhook", limitWebhook);
+  app.use("/api/billing/polar/webhook", limitWebhook);
 
   // CORS: Firebase Hosting SPA (authorized domains) → VPS API
   const corsAllowlist = new Set(
@@ -349,6 +363,10 @@ async function startServer() {
           return res.status(400).json({ ok: false, error: `Webhook signature verification failed: ${err.message}` });
         }
       } else {
+        if (process.env.NODE_ENV === "production") {
+          console.error("[billing/webhook] STRIPE_WEBHOOK_SECRET missing in production — rejecting");
+          return res.status(503).json({ ok: false, error: "webhook_secret_missing" });
+        }
         // Dev without webhook secret: parse body as JSON event (not for production)
         console.warn("[billing/webhook] STRIPE_WEBHOOK_SECRET missing — accepting unverified JSON (dev only)");
         const raw = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : String(req.body || "");
@@ -417,6 +435,10 @@ async function startServer() {
           return res.status(403).json({ ok: false, error: "invalid_signature" });
         }
       } else {
+        if (process.env.NODE_ENV === "production") {
+          console.error("[billing/polar/webhook] POLAR_WEBHOOK_SECRET missing in production — rejecting");
+          return res.status(503).json({ ok: false, error: "webhook_secret_missing" });
+        }
         console.warn(
           "[billing/polar/webhook] POLAR_WEBHOOK_SECRET missing — accepting unverified JSON (dev only)",
         );
@@ -524,9 +546,24 @@ async function startServer() {
     }
   });
 
-  app.use(express.json());
+  app.use(express.json({ limit: "100kb" }));
   // PayTR notify posts application/x-www-form-urlencoded
-  app.use(express.urlencoded({ extended: true }));
+  app.use(express.urlencoded({ extended: true, limit: "100kb" }));
+
+  app.use("/api/billing/paytr/notify", limitWebhookPlain);
+  app.use("/api/billing/iyzico/callback", limitWebhook);
+  app.use(
+    ["/api/billing/checkout", "/api/billing/polar/checkout", "/api/billing/iyzico/checkout", "/api/billing/paytr/token"],
+    limitCheckout,
+  );
+  app.use("/api/auth/admin-login", limitAuth);
+  app.use(["/api/analyze-weather-horse", "/api/generate-race-horses"], limitAi);
+  app.use("/api/crowdsource", (req, res, next) => (req.method === "POST" ? limitUgc(req, res, next) : next()));
+  app.use("/api", (req, res, next) => {
+    // webhooks/notify have their own budget
+    if (/^\/billing\/(paytr\/notify|webhook|polar\/webhook|iyzico\/callback)/.test(req.path)) return next();
+    return limitApi(req, res, next);
+  });
 
   // API routing prefix
   const apiRouter = express.Router();
@@ -698,6 +735,9 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
   apiRouter.post("/generate-race-horses", async (req, res) => {
     const { raceId, hippodromeName, country, raceName, trackType } = req.body;
     if (!raceId) return res.status(400).json({ error: "Missing raceId" });
+    if (typeof raceId !== "string" || raceId.length > 128) {
+      return res.status(400).json({ error: "Invalid raceId" });
+    }
 
     try {
       if (memoryCache.has(raceId)) {
@@ -770,6 +810,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       });
       
       memoryCache.set(raceId, generatedHorses);
+      capMap(memoryCache, 1000);
 
       // Simulate a small network delay to feel like "fetching live active horses"
       await new Promise(r => setTimeout(r, 600));
@@ -978,10 +1019,15 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     whispers: { id: string, text: string, upvotes: number, timestamp: string }[]
   }>();
 
+  const crowdIdOk = (id: string) => typeof id === "string" && id.length > 0 && id.length <= 64;
+  const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
   apiRouter.get("/crowdsource/:hippodromeId", (req, res) => {
     const { hippodromeId } = req.params;
+    if (!crowdIdOk(hippodromeId)) return res.status(400).json({ error: "invalid_id" });
     if (!crowdsourceDB.has(hippodromeId)) {
       crowdsourceDB.set(hippodromeId, { conditionVotes: { 'Çim Normal': 0, 'Kum Normal': 0, 'Ağır': 0, 'Islak': 0 }, whispers: [] });
+      capMap(crowdsourceDB, 500);
     }
     
     // Simulate some static initial data if empty
@@ -998,10 +1044,15 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
 
   apiRouter.post("/crowdsource/:hippodromeId/vote", (req, res) => {
     const { hippodromeId } = req.params;
-    const { condition } = req.body;
+    const { condition } = req.body || {};
+    if (!crowdIdOk(hippodromeId)) return res.status(400).json({ error: "invalid_id" });
+    if (typeof condition !== "string" || !condition.trim() || condition.length > 40 || FORBIDDEN_KEYS.has(condition)) {
+      return res.status(400).json({ error: "invalid_condition" });
+    }
     
     if (!crowdsourceDB.has(hippodromeId)) {
       crowdsourceDB.set(hippodromeId, { conditionVotes: {}, whispers: [] });
+      capMap(crowdsourceDB, 500);
     }
     const data = crowdsourceDB.get(hippodromeId)!;
     data.conditionVotes[condition] = (data.conditionVotes[condition] || 0) + 1;
@@ -1010,20 +1061,29 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
 
   apiRouter.post("/crowdsource/:hippodromeId/whisper", (req, res) => {
     const { hippodromeId } = req.params;
-    const { text } = req.body;
+    const { text } = req.body || {};
+    if (!crowdIdOk(hippodromeId)) return res.status(400).json({ error: "invalid_id" });
+    if (typeof text !== "string" || !text.trim() || text.length > 280) {
+      return res.status(400).json({ error: "invalid_text" });
+    }
     
     if (!crowdsourceDB.has(hippodromeId)) {
       crowdsourceDB.set(hippodromeId, { conditionVotes: {}, whispers: [] });
+      capMap(crowdsourceDB, 500);
     }
     const data = crowdsourceDB.get(hippodromeId)!;
     const newWhisper = { id: Date.now().toString(), text, upvotes: 0, timestamp: new Date().toISOString() };
     data.whispers.unshift(newWhisper);
+    if (data.whispers.length > 100) data.whispers.length = 100;
     res.json({ success: true, whisper: newWhisper });
   });
 
   // 3. HYBRID DATA INTEGRATION (LOCAL TJK SCRAPING & CACHED GLOBAL API) - Cost $0
   apiRouter.get("/hybrid-data/:country", async (req, res) => {
      const { country } = req.params;
+     if (!country || country.length > 64) {
+        return res.status(400).json({ error: "Invalid country" });
+     }
      const cacheKey = `hybrid_data_${country}`;
      
      if (memoryCache.has(cacheKey)) {
@@ -1059,6 +1119,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
        const payload = { provider, data, timestamp: new Date().toISOString() };
        // Cache heavily to prevent API limits
        memoryCache.set(cacheKey, payload);
+       capMap(memoryCache, 1000);
        
        // Simulate network delay
        await new Promise(resolve => setTimeout(resolve, 800));
@@ -1873,7 +1934,8 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       sendInjectedIndex(res, distPath, req.path);
     });
 
-    app.use(express.static(distPath, { index: false }));
+    app.use(blockServerArtifacts());
+    app.use(express.static(distPath, { index: false, dotfiles: "ignore" }));
     app.get("*", (req, res) => {
       sendInjectedIndex(res, distPath, req.path);
     });
