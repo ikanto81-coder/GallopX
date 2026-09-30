@@ -186,6 +186,7 @@ const translations: Translations = {
     'sub.lifetime.badge': 'Sınırlı Süreli Teklif',
     'sub.lifetime.title': 'Ömür Boyu Premium',
     'sub.lifetime.desc': 'Aylık üyelik ücretlerinden sonsuza dek kurtulun. Tek seferlik ödemeyle tüm mevcut ve gelecek Premium özelliklere ömür boyu erişim sağlayın.',
+    'sub.autoRenew': 'Otomatik yenilenir, istediğin zaman iptal edebilirsin.',
     'sub.lifetime.price': '/ tek seferlik',
     'sub.lifetime.btn': 'Hemen Sahip Ol',
 
@@ -752,6 +753,7 @@ const translations: Translations = {
     'sub.lifetime.badge': 'Limited Time Offer',
     'sub.lifetime.title': 'Lifetime Premium',
     'sub.lifetime.desc': 'Get rid of monthly fees forever. Get lifetime access to all current and future Premium features with a single, one-time payment.',
+    'sub.autoRenew': 'Renews automatically, cancel anytime.',
     'sub.lifetime.price': '/ one payment',
     'sub.lifetime.btn': 'Get It Now',
 
@@ -1318,6 +1320,7 @@ const translations: Translations = {
     'sub.lifetime.badge': 'Oferta por Tiempo Limitado',
     'sub.lifetime.title': 'Premium de por vida',
     'sub.lifetime.desc': 'Elimine las cuotas mensuales para siempre. Obtenga acceso de por vida a todas las funciones Premium actuales y futuras con un solo pago.',
+    'sub.autoRenew': 'Se renueva automáticamente, cancela cuando quieras.',
     'sub.lifetime.price': '/ pago único',
     'sub.lifetime.btn': 'Obtener Ahora',
 

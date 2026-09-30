@@ -575,7 +575,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: '1. Abonelik iptali',
           p: [
-            'Otomatik yenilenen Standart aboneliğinizi dilediğiniz zaman iptal edebilirsiniz. İptal, içinde bulunulan ödeme döneminin sonunda geçerli olur; dönem sonuna kadar erişiminiz devam eder ve sonraki dönem için ücret alınmaz. Tek dönemlik paketlerde süre bitiminde erişim kendiliğinden sona erer.',
+            'Aylık ve yıllık abonelikler, siz iptal edene kadar her dönem sonunda otomatik olarak yenilenir ve her yenilemede dönem ücreti aynı ödeme aracından tahsil edilir. Aboneliğinizi dilediğiniz zaman iptal edebilirsiniz: iptal bir sonraki yenilemeyi durdurur, içinde bulunulan dönemin sonuna kadar erişiminiz devam eder ve sonraki dönem için ücret alınmaz. Ömür boyu plan tek seferlik ödemedir ve yenilenmez.',
             'İptal için ödeme onayı e-postasındaki müşteri portalı bağlantısını (Polar ile ödemelerde) kullanabilir veya [DESTEK E-POSTA] adresine yazabilirsiniz.',
           ],
         },
@@ -609,7 +609,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: '1. Cancelling a subscription',
           p: [
-            'You can cancel your auto-renewing Standard subscription at any time. Cancellation takes effect at the end of the current billing period; access continues until then and you are not charged for the next period. Single-period plans simply end when the period expires.',
+            'Monthly and annual subscriptions renew automatically at the end of each period until you cancel, and the period fee is charged to the same payment method at each renewal. You can cancel at any time: cancellation stops the next renewal, your access continues until the end of the current period and you are not charged for the next period. The lifetime plan is a one-time payment and does not renew.',
             'To cancel, use the customer portal link in your payment confirmation e-mail (for payments via Polar) or write to [DESTEK E-POSTA].',
           ],
         },
@@ -677,7 +677,7 @@ export const LEGAL_PAGES: LegalPage[] = [
           ul: [
             'Toplam fiyat (vergiler dahil) ve para birimi (TL) ödeme adımında sipariş onayından önce gösterilir.',
             'Ödeme, kredi/banka kartı ile Polar (satıcı kaydı / merchant of record), iyzico veya PayTR aracılığıyla alınır. Polar ile yapılan ödemelerde fatura Polar tarafından düzenlenir.',
-            'Otomatik yenilenen aboneliklerde her dönem başında aynı ödeme aracından dönem ücreti tahsil edilir; yenileme olup olmadığı ödeme adımında belirtilir.',
+            'Abonelikler (aylık/yıllık) ALICI iptal edene kadar her dönem sonunda otomatik olarak yenilenir; her yeni dönemin başında dönem ücreti aynı ödeme aracından tahsil edilir. İptal bir sonraki yenilemeyi durdurur, erişim içinde bulunulan dönemin sonuna kadar devam eder. Ömür boyu plan tek seferlik ödemedir ve yenilenmez.',
           ],
         },
         {
@@ -720,7 +720,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: 'Madde 4: İfa ve süre',
           p: [
-            'SATICI, ödemenin onaylanmasıyla hizmeti derhal ALICI\'nın hesabına tanımlar. Abonelik, seçilen dönem boyunca geçerlidir; otomatik yenilemeli aboneliklerde ALICI iptal edene kadar dönem sonunda yenilenir, iptal halinde dönem sonunda sona erer.',
+            'SATICI, ödemenin onaylanmasıyla hizmeti derhal ALICI\'nın hesabına tanımlar. Abonelik seçilen dönem (aylık/yıllık) boyunca geçerlidir ve ALICI iptal edene kadar her dönem sonunda otomatik olarak yenilenir. İptal bir sonraki yenilemeyi durdurur; erişim içinde bulunulan dönemin sonuna kadar devam eder ve sonrasında sona erer.',
           ],
         },
         {
@@ -761,7 +761,7 @@ export const LEGAL_PAGES: LegalPage[] = [
           ul: [
             'The total price (including taxes) and currency (TRY) are shown at checkout before you confirm the order.',
             'Payment is taken by credit/debit card via Polar (merchant of record), iyzico or PayTR. For payments via Polar, the invoice is issued by Polar.',
-            'For auto-renewing subscriptions the period fee is charged to the same payment method at the start of each period; checkout states whether the plan renews.',
+            'Subscriptions (monthly/annual) renew automatically at the end of each period until the BUYER cancels; the period fee is charged to the same payment method at the start of each new period. Cancellation stops the next renewal and access continues until the end of the current period. The lifetime plan is a one-time payment and does not renew.',
           ],
         },
         {
@@ -804,7 +804,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: 'Article 4: Performance and term',
           p: [
-            'The SELLER activates the service on the BUYER\'s account immediately upon payment confirmation. The subscription is valid for the selected period; auto-renewing subscriptions renew at period end until cancelled by the BUYER and end at period end if cancelled.',
+            'The SELLER activates the service on the BUYER\'s account immediately upon payment confirmation. The subscription is valid for the selected period (monthly/annual) and renews automatically at the end of each period until cancelled by the BUYER. Cancellation stops the next renewal; access continues until the end of the current period and then ends.',
           ],
         },
         {

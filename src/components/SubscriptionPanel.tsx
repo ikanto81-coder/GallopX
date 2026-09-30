@@ -482,10 +482,9 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
         )}
 
         <p className="mt-4 max-w-2xl mx-auto text-sm font-semibold text-slate-700 bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl leading-relaxed">
-          Ücretli planlar <strong>tek çekim erişim</strong> yazar: aylık paketlerde{' '}
-          <strong>30 gün</strong>, yıllık paketlerde <strong>365 gün</strong>.
-          İlk sürümde <strong>otomatik yenileme yoktur</strong> (iyzico recurring TODO);
-          süre bitince plan ücretsiz olur ve yeniden ödeme gerekir. Ömür boyu plan süresizdir.
+          <strong>{t('sub.autoRenew')}</strong>{' '}
+          Aylık paketler <strong>30 günde</strong>, yıllık paketler <strong>365 günde</strong> bir yenilenir;
+          iptal bir sonraki yenilemeyi durdurur, erişim dönem sonuna kadar sürer. Ömür boyu plan tek çekimdir ve süresizdir.
         </p>
 
         {!GROWTH_MODE && primary !== 'none' && (
@@ -624,7 +623,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
                   <span className="text-4xl font-black text-gray-900">{priceLabel.standard}</span>
                   <span className="text-gray-500 font-bold mb-1">/ 30 gün</span>
                 </div>
-                <p className="text-xs font-semibold text-gray-400 mt-2">Tek çekim · otomatik yenileme yok</p>
+                <p className="text-xs font-semibold text-gray-400 mt-2">{t('sub.autoRenew')}</p>
               </>
             )}
           </div>
@@ -692,7 +691,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
                   <span className="text-4xl font-black text-white">{priceLabel.premium}</span>
                   <span className="text-gray-400 font-bold mb-1">/ 30 gün</span>
                 </div>
-                <p className="text-xs font-semibold text-gray-500 mt-2">Tek çekim · otomatik yenileme yok</p>
+                <p className="text-xs font-semibold text-gray-500 mt-2">{t('sub.autoRenew')}</p>
               </>
             )}
           </div>
