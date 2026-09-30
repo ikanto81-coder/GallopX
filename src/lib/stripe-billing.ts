@@ -68,11 +68,20 @@ export function planFromMetadata(raw: string | undefined | null): SubscriptionPl
 
 let adminApp: import('firebase-admin').app.App | null | undefined;
 
+/**
+ * Load firebase-admin namespace. In the esbuild CJS bundle, `await import('firebase-admin')`
+ * yields an interop wrapper whose real API (apps, credential, auth, firestore) lives on `.default`.
+ */
+async function loadFirebaseAdmin(): Promise<typeof import('firebase-admin')> {
+  const mod: any = await import('firebase-admin');
+  return (mod && mod.apps ? mod : mod?.default ?? mod) as typeof import('firebase-admin');
+}
+
 /** Lazy Firebase Admin — returns null when credentials unavailable (stub mode). */
 export async function getFirebaseAdmin(): Promise<import('firebase-admin').app.App | null> {
   if (adminApp !== undefined) return adminApp;
   try {
-    const admin = await import('firebase-admin');
+    const admin = await loadFirebaseAdmin();
     if (admin.apps.length) {
       adminApp = admin.app();
       return adminApp;
@@ -110,7 +119,7 @@ export async function verifyFirebaseIdToken(
   const app = await getFirebaseAdmin();
   if (app) {
     try {
-      const admin = await import('firebase-admin');
+      const admin = await loadFirebaseAdmin();
       const decoded = await admin.auth(app).verifyIdToken(idToken);
       return { uid: decoded.uid, email: decoded.email };
     } catch (e) {
@@ -181,7 +190,7 @@ export async function updateUserPlanInFirestore(
     return 'stub';
   }
   try {
-    const admin = await import('firebase-admin');
+    const admin = await loadFirebaseAdmin();
     const firestore = resolveFirestore(admin, app);
     const payload: Record<string, unknown> = {
       subscriptionPlan: plan,
@@ -220,7 +229,7 @@ export async function patchPolarManagedUser(
     return 'stub';
   }
   try {
-    const admin = await import('firebase-admin');
+    const admin = await loadFirebaseAdmin();
     const firestore = resolveFirestore(admin, app);
     const ref = firestore.collection('users').doc(uid);
     return await firestore.runTransaction(async (tx) => {
@@ -275,7 +284,7 @@ export async function claimBillingEvent(
     return 'stub';
   }
   try {
-    const admin = await import('firebase-admin');
+    const admin = await loadFirebaseAdmin();
     const firestore = resolveFirestore(admin, app);
     const ref = firestore.collection('billing_events').doc(safeId);
     const created = await firestore.runTransaction(async (tx) => {
@@ -322,7 +331,7 @@ export async function syncUserPlanExpiry(
     };
   }
   try {
-    const admin = await import('firebase-admin');
+    const admin = await loadFirebaseAdmin();
     const firestore = resolveFirestore(admin, app);
     const ref = firestore.collection('users').doc(uid);
     const snap = await ref.get();
