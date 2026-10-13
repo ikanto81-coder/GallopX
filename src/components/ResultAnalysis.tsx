@@ -24,7 +24,7 @@ export function ResultAnalysis({ raceId, simOrder }: { raceId?: string; simOrder
           <div><b>{spec.tr}</b> kuponunuz · {coupon.selections.map((x) => x.length).join('×')} seçim</div>
           {simHit != null && <div>Bu tek sanal yarışta: {spec.legs > 1 ? `1. ayak ${simHit ? 'tuttu' : 'tutmadı'}` : simHit ? 'kupon tuttu' : 'kupon tutmadı'} (tek simülasyon, olasılık değil).</div>}
           {!res && <div>Olasılık hesaplanıyor…</div>}
-          {res?.ok && <div data-testid="result-analysis-prob" className="text-base">Tahmini kupon isabet olasılığı: <b className="text-indigo-700 text-lg">%{pct(res.prob)}</b> <span className="text-xs text-gray-600">(%95 aralık %{pct(res.ciLow)}–%{pct(res.ciHigh)}, {res.sims.toLocaleString('tr-TR')} simülasyon · {res.combinations} kombinasyon · {Number(res.costTL).toLocaleString('tr-TR')} TL)</span></div>}
+          {res?.ok && <div data-testid="result-analysis-prob" className="text-base">Tahmini kupon isabet olasılığı: <b className="text-indigo-700 text-lg">%{pct(res.prob)}</b> <span className="text-xs font-medium text-indigo-800">(%95 aralık %{pct(res.ciLow)}–%{pct(res.ciHigh)}, {res.sims.toLocaleString('tr-TR')} simülasyon · {res.combinations} kombinasyon · {Number(res.costTL).toLocaleString('tr-TR')} TL)</span></div>}
           {res && !res.ok && <div className="text-rose-700">{errTr(res.error)}</div>}
         </div>
       )}
