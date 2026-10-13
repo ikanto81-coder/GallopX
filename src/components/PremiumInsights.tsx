@@ -134,7 +134,7 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
     <div data-testid="premium-insights" className="mb-6 p-4 sm:p-5 rounded-3xl border border-indigo-100 bg-white shadow-sm">
       <div className="flex items-center gap-2 font-black text-gray-900 mb-1"><Crown size={16} className="text-amber-500" /> {t('premium.title')}</div>
       <p className="text-xs text-gray-500 mb-3 break-words">{t('premium.method')}</p>
-      <div className="mb-3"><AnalysisModePicker premium /></div>
+      <div className="mb-3"><AnalysisModePicker tier="premium" /></div>
       {engines && (
         <div data-testid="engine-selector" className="mb-3">
           <div className="text-xs font-bold text-gray-700 mb-1">Motor seçimi · ölçülen sonuçlar (TR, ayrılmış test günleri {engines.backtest.period.test.replace(/(\d{4})(\d{2})(\d{2})/g, '$3.$2.$1')}, {engines.backtest.testRaces} koşu)</div>

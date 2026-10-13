@@ -8,15 +8,16 @@ export const MODES: Record<AnalysisMode, ModeSpec> = {
   derin: { id: 'derin', tr: 'Derin araştırma', desc: 'Karma motor + dinlenme/yük bilgisi (yalnız bilgi amaçlı) + 50.000 simülasyon + yapay zekâ yorumu.', engine: 'karma', sims: 50000, showRest: true, showCommentary: true },
 };
 export const MOTORS: Record<MotorId, { tr: string }> = { harville: { tr: 'İstatistik' }, agf: { tr: 'AGF' }, form: { tr: 'Form' }, karma: { tr: 'Karma' } };
-/** Free/Standard: fixed default (no choice). */
-export const FIXED_MODE: AnalysisMode = 'dengeli';
+/** Free/Standard: Basit only (the long-standing default prediction). */
+export const FIXED_MODE: AnalysisMode = 'basit';
 
-export interface ResolvedMode extends ModeSpec { mode: AnalysisMode; motor: MotorId; motorOverridden: boolean; locked: boolean }
+export interface ResolvedMode extends ModeSpec { mode: AnalysisMode; motor: MotorId; motorOverridden: boolean; locked: boolean; denied: boolean }
 export function resolveMode(premium: boolean, mode?: unknown, motor?: unknown): ResolvedMode {
-  const m: AnalysisMode = premium && typeof mode === 'string' && mode in MODES ? (mode as AnalysisMode) : FIXED_MODE;
+  const m: AnalysisMode = premium && typeof mode === 'string' && mode in MODES ? (mode as AnalysisMode) : premium ? 'dengeli' : FIXED_MODE;
   const spec = MODES[m];
   const over = premium && typeof motor === 'string' && motor in MOTORS ? (motor as MotorId) : null;
-  return { ...spec, mode: m, motor: over ?? spec.engine, motorOverridden: !!over && over !== spec.engine, locked: !premium };
+  const denied = !premium && ((typeof mode === 'string' && mode !== '' && mode !== FIXED_MODE) || (typeof motor === 'string' && motor !== '' && motor !== spec.engine));
+  return { ...spec, mode: m, motor: over ?? spec.engine, motorOverridden: !!over && over !== spec.engine, locked: !premium, denied };
 }
 /** Karma = arithmetic mean of the available engine probabilities (renormalised). */
 export function blendProbs(...lists: number[][]): number[] {

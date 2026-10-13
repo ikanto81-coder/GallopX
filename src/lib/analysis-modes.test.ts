@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { resolveMode, blendProbs } from './analysis-modes';
 describe('analysis modes', () => {
-  it('non-premium is fixed to Dengeli regardless of request', () => {
-    const r = resolveMode(false, 'derin', 'agf'); expect(r.mode).toBe('dengeli'); expect(r.motor).toBe('karma'); expect(r.locked).toBe(true); expect(r.showCommentary).toBe(false);
+  it('non-premium is Basit only; other modes/motors are denied', () => {
+    const r = resolveMode(false, 'derin', 'agf'); expect(r.mode).toBe('basit'); expect(r.motor).toBe('harville'); expect(r.denied).toBe(true); expect(r.showCommentary).toBe(false);
+    expect(resolveMode(false, 'dengeli').denied).toBe(true); expect(resolveMode(false, 'basit').denied).toBe(false); expect(resolveMode(false).denied).toBe(false);
   });
   it('premium modes map to engine + sims; motor override', () => {
     expect(resolveMode(true, 'basit').motor).toBe('harville'); expect(resolveMode(true, 'basit').sims).toBe(5000);

@@ -48,14 +48,14 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
     if (c && c.raceIds[0] === rid) { pending.current = { sel: c.selections, auto: true }; if (c.betType === bt) { setSel(c.selections); setAutoRun(true); pending.current = null; } else setBt(c.betType); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bets.length, legRaces[0]?.race?.id]);
-  useEffect(() => { (async () => { const rid = legRaces[0]?.race?.id; setTop(null); if (!rid) return; try { const r = await fetch(`/api/coupon/top/${encodeURIComponent(rid)}?k=5&${modeQuery(pref)}`, { headers: await hdrs(), credentials: 'include' }); setTop(await r.json()); } catch { /* */ } })(); }, [legRaces[0]?.race?.id, tier, pref.mode, pref.motor]);
+  useEffect(() => { (async () => { const rid = legRaces[0]?.race?.id; setTop(null); if (!rid) return; try { const r = await fetch(`/api/coupon/top/${encodeURIComponent(rid)}?k=5${premium ? `&${modeQuery(pref)}` : ''}`, { headers: await hdrs(), credentials: 'include' }); setTop(await r.json()); } catch { /* */ } })(); }, [legRaces[0]?.race?.id, tier, pref.mode, pref.motor]);
   const slotHorses = (i: number) => (bet && bet.legs > 1 ? legRaces[i]?.horses : legRaces[0]?.horses) || [];
   const raceIds = useMemo(() => (bet ? (bet.legs > 1 ? legRaces.slice(0, bet.legs) : legRaces.slice(0, 1)).map((l) => l.race?.id).filter(Boolean) as string[] : []), [bet, legRaces]);
   const enoughLegs = !!bet && raceIds.length === bet.legs;
   const toggle = (i: number, id: string) => { setSel((s) => s.map((x, j) => (j === i ? (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]) : x))); setRes(null); };
   const call = async (path: string, body: any) => {
     setBusy(true); setErr(null);
-    try { const r = await fetch(path, { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify({ mode: pref.mode, engine: pref.motor || undefined, ...body }) }); const j = await r.json(); if (!j.ok) { setErr(errTr(j.error)); return null; } return j; }
+    try { const r = await fetch(path, { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify(premium ? { mode: pref.mode, engine: pref.motor || undefined, ...body } : body) }); const j = await r.json(); if (!j.ok) { setErr(errTr(j.error)); return null; } return j; }
     catch { setErr('Hesaplanamadı.'); return null; } finally { setBusy(false); }
   };
   const compute = async () => { const j = await call('/api/coupon/probability', { betType: bt, raceIds, selections: sel }); if (j) { setRes(j); saveCoupon({ betType: bt, raceIds, selections: sel }); } };
@@ -74,7 +74,7 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
         </div>
         <span data-testid="prob-label" className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 shrink-0">{LABEL}</span>
       </div>
-      {tier !== 'guest' && <AnalysisModePicker premium={premium} />}
+      {(tier === 'standard' || premium) && <AnalysisModePicker tier={premium ? 'premium' : 'standard'} />}
       {premium && pref.motor && pref.motor !== 'harville' && <p className="text-[11px] text-amber-700">Kalibrasyon tablosu İstatistik motoruyla ölçüldü; seçili motor için ayrıca ölçülmedi.</p>}
       {premium && !pref.motor && pref.mode !== 'basit' && <p className="text-[11px] text-amber-700">Kalibrasyon tablosu İstatistik motoruyla ölçüldü; Karma için ayrıca ölçülmedi.</p>}
       <div className="flex flex-wrap gap-2" data-testid="bet-types">

@@ -1,16 +1,29 @@
+import { useEffect } from 'react';
 import { Lock } from 'lucide-react';
+import { navigateTab } from '../lib/coupon-store';
 import { MODES, MOTORS, FIXED_MODE, type AnalysisMode, type MotorId } from '../lib/analysis-modes';
 import { useModePref } from '../lib/mode-store';
 
 /** Premium: Analiz modu + optional Motor. Others: fixed Dengeli + upsell hint. Server enforces the same. */
-export default function AnalysisModePicker({ premium, compact = false }: { premium: boolean; compact?: boolean }) {
+export default function AnalysisModePicker({ tier, compact = false }: { tier: 'free' | 'standard' | 'premium'; compact?: boolean }) {
   const [p, set] = useModePref();
+  const premium = tier === 'premium';
+  useEffect(() => { if (!premium && (p.mode !== FIXED_MODE || p.motor)) set({ mode: FIXED_MODE, motor: '' }); }, [premium, p.mode, p.motor]);
+  if (tier === 'free') return null;
   if (!premium) {
-    const m = MODES[FIXED_MODE];
     return (
-      <div data-testid="mode-locked" className="text-[11px] rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 px-3 py-2 text-gray-700 dark:text-gray-200 break-words">
-        <span className="font-bold">Analiz modu: {m.tr} (sabit)</span> — {m.desc}
-        <span className="flex items-center gap-1 mt-1 text-amber-700 dark:text-amber-400"><Lock size={11} /> Basit / Derin araştırma ve motor seçimi Premium'da.</span>
+      <div data-testid="mode-locked" className="text-[11px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-bold text-gray-700 dark:text-gray-200">Analiz modu</span>
+          <div className="inline-flex rounded-xl border border-indigo-200 dark:border-indigo-700 overflow-hidden">
+            <button data-testid="mode-basit" className="px-2.5 py-1 font-bold bg-indigo-600 text-white">{MODES.basit.tr}</button>
+            {(['dengeli', 'derin'] as AnalysisMode[]).map((id) => (
+              <button key={id} data-testid={`mode-${id}`} disabled title="Premium pakette" className="px-2.5 py-1 font-bold bg-gray-100 dark:bg-gray-800 text-gray-400 flex items-center gap-1 cursor-not-allowed"><Lock size={10} />{MODES[id].tr}</button>
+            ))}
+          </div>
+          <button data-testid="mode-upgrade" onClick={() => navigateTab('subscription')} className="font-bold text-amber-700 dark:text-amber-400 underline">Premium'a yükselt</button>
+        </div>
+        {!compact && <p className="mt-1 text-gray-500 dark:text-gray-400 break-words">{MODES.basit.desc} Olasılık tahminidir, garanti değildir.</p>}
       </div>
     );
   }

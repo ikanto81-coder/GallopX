@@ -43,7 +43,7 @@ export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan, 
             {!(isPremium || isAdmin) && <Lock size={16} className="text-gray-400" />}
           </h3>
           <div className="space-y-5">
-            <AnalysisModePicker premium={!!(isPremium || isAdmin)} />
+            {(isPremium || isAdmin) ? <AnalysisModePicker tier="premium" /> : subscriptionPlan === 'standard' ? <AnalysisModePicker tier="standard" /> : <p data-testid="mode-free" className="text-sm text-gray-600">Varsayılan tahmin (İstatistik motoru) kullanılır. Analiz modu seçimi Standart (Basit) ve Premium (tüm modlar) paketlerde.</p>}
             <p className="text-[11px] text-amber-700">Olasılık tahminidir, garanti değildir. Motorların geriye dönük test sonuçları Premium analiz kartında gösterilir.</p>
             <div>
               <label className="block text-sm font-bold text-gray-700 mb-2">{t('settings.riskFactors')}</label>
