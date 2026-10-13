@@ -1,0 +1,157 @@
+// Coupon hit probability (Monte Carlo over full finishing orders, Plackett–Luce/Harville sampling),
+// coupon cost (TJK combinations × unit price) and a greedy target-probability optimizer.
+// Pure functions; shared by server, tests and the calibration backtest.
+
+export type BetType =
+  | 'ganyan' | 'plase' | 'ikili' | 'sirali_ikili' | 'plase_ikili' | 'uclu' | 'tabela'
+  | 'cifte' | 'g3' | 'g4' | 'g5' | 'g6' | 'g7';
+
+export interface BetSpec { id: BetType; tr: string; legs: number; positions: number; ordered: boolean; unitTL: number; desc: string }
+/** Unit prices: TJK "Bahisler" page (tjk.org/TR/Yarissever/Static/Page/Bahisler, fetched 2026-10-13). */
+export const BET_SPECS: Record<BetType, BetSpec> = {
+  ganyan: { id: 'ganyan', tr: 'Ganyan', legs: 1, positions: 1, ordered: false, unitTL: 1, desc: 'Seçilen atlardan biri birinci' },
+  plase: { id: 'plase', tr: 'Plase', legs: 1, positions: 1, ordered: false, unitTL: 1, desc: 'Seçilen at ilk 2 (≤7 koşan) / ilk 3 (≥8 koşan) içinde' },
+  ikili: { id: 'ikili', tr: 'İkili', legs: 1, positions: 1, ordered: false, unitTL: 1, desc: 'Seçilen atlardan ikisi sırasız ilk iki' },
+  sirali_ikili: { id: 'sirali_ikili', tr: 'Sıralı İkili', legs: 1, positions: 2, ordered: true, unitTL: 1, desc: '1. ve 2. sırayı doğru sırayla bil' },
+  plase_ikili: { id: 'plase_ikili', tr: 'Plase İkili', legs: 1, positions: 1, ordered: false, unitTL: 2, desc: 'Seçilen iki at sırasız ilk 3 içinde' },
+  uclu: { id: 'uclu', tr: 'Sıralı Üçlü', legs: 1, positions: 3, ordered: true, unitTL: 2, desc: 'İlk üçü doğru sırayla bil' },
+  tabela: { id: 'tabela', tr: 'Tabela', legs: 1, positions: 4, ordered: true, unitTL: 1.5, desc: 'İlk dördü doğru sırayla bil' },
+  cifte: { id: 'cifte', tr: 'Çifte', legs: 2, positions: 1, ordered: false, unitTL: 1, desc: 'Ardışık 2 koşunun birincileri' },
+  g3: { id: 'g3', tr: "3'lü Ganyan", legs: 3, positions: 1, ordered: false, unitTL: 2, desc: '3 koşunun birincileri' },
+  g4: { id: 'g4', tr: "4'lü Ganyan", legs: 4, positions: 1, ordered: false, unitTL: 1.75, desc: '4 koşunun birincileri' },
+  g5: { id: 'g5', tr: "5'li Ganyan", legs: 5, positions: 1, ordered: false, unitTL: 1.5, desc: '5 koşunun birincileri' },
+  g6: { id: 'g6', tr: "6'lı Ganyan (Altılı)", legs: 6, positions: 1, ordered: false, unitTL: 1.25, desc: '6 koşunun birincileri' },
+  g7: { id: 'g7', tr: "7'li Ganyan", legs: 7, positions: 1, ordered: false, unitTL: 2, desc: '7 koşunun birincileri' },
+};
+export const unitPriceFor = (bt: BetType, hippodromeId?: string) =>
+  bt === 'g6' && ['tr_diy', 'tr_ela', 'tr_san'].includes(hippodromeId || '') ? 1 : BET_SPECS[bt].unitTL;
+
+/** Proposal (server-enforced, flagged as proposal): Standard = single-race basics + çifte; Premium = rest + target mode + calibration details. */
+export const STANDARD_BETS: BetType[] = ['ganyan', 'plase', 'ikili', 'sirali_ikili', 'plase_ikili', 'uclu', 'cifte'];
+export const PREMIUM_ONLY_BETS: BetType[] = ['tabela', 'g3', 'g4', 'g5', 'g6', 'g7'];
+export const PROB_LABEL_TR = 'Olasılık tahminidir, garanti değildir';
+
+export function createRng(seed: number): () => number {
+  let s = seed >>> 0 || 1;
+  return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const norm = (p: number[]) => { const s = p.reduce((a, b) => a + Math.max(0, b), 0); return s > 0 ? p.map((v) => Math.max(0, v) / s) : p.map(() => 1 / (p.length || 1)); };
+
+/** Plackett–Luce full order sample (indices), sequential draw without replacement. */
+export function sampleOrder(p: number[], rng: () => number, depth = p.length): number[] {
+  const w = p.slice(); let tot = w.reduce((a, b) => a + b, 0); const out: number[] = [];
+  for (let k = 0; k < Math.min(depth, p.length); k++) {
+    let r = rng() * tot, j = 0;
+    for (; j < w.length; j++) { if (w[j] <= 0) continue; r -= w[j]; if (r <= 0) break; }
+    if (j >= w.length) j = w.findIndex((v) => v > 0);
+    if (j < 0) break;
+    out.push(j); tot -= w[j]; w[j] = 0;
+  }
+  return out;
+}
+
+export interface Leg { ids: string[]; probs: number[] } // runners (non-scratched) + engine win probabilities
+export interface Coupon { betType: BetType; /** per position (single race) or per leg (multi-leg): selected horse ids */ sel: string[][] }
+
+export const placeDepth = (fieldSize: number) => (fieldSize <= 7 ? 2 : 3);
+
+function choose2(n: number) { return n < 2 ? 0 : (n * (n - 1)) / 2; }
+/** Number of distinct ordered tuples with t[i] ∈ sel[i], all distinct. */
+function orderedTuples(sel: string[][], i = 0, used = new Set<string>()): number {
+  if (i === sel.length) return 1;
+  let n = 0; for (const id of new Set(sel[i])) if (!used.has(id)) { used.add(id); n += orderedTuples(sel, i + 1, used); used.delete(id); }
+  return n;
+}
+/** TJK combination count. */
+export function combinations(c: Coupon): number {
+  const spec = BET_SPECS[c.betType]; const s = c.sel.map((x) => [...new Set(x)]);
+  if (spec.legs > 1) return s.length === spec.legs ? s.reduce((a, x) => a * x.length, 1) : 0;
+  if (c.betType === 'ganyan' || c.betType === 'plase') return s[0]?.length || 0;
+  if (c.betType === 'ikili' || c.betType === 'plase_ikili') return choose2(s[0]?.length || 0);
+  return s.length === spec.positions ? orderedTuples(s) : 0;
+}
+export const couponCost = (c: Coupon, hippodromeId?: string) => +(combinations(c) * unitPriceFor(c.betType, hippodromeId)).toFixed(2);
+
+/** Does a sampled finishing order (ids, best first) hit a single-race coupon? */
+export function hitsSingle(bt: BetType, sel: string[][], order: string[], fieldSize: number): boolean {
+  const S0 = new Set(sel[0] || []);
+  switch (bt) {
+    case 'ganyan': return S0.has(order[0]);
+    case 'plase': return order.slice(0, placeDepth(fieldSize)).some((id) => S0.has(id));
+    case 'ikili': return order.length >= 2 && S0.has(order[0]) && S0.has(order[1]);
+    case 'plase_ikili': return order.slice(0, 3).filter((id) => S0.has(id)).length >= 2;
+    default: { const k = BET_SPECS[bt].positions; if (order.length < k) return false; for (let i = 0; i < k; i++) if (!(sel[i] || []).includes(order[i])) return false; return true; }
+  }
+}
+
+export interface ProbResult { prob: number; ciLow: number; ciHigh: number; sims: number; hits: number; method: 'monte_carlo'; analytic?: number }
+/** Wilson 95% interval. */
+export function wilson(h: number, n: number): [number, number] {
+  if (!n) return [0, 1]; const z = 1.96, p = h / n, d = 1 + z * z / n;
+  const c = (p + z * z / (2 * n)) / d, m = (z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / d;
+  return [Math.max(0, c - m), Math.min(1, c + m)];
+}
+
+/** Monte Carlo hit probability. legs.length must equal spec.legs (single race → 1 leg). */
+export function simulateCoupon(c: Coupon, legs: Leg[], sims = 20000, seed = 12345): ProbResult {
+  const spec = BET_SPECS[c.betType]; const rng = createRng(seed);
+  const P = legs.map((l) => norm(l.probs));
+  const depth = spec.legs > 1 ? 1 : c.betType === 'plase' ? placeDepth(legs[0].ids.length) : c.betType === 'plase_ikili' ? 3 : Math.max(2, spec.positions);
+  let hits = 0;
+  for (let s = 0; s < sims; s++) {
+    let ok = true;
+    for (let L = 0; L < legs.length && ok; L++) {
+      const ord = sampleOrder(P[L], rng, depth).map((i) => legs[L].ids[i]);
+      ok = spec.legs > 1 ? (c.sel[L] || []).includes(ord[0]) : hitsSingle(c.betType, c.sel, ord, legs[L].ids.length);
+    }
+    if (ok) hits++;
+  }
+  const [lo, hi] = wilson(hits, sims);
+  return { prob: hits / sims, ciLow: lo, ciHigh: hi, sims, hits, method: 'monte_carlo', analytic: analyticProb(c, legs) ?? undefined };
+}
+
+/** Exact Harville values where cheap (ganyan, ikili, sıralı ikili/üçlü/tabela, multi-leg ganyan); null otherwise. */
+export function analyticProb(c: Coupon, legs: Leg[]): number | null {
+  const spec = BET_SPECS[c.betType];
+  const pm = (L: Leg) => { const p = norm(L.probs); return new Map(L.ids.map((id, i) => [id, p[i]])); };
+  if (spec.legs > 1) return legs.reduce((a, L, i) => { const m = pm(L); return a * [...new Set(c.sel[i] || [])].reduce((s, id) => s + (m.get(id) || 0), 0); }, 1);
+  const m = pm(legs[0]);
+  const ordered = (ids: string[]) => { let pr = 1, used = 0; for (const id of ids) { const p = m.get(id) || 0; if (p <= 0 || 1 - used <= 1e-12) return 0; pr *= p / (1 - used); used += p; } return pr; };
+  if (c.betType === 'ganyan') return [...new Set(c.sel[0] || [])].reduce((s, id) => s + (m.get(id) || 0), 0);
+  if (c.betType === 'ikili') { const S = [...new Set(c.sel[0] || [])]; let t = 0; for (const a of S) for (const b of S) if (a !== b) t += ordered([a, b]); return t; }
+  if (spec.ordered) { let t = 0; const rec = (i: number, acc: string[]) => { if (i === spec.positions) { t += ordered(acc); return; } for (const id of new Set(c.sel[i] || [])) if (!acc.includes(id)) rec(i + 1, [...acc, id]); }; rec(0, []); return t; }
+  return null;
+}
+
+/**
+ * Target mode: cheapest coupon reaching `target` (greedy by marginal probability per TL).
+ * Uses a fixed set of pre-sampled orders (common random numbers) so steps are comparable; final value re-simulated.
+ */
+export function optimizeForTarget(betType: BetType, legs: Leg[], target: number, opts: { sims?: number; maxCostTL?: number; hippodromeId?: string; seed?: number } = {}) {
+  const spec = BET_SPECS[betType]; const sims = opts.sims ?? 6000; const maxCost = opts.maxCostTL ?? 20000;
+  const rng = createRng(opts.seed ?? 777);
+  const P = legs.map((l) => norm(l.probs));
+  const depth = spec.legs > 1 ? 1 : betType === 'plase' ? placeDepth(legs[0].ids.length) : betType === 'plase_ikili' ? 3 : Math.max(2, spec.positions);
+  const samples: string[][][] = Array.from({ length: sims }, () => legs.map((L, i) => sampleOrder(P[i], rng, depth).map((k) => L.ids[k])));
+  const slots = spec.legs > 1 ? spec.legs : spec.positions;
+  const ranked = legs.map((L, i) => L.ids.map((id, k) => [id, P[i][k]] as const).sort((a, b) => b[1] - a[1]).map((x) => x[0]));
+  const rk = (slot: number) => ranked[spec.legs > 1 ? slot : 0];
+  const est = (sel: string[][]) => { let h = 0; for (const s of samples) { let ok = true; for (let L = 0; L < legs.length && ok; L++) ok = spec.legs > 1 ? sel[L].includes(s[L][0]) : hitsSingle(betType, sel, s[L], legs[L].ids.length); if (ok) h++; } return h / sims; };
+  // start: minimal valid coupon from the top-ranked horses
+  let sel: string[][] = Array.from({ length: slots }, (_, i) => [rk(i)[spec.legs > 1 ? 0 : i]].filter(Boolean) as string[]);
+  if (betType === 'ikili' || betType === 'plase_ikili') sel = [ranked[0].slice(0, 2)];
+  let p = est(sel); const cost = (s: string[][]) => couponCost({ betType, sel: s }, opts.hippodromeId);
+  let guard = 0;
+  while (p < target && guard++ < 200) {
+    let best: { s: string[][]; p: number; v: number } | null = null; const c0 = cost(sel);
+    for (let i = 0; i < slots; i++) {
+      const cand = rk(i).find((id) => !sel[i].includes(id)); if (!cand) continue;
+      const s = sel.map((x, j) => (j === i ? [...x, cand] : x)); const c1 = cost(s); if (c1 > maxCost) continue;
+      const p1 = est(s); const v = (p1 - p) / Math.max(1e-9, c1 - c0);
+      if (!best || v > best.v) best = { s, p: p1, v };
+    }
+    if (!best) break; sel = best.s; p = best.p;
+  }
+  const final = simulateCoupon({ betType, sel }, legs, 20000, 4242);
+  return { betType, sel, combinations: combinations({ betType, sel }), unitTL: unitPriceFor(betType, opts.hippodromeId), costTL: cost(sel), target, reached: final.prob >= target, ...final };
+}

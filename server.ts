@@ -69,6 +69,8 @@ import { raceInsights, optimizeAltili, altiliUnitPrice, harvilleTop3 } from './s
 import premiumBacktestStats from './src/data/premium-backtest-stats.json';
 import engineBacktest from './src/data/engine-backtest.json';
 import { restLoad, marketProbs, formScore, parseLastSix, features, softmax, FORM_WEIGHTS, ENGINE_LABELS, type EngineId, type HistRun } from './src/lib/engines.js';
+import { BET_SPECS, STANDARD_BETS, PREMIUM_ONLY_BETS, PROB_LABEL_TR, simulateCoupon, optimizeForTarget, combinations as couponCombos, couponCost, unitPriceFor, type BetType, type Leg as CouponLeg } from './src/lib/coupon-prob.js';
+import couponCalibration from './src/data/coupon-calibration.json';
 import { BudgetStore, canCall, record as budgetRecord, LLM_MODEL, PRICE_PER_M, MONTHLY_LIMIT_USD, DAILY_CALL_CAP, COMMENTARY_LABEL_TR, COMMENTARY_UNAVAILABLE_TR, sanitizeCommentary, commentaryPrompt } from './src/lib/llm-budget.js';
 import { startAgfSnapshotScheduler, listSnapshots, readSnapshot, snapshotDir, istanbulParts } from './src/lib/agf-snapshot.js';
 import { evaluateAlerts, addFavorite, mergeAlerts, alertMessageTr, ALERT_MIN_MORNING_AGF, ALERT_MIN_ABS_DROP, ALERT_MIN_REL_DROP, ALERT_DISCLAIMER_TR, MAX_FAVORITES, type AlertDoc } from './src/lib/agf-alerts.js';
@@ -708,6 +710,69 @@ async function startServer() {
       independence: 'Ayak sonuçları bağımsız varsayılır; isabet olasılığı = ayak olasılıklarının çarpımı',
       source: 'TJK Bahisler sayfası (5 Ocak 2026 tarifesi): 6\'lı ganyan 1,25 TL; Diyarbakır/Elazığ/Şanlıurfa 1 TL',
     }, coupon });
+  }));
+  // ---------- Coupon hit probability (Monte Carlo, Plackett–Luce/Harville) — TIER SPLIT IS A PROPOSAL ----------
+  const couponEngineLeg = (payload: any, race: any, engine: EngineId): CouponLeg & { names: Record<string, string> } => {
+    const field = raceFieldInputs(payload, race);
+    const rows: any[] = raceInsights(field, { trackType: race.trackType, distance: race.distance }).filter((x: any) => !x.scratched);
+    let probs = rows.map((r) => Number(r.winProb) || 0);
+    if (engine !== 'harville') {
+      const byId = new Map(field.map((h: any) => [h.id, h]));
+      const live = rows.map((r) => byId.get(r.horseId) as any);
+      const mkt = marketProbs(live.map((h: any) => ({ agf: h?.agf, gny: h?.liveOdds })));
+      probs = engine === 'agf' ? mkt : softmax(live.map((h: any, i: number) => features('form', mkt[i], formScore(parseLastSix(h?.lastSix)), null)), FORM_WEIGHTS);
+    }
+    return { ids: rows.map((r) => r.horseId), probs, names: Object.fromEntries(rows.map((r) => [r.horseId, `${r.programNo ?? ''} ${r.horseName}`.trim()])) };
+  };
+  const couponTierProposal = { proposal: true, standard: STANDARD_BETS, premiumOnly: PREMIUM_ONLY_BETS, premiumExtras: ['target_mode', 'calibration_details'], note: 'Paket ayrımı ÖNERİDİR (Ismail onayı bekleniyor).' };
+  const couponGate = async (req: any, res: any, bt: BetType | null, premiumFeature: boolean) => {
+    const t = await resolveTier(req);
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (!hasFullRaceDetail(t.tier)) { res.status(t.tier === 'guest' ? 401 : 403).json({ ok: false, error: 'standard_required', tier: t.tier, tiers: couponTierProposal }); return null; }
+    if ((premiumFeature || (bt && PREMIUM_ONLY_BETS.includes(bt))) && !hasPremiumTools(t.tier)) { res.status(403).json({ ok: false, error: 'premium_required', tier: t.tier, tiers: couponTierProposal }); return null; }
+    return t;
+  };
+  const parseCouponReq = async (req: any, res: any, t: any) => {
+    const bt = String(req.body?.betType || '') as BetType; const spec = (BET_SPECS as any)[bt];
+    if (!spec) { res.status(400).json({ ok: false, error: 'bad_bet_type' }); return null; }
+    const raceIds: string[] = Array.isArray(req.body?.raceIds) ? req.body.raceIds.map(String).slice(0, 7) : [];
+    if (raceIds.length !== spec.legs) { res.status(400).json({ ok: false, error: 'bad_leg_count', need: spec.legs }); return null; }
+    const engine: EngineId = (['harville', 'agf', 'form'] as const).includes(req.body?.engine) ? req.body.engine : 'harville';
+    const payload = applyTierLimits(await resolveDailyProgram(), t.tier);
+    const races: any[] = raceIds.map((id) => payload.data.races.find((r: any) => r.id === id));
+    if (races.some((r) => !r || r.locked)) { res.status(404).json({ ok: false, error: 'race_not_found' }); return null; }
+    const legs = races.map((r: any) => couponEngineLeg(payload, r, engine));
+    return { bt, spec, engine, races, legs, hip: races[0].hippodromeId };
+  };
+  apiRouter.get("/coupon/meta", safe(async (req: any, res: any) => {
+    const t = await resolveTier(req);
+    res.json({ ok: true, label: PROB_LABEL_TR, tier: t.tier, bets: Object.values(BET_SPECS).map((b) => ({ ...b, tier: PREMIUM_ONLY_BETS.includes(b.id) ? 'premium' : 'standard' })), tiers: couponTierProposal,
+      priceSource: 'TJK Bahisler sayfası (tjk.org/TR/Yarissever/Static/Page/Bahisler), 13.10.2026' });
+  }));
+  apiRouter.post("/coupon/probability", safe(async (req: any, res: any) => {
+    const t = await couponGate(req, res, String(req.body?.betType || '') as BetType, false); if (!t) return;
+    const q = await parseCouponReq(req, res, t); if (!q) return;
+    const sel: string[][] = (Array.isArray(req.body?.selections) ? req.body.selections : []).slice(0, 7).map((x: any) => (Array.isArray(x) ? x.map(String).slice(0, 30) : []));
+    const slots = q.spec.legs > 1 ? q.spec.legs : q.spec.positions;
+    if (sel.length !== slots || sel.some((x) => !x.length)) return res.status(400).json({ ok: false, error: 'bad_selections', need: slots });
+    const c = { betType: q.bt, sel };
+    const r = simulateCoupon(c, q.legs, 20000, 20261013);
+    res.json({ ok: true, label: PROB_LABEL_TR, betType: q.bt, betLabel: q.spec.tr, engine: q.engine, ...r, combinations: couponCombos(c), unitTL: unitPriceFor(q.bt, q.hip), costTL: couponCost(c, q.hip),
+      assumptions: { sampling: 'Plackett–Luce (Harville) tam bitiş sırası örneklemesi; motor kazanma olasılıklarından', independence: q.spec.legs > 1 ? 'Ayaklar bağımsız varsayılır' : undefined, plase: q.bt === 'plase' ? '≤7 koşan: ilk 2, ≥8 koşan: ilk 3 (varsayım)' : undefined, ci: 'Wilson %95 (yalnız simülasyon hatası; model hatası dahil değil)' } });
+  }));
+  apiRouter.post("/coupon/target", safe(async (req: any, res: any) => {
+    const t = await couponGate(req, res, String(req.body?.betType || '') as BetType, true); if (!t) return;
+    const q = await parseCouponReq(req, res, t); if (!q) return;
+    const target = Number(req.body?.target);
+    if (![0.4, 0.5, 0.6].includes(target)) return res.status(400).json({ ok: false, error: 'bad_target' });
+    const o = optimizeForTarget(q.bt, q.legs, target, { hippodromeId: q.hip, maxCostTL: 20000 });
+    res.json({ ok: true, label: PROB_LABEL_TR, betLabel: q.spec.tr, engine: q.engine, ...o, names: Object.assign({}, ...q.legs.map((l) => l.names)) });
+  }));
+  apiRouter.get("/coupon/calibration", safe(async (req: any, res: any) => {
+    const t = await couponGate(req, res, null, false); if (!t) return;
+    const c: any = couponCalibration;
+    if (!hasPremiumTools(t.tier)) return res.json({ ok: true, detail: false, label: PROB_LABEL_TR, caveatTr: c.caveatTr, period: c.period, races: c.races, overall: { n: c.overall.n, brier: c.overall.brier, brierBaseline: c.overall.brierBaseline, meanPred: c.overall.meanPred, actual: c.overall.actual } });
+    res.json({ ok: true, detail: true, label: PROB_LABEL_TR, ...c });
   }));
   apiRouter.get("/premium/stats", safe(premiumGate), (_req, res) => {
     res.json({ ok: true, scope: 'TR', scopeNote: 'Yalnızca Türkiye koşuları (yabancı sonuçlar toplanmıyor).', stats: premiumBacktestStats });

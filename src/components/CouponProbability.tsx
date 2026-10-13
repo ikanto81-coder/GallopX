@@ -1,0 +1,111 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Calculator, Target, Loader2, Lock } from 'lucide-react';
+import { auth } from '../lib/firebase';
+import type { Horse, Race } from '../types';
+
+const LABEL = 'Olasılık tahminidir, garanti değildir';
+type Bet = { id: string; tr: string; legs: number; positions: number; ordered: boolean; unitTL: number; desc: string; tier: 'standard' | 'premium' };
+const pct = (p: number) => (p >= 0.9995 ? '>99.9' : p < 0.0005 ? '<0.1' : (p * 100).toFixed(1));
+async function hdrs(): Promise<Record<string, string>> {
+  const h: Record<string, string> = { 'Content-Type': 'application/json' };
+  try { const t = localStorage.getItem('gallopx_admin_token'); if (t) h['X-GallopX-Admin'] = t; } catch { /* */ }
+  try { const id = await auth.currentUser?.getIdToken(); if (id) h.Authorization = `Bearer ${id}`; } catch { /* */ }
+  return h;
+}
+const errTr = (e: string) => e === 'premium_required' ? 'Bu özellik Premium pakette (öneri).' : e === 'standard_required' ? 'Kupon olasılığı Standart ve Premium üyelere açık (öneri). Giriş yapın / paket seçin.' : e === 'bad_leg_count' ? 'Bu bahis için yeterli ardışık koşu yok.' : e === 'bad_selections' ? 'Her sıraya/ayağa en az bir at seçin.' : 'Hesaplanamadı.';
+
+export function CouponProbability({ legRaces }: { legRaces: { race: Race | null; horses: Horse[] }[] }) {
+  const [bets, setBets] = useState<Bet[]>([]);
+  const [tier, setTier] = useState('guest');
+  const [bt, setBt] = useState('ganyan');
+  const [sel, setSel] = useState<string[][]>([[]]);
+  const [res, setRes] = useState<any>(null);
+  const [tgt, setTgt] = useState<any>(null);
+  const [cal, setCal] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const bet = bets.find((b) => b.id === bt);
+  const slots = bet ? (bet.legs > 1 ? bet.legs : bet.positions) : 1;
+  const premium = tier === 'premium' || tier === 'admin';
+  useEffect(() => { (async () => { try { const r = await fetch('/api/coupon/meta', { headers: await hdrs(), credentials: 'include' }); const j = await r.json(); setBets(j.bets || []); setTier(j.tier || 'guest'); } catch { /* */ } })(); }, []);
+  useEffect(() => { (async () => { try { const r = await fetch('/api/coupon/calibration', { headers: await hdrs(), credentials: 'include' }); if (r.ok) setCal(await r.json()); } catch { /* */ } })(); }, [tier]);
+  useEffect(() => { setSel(Array.from({ length: slots }, () => [])); setRes(null); setTgt(null); setErr(null); }, [bt, slots, legRaces[0]?.race?.id]);
+  const slotHorses = (i: number) => (bet && bet.legs > 1 ? legRaces[i]?.horses : legRaces[0]?.horses) || [];
+  const raceIds = useMemo(() => (bet ? (bet.legs > 1 ? legRaces.slice(0, bet.legs) : legRaces.slice(0, 1)).map((l) => l.race?.id).filter(Boolean) as string[] : []), [bet, legRaces]);
+  const enoughLegs = !!bet && raceIds.length === bet.legs;
+  const toggle = (i: number, id: string) => { setSel((s) => s.map((x, j) => (j === i ? (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]) : x))); setRes(null); };
+  const call = async (path: string, body: any) => {
+    setBusy(true); setErr(null);
+    try { const r = await fetch(path, { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify(body) }); const j = await r.json(); if (!j.ok) { setErr(errTr(j.error)); return null; } return j; }
+    catch { setErr('Hesaplanamadı.'); return null; } finally { setBusy(false); }
+  };
+  const compute = async () => { const j = await call('/api/coupon/probability', { betType: bt, raceIds, selections: sel }); if (j) setRes(j); };
+  const target = async (t: number) => { const j = await call('/api/coupon/target', { betType: bt, raceIds, target: t }); if (j) { setTgt(j); setSel(j.sel); setRes(j); } };
+  const posLabel = (i: number) => (bet && bet.legs > 1 ? `${i + 1}. ayak · ${legRaces[i]?.race?.name || ''}` : bet?.ordered ? `${i + 1}. sıra` : 'Atlar');
+
+  return (
+    <div data-testid="coupon-prob" className="bg-white rounded-3xl border border-indigo-200 p-6 shadow-sm flex flex-col gap-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="font-black text-gray-900 text-xl flex items-center gap-2"><Calculator size={22} className="text-indigo-500" /> Kupon isabet olasılığı</h3>
+          <p className="text-sm text-gray-500">Seçtiğiniz kuponun tutma olasılığı, motor olasılıklarıyla 20.000 sanal yarış (Monte Carlo) üzerinden hesaplanır.</p>
+        </div>
+        <span data-testid="prob-label" className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 shrink-0">{LABEL}</span>
+      </div>
+      <div className="flex flex-wrap gap-2" data-testid="bet-types">
+        {bets.map((b) => (
+          <button key={b.id} onClick={() => setBt(b.id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${bt === b.id ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-indigo-50 text-indigo-800 border-indigo-100'}`}>
+            {b.tr} · {b.unitTL.toLocaleString('tr-TR')} TL{b.tier === 'premium' && !premium ? ' 🔒' : ''}
+          </button>
+        ))}
+      </div>
+      {bet && <div className="text-xs text-gray-500">{bet.desc}. Birim fiyat {bet.unitTL.toLocaleString('tr-TR')} TL (TJK tarifesi).</div>}
+      {bet && !enoughLegs && <div className="text-sm text-rose-600">Bu bahis için seçili koşudan itibaren {bet.legs} ardışık koşu gerekiyor.</div>}
+      {bet && enoughLegs && Array.from({ length: slots }).map((_, i) => (
+        <div key={i} className="flex flex-col gap-1">
+          <div className="text-[11px] font-bold text-indigo-500 truncate">{posLabel(i)}</div>
+          <div className="flex flex-wrap gap-1.5">
+            {slotHorses(i).map((h) => (
+              <button key={h.id} data-testid="cp-horse" onClick={() => toggle(i, h.id)} className={`px-2 py-1 rounded-md text-[11px] font-bold border ${sel[i]?.includes(h.id) ? 'bg-amber-500 text-white border-amber-600' : 'bg-white text-indigo-900 border-indigo-200'}`}>
+                {h.programNo ? `${h.programNo} ` : ''}{h.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <button data-testid="cp-compute" disabled={busy || !enoughLegs} onClick={compute} className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-black text-sm disabled:opacity-50 flex items-center gap-2">{busy ? <Loader2 size={16} className="animate-spin" /> : <Calculator size={16} />} Olasılığı hesapla</button>
+        <span className="text-xs font-bold text-gray-500 ml-2 flex items-center gap-1"><Target size={14} /> Hedef olasılık:</span>
+        {[0.4, 0.5, 0.6].map((t) => (
+          <button key={t} data-testid={`cp-target-${t * 100}`} disabled={busy || !enoughLegs} onClick={() => target(t)} className="px-3 py-1.5 rounded-lg text-xs font-black border border-emerald-300 bg-emerald-50 text-emerald-800 disabled:opacity-50">%{t * 100}{!premium ? ' 🔒' : ''}</button>
+        ))}
+      </div>
+      {err && <div className="text-sm text-rose-600 flex items-center gap-1"><Lock size={14} /> {err}</div>}
+      {res && (
+        <div data-testid="cp-result" className="rounded-2xl bg-indigo-50 border border-indigo-100 p-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div><div className="text-[10px] font-bold text-indigo-400 uppercase">Tahmini isabet olasılığı</div><div className="text-2xl font-black text-indigo-700">%{pct(res.prob)}</div>
+            <div className="text-[10px] text-gray-500">%95 aralık %{pct(res.ciLow)}–%{pct(res.ciHigh)} · {res.sims.toLocaleString('tr-TR')} simülasyon</div></div>
+          <div><div className="text-[10px] font-bold text-indigo-400 uppercase">Kombinasyon</div><div className="text-xl font-black text-indigo-900">{res.combinations}</div></div>
+          <div><div className="text-[10px] font-bold text-indigo-400 uppercase">Birim fiyat</div><div className="text-xl font-black text-indigo-900">{Number(res.unitTL).toLocaleString('tr-TR')} TL</div></div>
+          <div><div className="text-[10px] font-bold text-indigo-400 uppercase">Kupon bedeli</div><div className="text-xl font-black text-indigo-900">{Number(res.costTL).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL</div></div>
+          {tgt && <div data-testid="cp-target-result" className="col-span-full text-xs text-emerald-800">Hedef %{tgt.target * 100}: en ucuz bulunan kombinasyon yukarıda işaretlendi — {tgt.reached ? 'hedefe ulaşıldı' : 'bütçe sınırında hedefe ulaşılamadı'} (ulaşılan %{pct(tgt.prob)}, {Number(tgt.costTL).toLocaleString('tr-TR')} TL).</div>}
+          <div className="col-span-full text-[10px] text-gray-500">Aralık yalnız simülasyon hatasını gösterir; modelin kendi hatası dahil değildir. {LABEL}.</div>
+        </div>
+      )}
+      {cal && (
+        <details data-testid="cp-calibration" className="text-xs text-gray-600" open>
+          <summary className="font-bold text-indigo-700 cursor-pointer">Kalibrasyon: tahmin edilen ve gerçekleşen isabet (TR geçmişi {cal.period}, {cal.races} koşu)</summary>
+          <p className="mt-1 text-amber-700">{cal.caveatTr}</p>
+          <p className="mt-1">Brier skoru {cal.overall.brier} (sabit oran tahmini {cal.overall.brierBaseline}; düşük daha iyi). Ortalama tahmin %{cal.overall.meanPred}, gerçekleşen %{cal.overall.actual}.</p>
+          {cal.detail ? (
+            <table className="mt-2 w-full text-left">
+              <thead><tr className="text-indigo-500"><th>Tahmin kovası</th><th>Kupon</th><th>Tahmin ort.</th><th>Gerçekleşen</th></tr></thead>
+              <tbody>{cal.overall.rows.map((r: any) => <tr key={r.bucket}><td>%{r.bucket}</td><td>{r.n}</td><td>%{r.predPct}</td><td>%{r.actualPct}</td></tr>)}</tbody>
+            </table>
+          ) : <p className="mt-1">Kova bazlı tablo ve bahis türü detayları Premium’da (öneri).</p>}
+          {cal.detail && <p className="mt-1">Hedef modu: %40 → gerçekleşen %{cal.targetMode.target40.actualPct}, %50 → %{cal.targetMode.target50.actualPct}, %60 → %{cal.targetMode.target60.actualPct}.</p>}
+        </details>
+      )}
+    </div>
+  );
+}

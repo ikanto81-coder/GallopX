@@ -3,6 +3,7 @@ import { Ticket, Coins, Check, AlertCircle, Bot, TrendingUp, RefreshCw, Trophy, 
 import { Horse, Jockey, Race } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { SimulationLegalNotice } from './SimulationLegalNotice';
+import { CouponProbability } from './CouponProbability';
 import { db, auth } from '../lib/firebase';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import {
@@ -269,6 +270,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         <p className="text-gray-500 font-medium">{t('ticket.headerDesc')}</p>
         <SimulationLegalNotice variant="inline" className="mt-2" />
       </div>
+      <CouponProbability legRaces={legRaces} />
       
       <div className="bg-amber-50 rounded-3xl border border-amber-200 p-6 shadow-sm flex flex-col relative overflow-hidden">
         <div className="absolute top-0 right-0 p-12 opacity-5 pointer-events-none text-amber-900">
@@ -354,7 +356,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
                          >
                            <span className="truncate w-full block">{item.horse.name}</span>
                            <span className={`text-[10px] mt-0.5 ${isSelected ? 'text-amber-100' : 'text-indigo-200'}`}>
-                             %{formatWinPercent(item.winProb * 100)} · {item.odds == null ? '—' : betFormat === 'fixed-odds' ? item.odds : t('ticket.winOddsAbbr') + ' ' + item.odds.toFixed(2)}
+                             {item.odds == null ? '—' : betFormat === 'fixed-odds' ? item.odds : t('ticket.winOddsAbbr') + ' ' + item.odds.toFixed(2)}
                            </span>
                          </button>
                        );
