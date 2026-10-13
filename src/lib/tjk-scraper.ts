@@ -77,6 +77,8 @@ export interface ScrapedTrack {
   sehirId: string;
   name: string;
   hippodromeId: string;
+  /** ISO-3166 alpha-2 (TR, CL, FR, US, GB…), 'MIXED' for TJK 'Karma', 'XX' unknown */
+  country?: string;
   races: ScrapedRace[];
 }
 
@@ -218,6 +220,39 @@ export function isDomesticTrack(name: string): boolean {
   if (/\(\s*YD\b/i.test(raw) || FOREIGN_MARKERS.test(raw) || /Şili|Sili\b|Chile|Hipico/i.test(raw)) return false;
   const base = foldTr(raw.replace(/\(.*\)\s*$/, '').trim());
   return TURKISH_HIPPODROMES.includes(base);
+}
+
+const COUNTRY_MARKERS: [RegExp, string][] = [
+  [/Şili|Sili\b|Chile/i, 'CL'], [/Fransa/i, 'FR'], [/ABD/i, 'US'], [/Birleşik\s*Krallık|İngiltere/i, 'GB'],
+  [/İrlanda/i, 'IE'], [/Almanya/i, 'DE'], [/İtalya/i, 'IT'], [/Kanada/i, 'CA'], [/Avustralya/i, 'AU'],
+  [/BAE|Birleşik\s*Arap/i, 'AE'], [/Katar/i, 'QA'], [/Suudi/i, 'SA'], [/Hindistan/i, 'IN'], [/Japonya/i, 'JP'],
+  [/Hong\s*Kong/i, 'HK'], [/Güney\s*Afrika/i, 'ZA'], [/Arjantin/i, 'AR'], [/Brezilya/i, 'BR'], [/Uruguay/i, 'UY'],
+];
+
+/** Country for a TJK program tab name. TR via hippodrome allowlist; Karma → MIXED; else by name marker. */
+export function countryForTrack(name: string): string {
+  const raw = (name || '').trim();
+  if (/^Karma$/i.test(raw)) return 'MIXED';
+  if (isDomesticTrack(raw)) return 'TR';
+  for (const [re, cc] of COUNTRY_MARKERS) if (re.test(raw)) return cc;
+  return 'XX';
+}
+
+/**
+ * API/display-layer filter. ENABLED_COUNTRIES: comma list (default 'TR'), or 'ALL' (every country except
+ * MIXED/Karma, which duplicates domestic races — list 'MIXED' explicitly to include it).
+ * ENABLED_TRACKS: optional comma list of sehirId / hippodromeId / track name that are ALWAYS included.
+ */
+export function trackEnabled(
+  t: { country?: string; sehirId?: string; hippodromeId?: string; name?: string },
+  env: { ENABLED_COUNTRIES?: string; ENABLED_TRACKS?: string } = process.env,
+): boolean {
+  const country = t.country || countryForTrack(t.name || '');
+  const tracks = (env.ENABLED_TRACKS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (tracks.length && [t.sehirId, t.hippodromeId, t.name].some((v) => v && tracks.includes(String(v).toLowerCase()))) return true;
+  const list = (env.ENABLED_COUNTRIES || 'TR').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+  if (list.includes('ALL')) return country !== 'MIXED' || list.includes('MIXED');
+  return list.includes(country);
 }
 
 function cellText($: cheerio.CheerioAPI, row: any, sel: string, opts?: { preferLink?: boolean }): string {
@@ -505,9 +540,8 @@ export async function scrapeDailyProgram(date?: Date): Promise<DailyProgramResul
       };
     }
 
-    // Prefer domestic Turkish tracks; if none, keep all
-    const domestic = tracksMeta.filter((t) => isDomesticTrack(t.name));
-    const toFetch = domestic.length ? domestic : tracksMeta;
+    // Scrape ALL tracks (domestic + foreign); country filtering happens at the API layer (ENABLED_COUNTRIES)
+    const toFetch = tracksMeta;
 
     const tracks: ScrapedTrack[] = [];
 
@@ -528,6 +562,7 @@ export async function scrapeDailyProgram(date?: Date): Promise<DailyProgramResul
           sehirId: meta.sehirId,
           name: meta.name,
           hippodromeId: hippodromeIdFor(meta.name, meta.sehirId),
+          country: countryForTrack(meta.name),
           races,
         });
       } catch (err: any) {
