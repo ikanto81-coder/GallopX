@@ -1,6 +1,6 @@
 # GallopX Android (Capacitor 7)
 
-- appId `com.cairakuzey.gallopx`, name GallopX, versionCode 1 / 1.0, minSdk 23, target/compile 35.
+- appId `com.cairakuzey.gallopx`, name GallopX, versionCode 2 / 1.1, minSdk 23, target/compile 35.
 - Web assets bundled (`dist-app`, built with VITE_API_BASE=https://72-62-165-94.sslip.io, VITE_GROWTH_MODE=0).
 - WebView origin = https://gallopx-auth-host.web.app (capacitor `server.hostname`) so the existing API CORS allowlist and Firebase authorized domains apply with no server change. Third-party cookies enabled in MainActivity (admin session cookie).
 - Ads: `@capacitor-community/admob` 7.2.0, `src/lib/native/admob.ts`. UMP consent → adaptive bottom banner. Only free + non-admin. AdSense web slots are disabled in the app.
@@ -25,3 +25,8 @@ Bump `versionCode` in android/app/build.gradle for every Play upload.
 6. Replace config lines then rebuild:
    - `android/app/src/main/res/values/strings.xml` → `admob_app_id` = real App ID (currently test `ca-app-pub-3940256099942544~3347511713`).
    - Build env `VITE_ADMOB_BANNER_ID=<real banner unit id>` (default = test `ca-app-pub-3940256099942544/6300978111`; when real ID is set, isTesting turns off automatically).
+
+## AdMob IDs (v1.1)
+- release: App ID ca-app-pub-5931271388605938~2559574447, banner ca-app-pub-5931271388605938/3078449190, isTesting=false.
+- debug: Google test App ID ca-app-pub-3940256099942544~3347511713, banner ca-app-pub-3940256099942544/6300978111, isTesting=true.
+- Set in android/app/build.gradle buildTypes (resValue); JS reads them via the native GallopXAdConfig plugin (AdConfigPlugin.java). UMP consent runs before the first banner request.

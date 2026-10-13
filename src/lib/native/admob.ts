@@ -1,15 +1,30 @@
 /**
  * Native (Capacitor Android) AdMob banner. No-op on the web build.
- * IDs: Google TEST ids until Ismail creates real units — replace via
- * VITE_ADMOB_BANNER_ID (build env) and android/app/src/main/res/values/strings.xml (admob_app_id).
+ * IDs come from the native build type (android/app/build.gradle resValue) via the
+ * GallopXAdConfig plugin: release = real ids + isTesting=false, debug = Google test ids.
+ * Any failure falls back to TEST ids (never real ids in testing mode).
  */
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 
 export const ADMOB_TEST_BANNER_ID = 'ca-app-pub-3940256099942544/6300978111';
-const BANNER_ID: string =
-  ((import.meta as any).env?.VITE_ADMOB_BANNER_ID as string | undefined)?.trim() ||
-  ADMOB_TEST_BANNER_ID;
-const IS_TEST = BANNER_ID === ADMOB_TEST_BANNER_ID;
+
+interface AdConfig { bannerId: string; isTesting: boolean }
+const GallopXAdConfig = registerPlugin<{ get(): Promise<AdConfig> }>('GallopXAdConfig');
+let cfgPromise: Promise<AdConfig> | null = null;
+function adConfig(): Promise<AdConfig> {
+  if (!cfgPromise) {
+    cfgPromise = GallopXAdConfig.get()
+      .then((c) => {
+        const testing = c.isTesting !== false;
+        const id = (c.bannerId || '').trim();
+        // Safety: a testing build must never request real ids.
+        if (!id || testing) return { bannerId: ADMOB_TEST_BANNER_ID, isTesting: true };
+        return { bannerId: id, isTesting: false };
+      })
+      .catch(() => ({ bannerId: ADMOB_TEST_BANNER_ID, isTesting: true }));
+  }
+  return cfgPromise;
+}
 
 let initPromise: Promise<boolean> | null = null;
 let bannerShown = false;
@@ -19,7 +34,8 @@ export const isNativeApp = () => Capacitor.isNativePlatform();
 
 async function init(): Promise<boolean> {
   const { AdMob, AdmobConsentStatus } = await import('@capacitor-community/admob');
-  await AdMob.initialize({ initializeForTesting: IS_TEST });
+  const { isTesting } = await adConfig();
+  await AdMob.initialize({ initializeForTesting: isTesting });
   // UMP consent flow (GDPR/EEA etc.) must run before requesting ads.
   try {
     const info = await AdMob.requestConsentInfo();
@@ -48,14 +64,16 @@ export async function syncNativeBanner(showAds: boolean): Promise<void> {
       return;
     }
     if (!initPromise) initPromise = init();
+    // UMP consent (inside init) must complete before any ad request.
     const canRequest = await initPromise;
     if (!canRequest || bannerShown) return;
+    const { bannerId, isTesting } = await adConfig();
     await AdMob.showBanner({
-      adId: BANNER_ID,
+      adId: bannerId,
       adSize: BannerAdSize.ADAPTIVE_BANNER,
       position: BannerAdPosition.BOTTOM_CENTER,
       margin: 0,
-      isTesting: IS_TEST,
+      isTesting,
     });
     bannerShown = true;
     if (!sizeListener) {
