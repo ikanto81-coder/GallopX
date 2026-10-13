@@ -60,3 +60,16 @@ describe('collider integration', () => {
     expect(topVirtualCoupons(L, 'plase', 3)[0].costTL).toBe(1);
   });
 });
+
+import { altBetCandidates, pickBestAlternative } from './coupon-prob';
+describe('suggestion alternatives', () => {
+  it('respects tier', () => {
+    expect(altBetCandidates('sirali_ikili', false)).not.toContain('tabela');
+    expect(altBetCandidates('sirali_ikili', false)).not.toContain('sirali_ikili');
+    expect(altBetCandidates('uclu', true)).toContain('tabela');
+  });
+  it('picks best only if better', () => {
+    expect(pickBestAlternative(0.1, [{ prob: 0.3, b: 'a' }, { prob: 0.5, b: 'p' }, null])).toEqual({ prob: 0.5, b: 'p' });
+    expect(pickBestAlternative(0.6, [{ prob: 0.3 }])).toBeNull();
+  });
+});

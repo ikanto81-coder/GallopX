@@ -193,3 +193,15 @@ export function topVirtualCoupons(leg: Leg, bt: BetType, k = 5, sims = 20000, se
     return { betType: bt, sel, prob: c / sims, ciLow: lo, ciHigh: hi, sims, combinations: 1, costTL: unitPriceFor(bt) };
   });
 }
+
+/** Alternative bet types (single race) allowed for a tier, excluding the current one. */
+export function altBetCandidates(current: string, premium: boolean): BetType[] {
+  return SINGLE_RACE_BETS.filter((b) => b !== current && (premium || STANDARD_BETS.includes(b)));
+}
+/** Pick the highest-probability alternative that beats the current suggestion. */
+export function pickBestAlternative<T extends { prob: number }>(currentProb: number | null | undefined, alts: (T | null | undefined)[]): T | null {
+  let best: T | null = null;
+  for (const a of alts) if (a && typeof a.prob === 'number' && (!best || a.prob > best.prob)) best = a;
+  return best && (currentProb == null || best.prob > currentProb) ? best : null;
+}
+export const LOW_PROB_NOTE_TR = 'En olası sıralama bile tam bu sırayla gelme ihtimali düşüktür; her at ihtimali çarpar.';
