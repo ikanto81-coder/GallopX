@@ -344,6 +344,9 @@ export function roundPercentsTo100(probs: number[]): number[] {
  *
  * Gemini açıklama katmanıdır; win% her zaman bu deterministik motordan gelir.
  */
+/** Piyasa (AGF/ganyan) ağırlığı — backtest ile seçildi (bkz. qa/backtest-20261013). */
+export const MARKET_WEIGHT = 1;
+
 export function scoreField(
   horses: SimHorseInput[],
   ctx: SimContext = {},
@@ -390,7 +393,20 @@ export function scoreField(
       const agfDist = agf.map((v, i) =>
         v == null ? soft[i] : (1 - missingMass) * (v / knownSum),
       );
-      probs = agfDist.map((p, i) => 0.7 * p + 0.3 * soft[i]);
+      // Backtest 2026-10-13 (qa/backtest-20261013, kronolojik holdout): piyasa (AGF + ganyan) payı
+      // heuristik softmax ile karıştırılmadan kullanıldığında test log-loss 1.970→1.836, top-1 %28.9→%34.9.
+      // AGF ve ganyan oranı varsa ikisinin ortalaması; heuristik yalnız eksik atların payını doldurur.
+      const oddsInv = active.map(({ h }) => {
+        const o = h.liveOdds;
+        return typeof o === 'number' && Number.isFinite(o) && o > 1 ? 1 / o : null;
+      });
+      const oddsCount = oddsInv.filter((v) => v != null).length;
+      let market = agfDist;
+      if (oddsCount === active.length) {
+        const oSum = oddsInv.reduce<number>((acc, v) => acc + (v ?? 0), 0);
+        market = agfDist.map((p, i) => 0.5 * p + 0.5 * ((oddsInv[i] as number) / oSum));
+      }
+      probs = market.map((p, i) => MARKET_WEIGHT * p + (1 - MARKET_WEIGHT) * soft[i]);
     }
     const total = probs.reduce((a, b) => a + b, 0);
     probs = probs.map((p) => Math.min(1, Math.max(0, total > 0 ? p / total : 1 / probs.length)));
