@@ -10,7 +10,8 @@ export function Sidebar({
   setActiveTab,
   subscriptionPlan,
   onBackToLanding,
-  onOpenAdmin
+  onOpenAdmin,
+  isAdmin = false
 }: { 
   isOpen: boolean, 
   setIsOpen: (val: boolean) => void,
@@ -18,7 +19,8 @@ export function Sidebar({
   setActiveTab: (tab: string) => void,
   subscriptionPlan: SubscriptionPlan,
   onBackToLanding: () => void,
-  onOpenAdmin: () => void
+  onOpenAdmin: () => void,
+  isAdmin?: boolean
 }) {
   const { t } = useLanguage();
   
@@ -82,6 +84,7 @@ export function Sidebar({
           </nav>
 
           <div className="mt-8 px-3 flex flex-col gap-2">
+            {isAdmin && (
             <button
               onClick={() => {
                 onOpenAdmin();
@@ -92,6 +95,7 @@ export function Sidebar({
               <ShieldAlert size={18} />
               {t('admin.panel')}
             </button>
+            )}
             <button
               onClick={() => {
                 onBackToLanding();

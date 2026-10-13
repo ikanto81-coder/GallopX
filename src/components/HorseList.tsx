@@ -73,8 +73,13 @@ export function HorseList({ horses, targetDistance, targetTrackType, selectedId,
             </div>
 
             <div className="flex flex-col flex-1 min-w-0">
-              <div className="flex justify-between items-start w-full mb-3">
-                <span className="font-bold text-lg text-gray-900 leading-tight group-hover:text-indigo-700 transition-colors truncate pr-2">{horse.name}</span>
+              <div className="flex flex-wrap justify-between items-start gap-1 w-full mb-3">
+                <span className="font-bold text-base sm:text-lg text-gray-900 leading-tight group-hover:text-indigo-700 transition-colors break-words min-w-0 basis-full sm:basis-auto sm:flex-1 pr-2">{horse.programNo ? <span className="text-gray-400 mr-1">{horse.programNo}.</span> : null}{horse.name}</span>
+                {typeof horse.gateNumber === 'number' && (
+                  <span data-testid="gate-badge" title={horse.preferredStart ? 'Start (Tercihli Start)' : 'Start'} className="text-[10px] sm:text-xs font-bold bg-indigo-100 text-indigo-700 px-2 py-1 rounded-md shrink-0 mr-1">
+                    St {horse.gateNumber}{horse.preferredStart ? ' DS' : ''}
+                  </span>
+                )}
                 <span className="text-[10px] sm:text-xs font-bold bg-gray-100 text-gray-600 px-2 py-1 rounded-md shrink-0">
                   {horse.age} {t('horse_list.age')}
                 </span>

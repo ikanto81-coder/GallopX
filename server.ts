@@ -63,7 +63,11 @@ import {
   TURKEY_JOCKEYS,
   TURKEY_RACES,
 } from './src/data/internationalData.js';
-import { resolveDailyProgram } from './src/lib/daily-program.js';
+import { resolveDailyProgram, startDailyProgramPrewarm } from './src/lib/daily-program.js';
+import { checkPremiumAccess } from './src/lib/premium-access.js';
+import { raceInsights, optimizeAltili, altiliUnitPrice } from './src/utils/premiumInsights.js';
+import premiumBacktestStats from './src/data/premium-backtest-stats.json';
+import { startAgfSnapshotScheduler, listSnapshots, readSnapshot, snapshotDir } from './src/lib/agf-snapshot.js';
 import { geminiFallbackAnalysis } from './src/utils/simulationEngine.js';
 import {
   MVP_TURKEY_ONLY,
@@ -79,6 +83,7 @@ import {
   setAdminCookie,
   clearAdminCookie,
   readAdminSession,
+  isAdminGoogleEmail,
   getClientIp,
   checkAdminLoginRateLimit,
   recordAdminLoginFailure,
@@ -614,6 +619,72 @@ async function startServer() {
     }
   });
 
+  // ---------- Premium analytics (server-gated; admin or premium/lifetime plan) ----------
+  const premiumGate = async (req: any, res: any, next: any) => {
+    const a = await checkPremiumAccess(req);
+    if (!a.allowed) {
+      return res.status(a.reason === 'login_required' ? 401 : 403).json({ ok: false, error: 'premium_required', reason: a.reason, plan: a.plan || 'free' });
+    }
+    res.setHeader('Cache-Control', 'private, no-store');
+    (req as any).premiumAccess = a;
+    next();
+  };
+  const safe = (fn: any) => (req: any, res: any, next: any) => Promise.resolve(fn(req, res, next)).catch((e: any) => { if (!res.headersSent) res.status(500).json({ ok: false, error: e?.message || 'error' }); });
+  const raceFieldInputs = (payload: any, race: any) => {
+    const byId = new Map(payload.data.horses.map((h: any) => [h.id, h]));
+    return (race.horseIds || []).map((id: string) => byId.get(id)).filter(Boolean);
+  };
+  apiRouter.get("/premium/access", safe(async (req: any, res: any) => {
+    const a = await checkPremiumAccess(req);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json(a);
+  }));
+  apiRouter.get("/premium/race/:raceId", safe(premiumGate), safe(async (req, res) => {
+    const payload = await resolveDailyProgram();
+    const race = payload.data.races.find((r: any) => r.id === req.params.raceId);
+    if (!race) return res.status(404).json({ ok: false, error: 'race_not_found' });
+    const rows = raceInsights(raceFieldInputs(payload, race), { trackType: race.trackType, distance: race.distance });
+    res.json({ ok: true, raceId: race.id, source: payload.source, model: 'engine winProb (AGF+ganyan market-first) + Harville top-3', horses: rows });
+  }));
+  apiRouter.get("/premium/altili", safe(premiumGate), safe(async (req, res) => {
+    const payload = await resolveDailyProgram();
+    const hip = String(req.query.hippodromeId || '');
+    const budget = Math.max(0, Math.min(12000, Number(req.query.budget) || 100));
+    const dayRaces = payload.data.races.filter((r: any) => r.hippodromeId === hip).sort((a: any, b: any) => a.datetime.localeCompare(b.datetime));
+    if (dayRaces.length < 6) return res.status(404).json({ ok: false, error: 'not_enough_races', races: dayRaces.length });
+    const startIdx = req.query.startRaceId ? dayRaces.findIndex((r: any) => r.id === req.query.startRaceId) : dayRaces.length - 6;
+    if (startIdx < 0 || startIdx + 6 > dayRaces.length) return res.status(400).json({ ok: false, error: 'bad_start' });
+    const six = dayRaces.slice(startIdx, startIdx + 6);
+    const legs = six.map((r: any) => ({
+      raceId: r.id,
+      horses: raceInsights(raceFieldInputs(payload, r), { trackType: r.trackType, distance: r.distance })
+        .filter((x) => !x.scratched)
+        .map((x) => ({ horseId: x.horseId, horseName: x.horseName, programNo: x.programNo, winProb: x.winProb })),
+    }));
+    const coupon = optimizeAltili(legs, budget, altiliUnitPrice(hip));
+    res.json({ ok: true, hippodromeId: hip, legsRaceIds: six.map((r: any) => r.id), assumptions: {
+      legs: 'Varsayılan: hipodromun günün SON 6 koşusu (TJK 6\'lı ganyan standardı); startRaceId ile değiştirilebilir.',
+      unitPriceTL: coupon.unitPrice, minTicketTL: 20, maxTicketTL: 12000,
+      cost: 'kombinasyon (ayaklardaki at sayılarının çarpımı) × birim fiyat × misli; 20 TL altı kuponlarda misli asgariye tamamlanır',
+      independence: 'Ayak sonuçları bağımsız varsayılır; isabet olasılığı = ayak olasılıklarının çarpımı',
+      source: 'TJK Bahisler sayfası (5 Ocak 2026 tarifesi): 6\'lı ganyan 1,25 TL; Diyarbakır/Elazığ/Şanlıurfa 1 TL',
+    }, coupon });
+  }));
+  apiRouter.get("/premium/stats", safe(premiumGate), (_req, res) => {
+    res.json({ ok: true, stats: premiumBacktestStats });
+  });
+
+  // Morning AGF/ganyan snapshots (read-only; written by in-server scheduler when AGF_SNAPSHOT_DIR set)
+  apiRouter.get("/data/agf-snapshots", (_req, res) => {
+    res.json({ enabled: Boolean(snapshotDir()), dates: listSnapshots() });
+  });
+  apiRouter.get("/data/agf-snapshots/:date", (req, res) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(req.params.date)) return res.status(400).json({ error: "bad date" });
+    const snap = readSnapshot(req.params.date);
+    if (!snap) return res.status(404).json({ error: "not found" });
+    res.json(snap);
+  });
+
   // Production health check (containers / load balancers)
   apiRouter.get("/health", (_req, res) => {
     // GROWTH_MODE: unset or "1"/"true" => true during growth; "0"/"false" disables
@@ -641,7 +712,7 @@ async function startServer() {
   });
 
   // Public AdSense config (publisher id + slot ids are semi-public; appear in page HTML).
-  // Allows Docker runtime -e without Vite rebuild. Empty => client keeps placeholder.
+  // Allows Docker runtime -e without Vite rebuild. Empty => client renders no ad slots.
   apiRouter.get("/adsense-config", (_req, res) => {
     const clientId = (
       process.env.VITE_ADSENSE_CLIENT_ID?.trim() ||
@@ -659,10 +730,14 @@ async function startServer() {
       process.env.ADSENSE_SLOT_INLINE?.trim() ||
       ""
     );
+    const slotTop = (process.env.VITE_ADSENSE_SLOT_TOP?.trim() || process.env.ADSENSE_SLOT_TOP?.trim() || "");
+    const slotBottom = (process.env.VITE_ADSENSE_SLOT_BOTTOM?.trim() || process.env.ADSENSE_SLOT_BOTTOM?.trim() || "");
     res.json({
       clientId: clientId || null,
       slotBanner: slotBanner || null,
       slotInline: slotInline || null,
+      slotTop: slotTop || null,
+      slotBottom: slotBottom || null,
     });
   });
 
@@ -827,6 +902,13 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       res.status(500).json({ error: "Failed to generate horses", source: 'demo' });
     }
   });
+
+  // Program-backed data: browser/CDN may reuse 30s, then serve stale up to 60s while revalidating.
+  const programCacheHeaders = (_req: any, res: any, next: any) => {
+    res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60, stale-if-error=600");
+    next();
+  };
+  apiRouter.use(["/data/horses", "/data/races", "/data/tracks"], programCacheHeaders);
 
   // Endpoints
   apiRouter.get("/data/horses", async (_req, res) => {
@@ -1863,7 +1945,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       }
 
       const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
-      const password = typeof req.body?.password === "string" ? req.body.password : "";
+      const password = typeof req.body?.password === "string" ? req.body.password.trim() : "";
       // Reject empty/short bodies early with the same generic 401 (no enumeration)
       if (!email || email.length < 3 || !password || password.length < 4) {
         recordAdminLoginFailure(ip);
@@ -1873,7 +1955,8 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       const expectedEmail = getAdminEmail();
       const expectedPassword = getAdminPassword();
       const emailOk = timingSafeEqualStr(email.toLowerCase(), expectedEmail.toLowerCase());
-      const passOk = timingSafeEqualStr(password, expectedPassword);
+      // Mobile keyboards often auto-capitalize / add trailing space; compare trimmed, case-insensitive
+      const passOk = timingSafeEqualStr(password.toLowerCase(), expectedPassword.toLowerCase());
       if (!emailOk || !passOk) {
         recordAdminLoginFailure(ip);
         return res.status(401).json({ ok: false, error: ADMIN_LOGIN_GENERIC_401 });
@@ -1882,7 +1965,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       clearAdminLoginRateLimit(ip);
       const token = createAdminToken(expectedEmail);
       setAdminCookie(res, token, req);
-      return res.json({ ok: true, admin: true, email: expectedEmail });
+      return res.json({ ok: true, admin: true, email: expectedEmail, token });
     } catch (e: any) {
       console.error("[auth/admin-login] error:", e);
       return res.status(500).json({ ok: false, error: "Admin login failed" });
@@ -1894,12 +1977,27 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     return res.json({ ok: true });
   });
 
-  apiRouter.get("/auth/admin-session", (req, res) => {
+  apiRouter.get("/auth/admin-session", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     const session = readAdminSession(req);
-    if (!session) {
-      return res.json({ ok: false });
+    if (session) {
+      return res.json({ ok: true, admin: true, email: session.email });
     }
-    return res.json({ ok: true, admin: true, email: session.email });
+    // Google sign-in admins: verified Firebase ID token + ADMIN_GOOGLE_EMAILS allowlist
+    const authHeader = req.headers.authorization || "";
+    const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (idToken) {
+      try {
+        const identity = await verifyFirebaseIdToken(idToken);
+        if (identity?.uid && isAdminGoogleEmail(identity.email)) {
+          const token = createAdminToken(String(identity.email).toLowerCase());
+          return res.json({ ok: true, admin: true, email: identity.email, token, via: "google" });
+        }
+      } catch (e) {
+        console.warn("[auth/admin-session] google check failed", (e as Error).message);
+      }
+    }
+    return res.json({ ok: false });
   });
 
   app.use("/api", apiRouter);
@@ -1945,6 +2043,8 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     });
   }
 
+  if (process.env.PROGRAM_PREWARM !== "0" && process.env.NODE_ENV !== "test") startDailyProgramPrewarm();
+  if (process.env.NODE_ENV !== "test") startAgfSnapshotScheduler(resolveDailyProgram);
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });

@@ -13,6 +13,7 @@ import { SettingsPanel } from "./components/SettingsPanel";
 import { SubscriptionPanel } from "./components/SubscriptionPanel";
 import { BettingTicketSimulation } from "./components/BettingTicket";
 import { WelcomeScreen } from "./components/WelcomeScreen";
+import { PremiumInsights } from "./components/PremiumInsights";
 import { LandingPage } from "./components/LandingPage";
 import { RaceBulletin } from "./components/RaceBulletin";
 import { TrackAndWeatherLive } from "./components/TrackAndWeatherLive";
@@ -42,6 +43,22 @@ import { SimulationLegalNotice } from "./components/SimulationLegalNotice";
 import { AdSlot } from "./components/AdSlot";
 import { syncNativeBanner } from "./lib/native/admob";
 import { MVP_TURKEY_ONLY, DEFAULT_NEWS_COUNTRY } from "./lib/features";
+
+/** Retry transient gateway errors (502/503/504) and network failures with backoff. */
+async function getWithRetry(url: string, attempts = 3) {
+  let last: any;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await axios.get(url, { timeout: 30000 });
+    } catch (e: any) {
+      last = e;
+      const st = e?.response?.status;
+      if (st && ![502, 503, 504, 429].includes(st)) throw e;
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 700 * 2 ** i));
+    }
+  }
+  throw last;
+}
 
 export default function App() {
   const { t, language } = useLanguage();
@@ -80,6 +97,8 @@ export default function App() {
   const [showPremiumUpsell, setShowPremiumUpsell] = useState(false);
   const pendingEnterAfterAuth = useRef(false);
   const wasAuthenticated = useRef(false);
+  // Admin auto-enter: once per admin session (successful admin login or existing admin session on reload)
+  const adminAutoEntered = useRef(false);
 
   const PREMIUM_UPSELL_KEY = "gx_premium_upsell_dismissed";
 
@@ -226,10 +245,10 @@ export default function App() {
     async function loadData() {
       try {
         const [horsesRes, jockeysRes, tracksRes, racesRes] = await Promise.all([
-          axios.get("/api/data/horses"),
-          axios.get("/api/data/jockeys"),
-          axios.get("/api/data/tracks"),
-          axios.get("/api/data/races"),
+          getWithRetry("/api/data/horses"),
+          getWithRetry("/api/data/jockeys"),
+          getWithRetry("/api/data/tracks"),
+          getWithRetry("/api/data/races"),
         ]);
 
         const hData = horsesRes.data.data;
@@ -325,9 +344,20 @@ export default function App() {
       setShowWelcome(false);
       setShowPremiumUpsell(false);
       wasAuthenticated.current = false;
+      adminAutoEntered.current = false;
       return;
     }
-    if (pendingEnterAfterAuth.current) {
+    if (isAdmin && !adminAutoEntered.current) {
+      adminAutoEntered.current = true;
+      pendingEnterAfterAuth.current = false;
+      wasAuthenticated.current = true;
+      enterApp({ welcome: false, upsell: false });
+      return;
+    }
+    // Auth completed while the auth modal was open (e.g. opened from landing
+    // without ?enter=1): onSuccess sets the ref only after this effect ran,
+    // so also treat an open modal as intent to enter the app.
+    if (pendingEnterAfterAuth.current || showAuthModal) {
       pendingEnterAfterAuth.current = false;
       wasAuthenticated.current = true;
       enterApp({
@@ -527,18 +557,19 @@ export default function App() {
           subscriptionPlan={subscriptionPlan}
           onBackToLanding={() => setShowLandingPage(true)}
           onOpenAdmin={() => setShowAdminDashboard(true)}
+          isAdmin={isAdmin}
         />
 
-        <div className="flex flex-col flex-1 h-full w-full relative">
-          <header className="h-24 shrink-0 bg-white border-b border-gray-200 flex items-center justify-between px-4 lg:px-8 z-20">
-            <div className="flex items-center gap-4">
+        <div className="flex flex-col flex-1 min-w-0 h-full w-full relative">
+          <header className="h-24 shrink-0 bg-white border-b border-gray-200 flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-4 lg:px-8 z-20">
+            <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
               <button
                 onClick={() => setSidebarOpen(true)}
-                className="p-2 -ml-2 rounded-lg text-gray-500 hover:bg-gray-100 lg:hidden"
+                className="p-2 -ml-2 shrink-0 rounded-lg text-gray-500 hover:bg-gray-100 lg:hidden"
               >
                 <Menu size={20} />
               </button>
-              <h1 className="hidden sm:flex flex-col leading-none">
+              <h1 className="hidden sm:flex shrink-0 flex-col leading-none">
                 <span className="text-xl font-black tracking-tight text-gray-900">
                   Gallop<span className="text-blue-500">X</span>
                 </span>
@@ -546,15 +577,15 @@ export default function App() {
                   Intelligence
                 </span>
               </h1>
-              <div className="flex items-center gap-3 bg-[#1E293B] border-2 border-slate-600 px-4 py-2.5 rounded-xl ml-0 sm:ml-4 text-white shadow-lg shadow-indigo-500/20">
-                <Trophy size={20} className="text-amber-400" />
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 max-w-xl bg-[#1E293B] border-2 border-slate-600 px-2.5 sm:px-4 py-2.5 rounded-xl ml-0 sm:ml-4 text-white shadow-lg shadow-indigo-500/20">
+                <Trophy size={20} className="text-amber-400 shrink-0" />
                 <select
                   value={selectedRaceId || ""}
                   onChange={(e) => {
                     setSelectedRaceId(e.target.value);
                     setSelectedHorseId(null);
                   }}
-                  className="bg-transparent border-none text-base sm:text-lg font-black text-white focus:ring-0 cursor-pointer outline-none w-56 sm:w-auto tracking-wide"
+                  className="bg-transparent border-none text-sm sm:text-lg font-black text-white focus:ring-0 cursor-pointer outline-none w-full min-w-0 truncate tracking-wide"
                 >
                   {apiRaces.map((race) => (
                     <option key={race.id} value={race.id} className="bg-[#1E293B] text-white font-bold py-2 text-base">
@@ -570,7 +601,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-center gap-4 relative">
+            <div className="flex items-center gap-1 sm:gap-4 relative shrink-0">
               <button
                 className="p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded-full hover:bg-gray-50 dark:hover:bg-gray-800 transition relative"
                 onClick={() => setShowNotifications(!showNotifications)}
@@ -582,7 +613,7 @@ export default function App() {
               </button>
 
               {showNotifications && (
-                <div className="absolute top-full mt-2 right-0 w-80 bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-800 z-50 overflow-hidden transform origin-top-right transition-all">
+                <div className="absolute top-full mt-2 right-0 w-80 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-800 z-50 overflow-hidden transform origin-top-right transition-all">
                   <div className="p-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
                     <h3 className="font-bold text-gray-900 dark:text-white">
                       {t("app.notifications")}
@@ -660,7 +691,8 @@ export default function App() {
                       // Land on public door so Google/Firebase login is available
                       setShowAuthModal(true);
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-black transition-all shadow-sm"
+                    className="flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-black transition-all shadow-sm whitespace-nowrap"
+                    aria-label={t("app.logout")}
                     title={t("app.logout")}
                   >
                     {t("app.logout")}
@@ -777,10 +809,16 @@ export default function App() {
           <main className="flex-1 overflow-hidden relative">
             <div className="h-full overflow-y-auto p-4 lg:p-8">
               <div className="max-w-7xl mx-auto w-full">
+                <AdSlot
+                  subscriptionPlan={subscriptionPlan}
+                  isAdmin={isAdmin}
+                  variant="top"
+                  className="mb-6"
+                />
                 {activeTab === "dashboard" && (
                   <>
                     {/* MVP #9: country switcher removed — Türkiye hipodrom seçici */}
-                    <div className="mb-6 flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
+                    <div className="mb-6 flex flex-wrap items-center gap-2 pb-2">
                       <button
                         onClick={() =>
                           setCountryFlow({ country: "Türkiye", step: "hippodromes" })
@@ -812,6 +850,8 @@ export default function App() {
                       <div className="mt-6 space-y-3">
                         <AdSlot
                           subscriptionPlan={subscriptionPlan}
+                          isAdmin={isAdmin}
+                          variant="inline"
                           onUpgrade={() => setActiveTab("subscription")}
                         />
                         <button
@@ -866,6 +906,13 @@ export default function App() {
                           Şart: {selectedRace.condition}
                         </div>
                       </div>
+                    )}
+                    {selectedRace && (
+                      <PremiumInsights
+                        raceId={selectedRace.id}
+                        hippodromeId={selectedRace.hippodromeId}
+                        onOpenSubscription={() => setActiveTab("subscription")}
+                      />
                     )}
                   </>
                 )}
@@ -937,13 +984,13 @@ export default function App() {
                               {t("main.sort.desc")}
                             </p>
                           </div>
-                          <div className="flex items-center bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                          <div className="grid grid-cols-2 w-full sm:w-auto sm:flex items-center bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                             <select
                               value={targetTrackType}
                               onChange={(e) =>
                                 setTargetTrackType(e.target.value as any)
                               }
-                              className="bg-transparent border-0 text-sm font-bold text-indigo-700 py-2.5 pl-4 pr-8 focus:ring-0 cursor-pointer border-r border-gray-100 outline-none hover:bg-gray-50 transition-colors"
+                              className="min-w-0 w-full truncate bg-transparent border-0 text-sm font-bold text-indigo-700 py-2.5 pl-3 sm:pl-4 pr-7 sm:pr-8 focus:ring-0 cursor-pointer border-r border-gray-100 outline-none hover:bg-gray-50 transition-colors"
                             >
                               <option value="all">{t("main.track.all")}</option>
                               <option value="Çim">
@@ -965,7 +1012,7 @@ export default function App() {
                                     : Number(e.target.value),
                                 )
                               }
-                              className="bg-transparent border-0 text-sm font-bold text-indigo-700 py-2.5 pl-4 pr-8 focus:ring-0 cursor-pointer outline-none hover:bg-gray-50 transition-colors"
+                              className="min-w-0 w-full truncate bg-transparent border-0 text-sm font-bold text-indigo-700 py-2.5 pl-3 sm:pl-4 pr-7 sm:pr-8 focus:ring-0 cursor-pointer outline-none hover:bg-gray-50 transition-colors"
                             >
                               <option value="all">
                                 {t("main.distance.all")}
@@ -1174,10 +1221,11 @@ export default function App() {
                       />
                     )}
 
-                    {subscriptionPlan === "free" && (
-                      <div className="mb-6">
+                    {subscriptionPlan === "free" && !isAdmin && (
+                      <div className="empty:hidden mb-6">
                         <AdSlot
                           subscriptionPlan={subscriptionPlan}
+                          isAdmin={isAdmin}
                           variant="inline"
                           onUpgrade={() => setActiveTab("subscription")}
                         />
@@ -1241,6 +1289,8 @@ export default function App() {
                       jockeys={currentJockeys}
                       selectedRace={apiRaces.find((r) => r.id === selectedRaceId) || null}
                       horses={currentHorses}
+                      races={apiRaces}
+                      allHorses={apiHorses}
                       liveWeather={liveWeather}
                     />
                     <MyTickets />
@@ -1549,6 +1599,12 @@ export default function App() {
                     </div>
                   </div>
                 )}
+                <AdSlot
+                  subscriptionPlan={subscriptionPlan}
+                  isAdmin={isAdmin}
+                  variant="bottom"
+                  className="mt-8"
+                />
               </div>
             </div>
           </main>

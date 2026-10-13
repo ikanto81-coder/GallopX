@@ -72,7 +72,7 @@ let adminApp: import('firebase-admin').app.App | null | undefined;
  * Load firebase-admin namespace. In the esbuild CJS bundle, `await import('firebase-admin')`
  * yields an interop wrapper whose real API (apps, credential, auth, firestore) lives on `.default`.
  */
-async function loadFirebaseAdmin(): Promise<typeof import('firebase-admin')> {
+export async function loadFirebaseAdmin(): Promise<typeof import('firebase-admin')> {
   const mod: any = await import('firebase-admin');
   return (mod && mod.apps ? mod : mod?.default ?? mod) as typeof import('firebase-admin');
 }
@@ -148,7 +148,7 @@ export async function verifyFirebaseIdToken(
   return null;
 }
 
-function resolveFirestore(
+export function resolveFirestore(
   admin: typeof import('firebase-admin'),
   app: import('firebase-admin').app.App,
 ): FirebaseFirestore.Firestore {

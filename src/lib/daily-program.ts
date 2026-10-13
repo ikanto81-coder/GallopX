@@ -19,6 +19,7 @@ import {
   TURKEY_RACES,
 } from '../data/internationalData.js';
 import { MVP_TURKEY_ONLY } from './features.js';
+import { SwrCache } from './swr-cache.js';
 
 /** Active static datasets — Turkey-only when MVP flag is on */
 const ACTIVE_HIPPODROMES = MVP_TURKEY_ONLY ? TURKEY_HIPPODROMES : HIPPODROMES;
@@ -56,6 +57,11 @@ export interface NormalizedHorse {
   lastSix?: string;
   owner?: string;
   scratched?: boolean;
+  /** TJK program number (No) */
+  programNo?: number;
+  /** TJK start/gate (St) */
+  gateNumber?: number;
+  preferredStart?: boolean;
 }
 
 export interface NormalizedRace {
@@ -117,6 +123,9 @@ function horseDefaults(partial: Partial<NormalizedHorse> & { id: string; name: s
     lastSix: partial.lastSix,
     owner: partial.owner,
     scratched: partial.scratched,
+    programNo: partial.programNo,
+    gateNumber: partial.gateNumber,
+    preferredStart: partial.preferredStart,
     id: partial.id,
     name: partial.name,
   };
@@ -154,6 +163,8 @@ export function normalizeFromHtml(program: DailyProgramResult): {
   const races: NormalizedRace[] = [];
   const horses: NormalizedHorse[] = [];
 
+  // Defence in depth: only Turkish hippodromes (tr_*) survive normalization
+  program = { ...program, tracks: program.tracks.filter((t) => /^tr_/.test(t.hippodromeId)) };
   for (const track of program.tracks) {
     for (const race of track.races) {
       const raceId = race.raceCode
@@ -191,6 +202,9 @@ export function normalizeFromHtml(program: DailyProgramResult): {
             lastSix: h.lastSix,
             owner: h.owner,
             scratched: h.scratched,
+            programNo: h.horseNo ? parseInt(h.horseNo, 10) || undefined : undefined,
+            gateNumber: h.gateNumber,
+            preferredStart: h.preferredStart,
             condition: condFromHp,
           }),
         );
@@ -396,16 +410,38 @@ export function softCalibrateFromResults(
   }
 }
 
-let programCache: { at: number; payload: DailyProgramPayload } | null = null;
-const PROGRAM_CACHE_MS = 60_000;
+/** Istanbul calendar date — cache key so yesterday's program is never served after midnight. */
+export function programDateKey(d = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(d);
+}
+
+/** Live program/AGF: fresh 60s; demo fallback 15s so TJK recovery shows quickly. Stale window 10 min. */
+export const PROGRAM_TTL_MS = 60_000;
+export const PROGRAM_DEMO_TTL_MS = 15_000;
+export const PROGRAM_STALE_MS = 10 * 60_000;
+
+const programCache = new SwrCache<DailyProgramPayload>({
+  ttlMs: (p) => (p.source === 'demo' ? PROGRAM_DEMO_TTL_MS : PROGRAM_TTL_MS),
+  staleMs: PROGRAM_STALE_MS,
+  maxEntries: 4,
+});
 
 export async function resolveDailyProgram(): Promise<DailyProgramPayload> {
-  if (programCache && Date.now() - programCache.at < PROGRAM_CACHE_MS) {
-    return programCache.payload;
-  }
-  const payload = await resolveDailyProgramUncached();
-  programCache = { at: Date.now(), payload };
-  return payload;
+  return programCache.get(programDateKey(), resolveDailyProgramUncached);
+}
+
+let prewarmTimer: ReturnType<typeof setInterval> | null = null;
+/** Background prewarm of today's program so user requests hit warm cache. */
+export function startDailyProgramPrewarm(intervalMs = PROGRAM_TTL_MS - 5_000): void {
+  if (prewarmTimer) return;
+  const tick = () => {
+    const key = programDateKey();
+    const age = programCache.peekAge(key);
+    if (age === null || age >= intervalMs) void programCache.refresh(key, resolveDailyProgramUncached);
+  };
+  tick();
+  prewarmTimer = setInterval(tick, Math.max(5_000, Math.floor(intervalMs / 2)));
+  (prewarmTimer as any).unref?.();
 }
 
 async function resolveDailyProgramUncached(): Promise<DailyProgramPayload> {
@@ -477,7 +513,7 @@ async function resolveDailyProgramUncached(): Promise<DailyProgramPayload> {
         date: htmlProgram.date,
         warning: [htmlProgram.warning, ...warnings].filter(Boolean).join('; ') || undefined,
         data: {
-          program: htmlProgram.tracks,
+          program: normalized.tracks,
           races: normalized.races,
           horses: calibratedHorses,
           tracks: ACTIVE_HIPPODROMES,

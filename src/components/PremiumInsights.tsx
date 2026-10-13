@@ -1,0 +1,150 @@
+import { useEffect, useState } from 'react';
+import { Crown, Lock, Loader2 } from 'lucide-react';
+import { auth } from '../lib/firebase';
+import { useLanguage } from '../context/LanguageContext';
+
+const pct = (p: number) => (p >= 0.995 ? '>99' : p < 0.001 ? '<0.1' : (p * 100).toFixed(1));
+
+async function premiumHeaders(): Promise<Record<string, string>> {
+  const h: Record<string, string> = {};
+  try {
+    const t = localStorage.getItem('gallopx_admin_token');
+    if (t) h['X-GallopX-Admin'] = t;
+  } catch { /* ignore */ }
+  try {
+    const id = await auth.currentUser?.getIdToken();
+    if (id) h.Authorization = `Bearer ${id}`;
+  } catch { /* ignore */ }
+  return h;
+}
+
+interface Props {
+  raceId?: string;
+  hippodromeId?: string;
+  onOpenSubscription?: () => void;
+}
+
+export function PremiumInsights({ raceId, hippodromeId, onOpenSubscription }: Props) {
+  const { t } = useLanguage();
+  const [state, setState] = useState<'loading' | 'locked' | 'ok' | 'error'>('loading');
+  const [rows, setRows] = useState<any[]>([]);
+  const [stats, setStats] = useState<any>(null);
+  const [budget, setBudget] = useState(100);
+  const [coupon, setCoupon] = useState<any>(null);
+  const [couponErr, setCouponErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!raceId) return;
+    let off = false;
+    setState('loading');
+    (async () => {
+      const h = await premiumHeaders();
+      const r = await fetch(`/api/premium/race/${encodeURIComponent(raceId)}`, { headers: h, credentials: 'include' });
+      if (off) return;
+      if (r.status === 401 || r.status === 403) return setState('locked');
+      if (!r.ok) return setState('error');
+      setRows((await r.json()).horses || []);
+      setState('ok');
+      const s = await fetch('/api/premium/stats', { headers: h, credentials: 'include' });
+      if (!off && s.ok) setStats((await s.json()).stats);
+    })().catch(() => !off && setState('error'));
+    return () => { off = true; };
+  }, [raceId]);
+
+  const runCoupon = async () => {
+    setCouponErr(null);
+    const h = await premiumHeaders();
+    const r = await fetch(`/api/premium/altili?hippodromeId=${encodeURIComponent(hippodromeId || '')}&budget=${budget}`, { headers: h, credentials: 'include' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setCoupon(null); setCouponErr(j.error === 'not_enough_races' ? t('premium.coupon.notEnough') : t('premium.error')); return; }
+    setCoupon(j);
+  };
+
+  if (!raceId) return null;
+
+  if (state === 'locked') {
+    return (
+      <div data-testid="premium-locked" className="mb-6 p-5 rounded-3xl border border-amber-200 bg-amber-50/70 flex flex-col sm:flex-row gap-4 sm:items-center justify-between">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 font-black text-amber-800"><Lock size={16} /> {t('premium.locked.title')}</div>
+          <p className="text-sm text-amber-900/80 mt-1 break-words">{t('premium.locked.desc')}</p>
+        </div>
+        {onOpenSubscription && (
+          <button onClick={onOpenSubscription} className="shrink-0 px-4 py-2 rounded-xl bg-amber-500 text-white font-bold text-sm">{t('premium.locked.cta')}</button>
+        )}
+      </div>
+    );
+  }
+  if (state === 'loading') return <div className="mb-6 p-5 rounded-3xl border border-gray-100 bg-white text-gray-400 flex items-center gap-2"><Loader2 className="animate-spin" size={16} /> {t('premium.loading')}</div>;
+  if (state === 'error') return <div className="mb-6 p-5 rounded-3xl border border-red-100 bg-red-50 text-red-700 text-sm">{t('premium.error')}</div>;
+
+  return (
+    <div data-testid="premium-insights" className="mb-6 p-4 sm:p-5 rounded-3xl border border-indigo-100 bg-white shadow-sm">
+      <div className="flex items-center gap-2 font-black text-gray-900 mb-1"><Crown size={16} className="text-amber-500" /> {t('premium.title')}</div>
+      <p className="text-xs text-gray-500 mb-3 break-words">{t('premium.method')}</p>
+      <div className="overflow-x-auto -mx-1">
+        <table className="w-full text-sm min-w-[420px]">
+          <thead><tr className="text-[10px] uppercase tracking-wider text-gray-400 text-left">
+            <th className="px-1 py-1">#</th><th className="px-1">{t('premium.col.horse')}</th><th className="px-1">St</th>
+            <th className="px-1 text-right">{t('premium.col.win')}</th><th className="px-1 text-right">{t('premium.col.top3')}</th>
+          </tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.horseId} data-testid="premium-row" className={`border-t border-gray-50 ${r.scratched ? 'opacity-40 line-through' : ''}`}>
+                <td className="px-1 py-1 font-bold text-gray-500">{r.rank}</td>
+                <td className="px-1 font-semibold text-gray-900">{r.programNo ? `${r.programNo}. ` : ''}{r.horseName}</td>
+                <td className="px-1 text-gray-500">{r.gateNumber ?? '–'}</td>
+                <td className="px-1 text-right font-bold text-indigo-700">%{pct(r.winProb)}</td>
+                <td className="px-1 text-right text-gray-700">%{pct(r.top3Prob)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-5 pt-4 border-t border-gray-100">
+        <div className="font-black text-gray-900 text-sm mb-1">{t('premium.coupon.title')}</div>
+        <p className="text-xs text-gray-500 mb-2 break-words">{t('premium.coupon.desc')}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="text-xs font-bold text-gray-600">{t('premium.coupon.budget')}</label>
+          <input data-testid="coupon-budget" type="number" min={20} max={12000} step={10} value={budget} onChange={(e) => setBudget(Number(e.target.value))} className="w-28 px-2 py-1 rounded-lg border border-gray-200 text-sm" />
+          <button data-testid="coupon-run" onClick={runCoupon} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-sm font-bold">{t('premium.coupon.run')}</button>
+        </div>
+        {couponErr && <p className="text-xs text-red-600 mt-2">{couponErr}</p>}
+        {coupon && (
+          <div data-testid="coupon-result" className="mt-3 text-sm">
+            {!coupon.coupon.feasible ? <p className="text-red-600 text-xs">{t('premium.coupon.infeasible')}</p> : (
+              <>
+                <ol className="space-y-1">
+                  {coupon.coupon.legs.map((l: any, i: number) => (
+                    <li key={l.raceId} className="break-words"><span className="font-bold">{i + 1}. {t('premium.coupon.leg')}:</span> {l.picks.map((p: any) => p.programNo ?? p.horseName).join(', ')} <span className="text-gray-400">(%{pct(l.legProb)})</span></li>
+                  ))}
+                </ol>
+                <p className="mt-2 text-xs text-gray-600 break-words">
+                  {coupon.coupon.combinations} {t('premium.coupon.combos')} × {coupon.coupon.unitPrice.toFixed(2)} TL × {coupon.coupon.misli} misli = <b>{coupon.coupon.ticketCost.toFixed(2)} TL</b> · {t('premium.coupon.prob')}: <b>%{pct(coupon.coupon.hitProb)}</b>
+                </p>
+                <p className="mt-1 text-[11px] text-gray-400 break-words">{t('premium.coupon.assumptions')}</p>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {stats && (
+        <div data-testid="premium-stats" className="mt-5 pt-4 border-t border-gray-100 text-xs text-gray-600">
+          <div className="font-black text-gray-900 text-sm mb-1">{t('premium.stats.title')}</div>
+          <p className="break-words">
+            {t('premium.stats.sample').replace('{races}', String(stats.races)).replace('{days}', String(stats.raceDays)).replace('{from}', stats.periodFrom).replace('{to}', stats.periodTo)}
+          </p>
+          <ul className="mt-1 list-disc pl-5 space-y-0.5">
+            <li>{t('premium.stats.top1')}: <b>%{stats.top1WinPct}</b> ({t('premium.stats.random')} %{stats.randomTop1Pct})</li>
+            <li>{t('premium.stats.top1in3')}: <b>%{stats.top1InTop3Pct}</b></li>
+            <li>{t('premium.stats.winIn3')}: <b>%{stats.winnerInTop3PicksPct}</b></li>
+            <li>{t('premium.stats.altili')}: {Object.entries(stats.altiliOptimizer).map(([b, v]: any) => `${b} TL → ${v.hits}/${v.coupons}`).join(' · ')}</li>
+          </ul>
+          <p className="mt-2 text-amber-700 break-words">{t('premium.stats.caveat')}</p>
+        </div>
+      )}
+    </div>
+  );
+}

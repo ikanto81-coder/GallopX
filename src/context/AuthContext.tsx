@@ -8,7 +8,7 @@ import React, {
   useCallback,
   useRef,
 } from 'react';
-import { apiUrl } from '../lib/api';
+import { apiUrl, setAdminToken } from '../lib/api';
 import {
   User,
   onAuthStateChanged,
@@ -19,6 +19,8 @@ import {
   getRedirectResult,
   GoogleAuthProvider,
   signOut as firebaseSignOut,
+  sendEmailVerification,
+  sendPasswordResetEmail,
 } from 'firebase/auth';
 import {
   doc,
@@ -49,6 +51,7 @@ interface AuthContextValue {
   setSubscriptionPlan: (plan: SubscriptionPlan) => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   loginAdmin: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -172,6 +175,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Firebase auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+      // Local QA builds only (VITE_QA_FAKE_FREE_USER=1): emulate a signed-in free user. Constant-folded out otherwise.
+      if (import.meta.env.VITE_QA_FAKE_FREE_USER === '1' && !firebaseUser) {
+        setUser({ uid: 'qa-free', email: 'qa-free@local.test', getIdToken: async () => '' } as unknown as User);
+        firebaseReadyRef.current = true;
+        markReady();
+        return;
+      }
       setUser(firebaseUser);
       if (firebaseUser) {
         try {
@@ -205,7 +215,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           admin?: boolean;
           email?: string;
         };
+        if (!cancelled && !data?.ok) setAdminToken(null);
         if (!cancelled && data?.ok && data?.admin) {
+          isAdminRef.current = true;
           setIsAdmin(true);
           setAdminEmail(typeof data.email === 'string' ? data.email : null);
           setSubscriptionPlanState('premium');
@@ -225,6 +237,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [markReady]);
 
+
+  // Google sign-in admins (ADMIN_GOOGLE_EMAILS allowlist, verified server-side)
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const idToken = await user.getIdToken();
+        const res = await fetch(apiUrl('/api/auth/admin-session'), {
+          method: 'GET',
+          credentials: 'include',
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          admin?: boolean;
+          email?: string;
+          token?: string;
+        };
+        if (!cancelled && data?.ok && data?.admin) {
+          if (typeof data.token === 'string') setAdminToken(data.token);
+          isAdminRef.current = true;
+          setIsAdmin(true);
+          setAdminEmail(typeof data.email === 'string' ? data.email : user.email);
+          setSubscriptionPlanState('premium');
+          setSubscriptionExpiresAt(null);
+        }
+      } catch (e) {
+        console.warn('google admin check failed', e);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   // Complete Google redirect sign-in (popup-blocked fallback) on app load
   useEffect(() => {
@@ -349,7 +396,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback(async (email: string, password: string) => {
-    await createUserWithEmailAndPassword(auth, email, password);
+    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    // Verification mail (Turkish template). Never block signup on mail failure.
+    try {
+      auth.languageCode = 'tr';
+      await sendEmailVerification(cred.user);
+    } catch (e) {
+      console.warn('sendEmailVerification failed', e);
+    }
+  }, []);
+
+  const resetPassword = useCallback(async (email: string) => {
+    auth.languageCode = 'tr';
+    await sendPasswordResetEmail(auth, email);
   }, []);
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
@@ -400,6 +459,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ok?: boolean;
       email?: string;
       error?: string;
+      token?: string;
     };
     if (!res.ok || !data?.ok) {
       const err = new Error(data?.error || 'Admin login failed') as Error & {
@@ -408,6 +468,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       err.code = 'admin/invalid-credential';
       throw err;
     }
+    if (typeof data.token === 'string') setAdminToken(data.token);
     setIsAdmin(true);
     setAdminEmail(typeof data.email === 'string' ? data.email : email.trim());
     setSubscriptionPlanState('premium');
@@ -418,6 +479,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Clear admin first so UI drops isAdmin even if network/cookie clear is slow
     setIsAdmin(false);
     setAdminEmail(null);
+    setAdminToken(null);
     isAdminRef.current = false;
     setSubscriptionPlanState('free');
     setSubscriptionExpiresAt(null);
@@ -474,6 +536,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSubscriptionPlan,
         login,
         register,
+        resetPassword,
         loginWithGoogle,
         loginAdmin,
         logout,

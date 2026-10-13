@@ -25,6 +25,23 @@ export function getAdminEmail(): string {
   return envTrim('ADMIN_EMAIL') || envTrim('GALLOPX_ADMIN_EMAIL');
 }
 
+/** Google accounts treated as admin (comma-separated env ADMIN_GOOGLE_EMAILS). */
+export function getAdminGoogleEmails(): string[] {
+  const raw = envTrim('ADMIN_GOOGLE_EMAILS') || envTrim('GALLOPX_ADMIN_GOOGLE_EMAILS');
+  return raw
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+export function isAdminGoogleEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return getAdminGoogleEmails().includes(email.trim().toLowerCase());
+}
+
+/** Header carrying the admin token (cross-site SPA cannot rely on cookies). */
+export const ADMIN_HEADER = 'x-gallopx-admin';
+
 export function getAdminPassword(): string {
   return envTrim('ADMIN_PASSWORD') || envTrim('GALLOPX_ADMIN_PASSWORD');
 }
@@ -158,10 +175,11 @@ export function setAdminCookie(res: Response, token: string, req: Request): void
     `${ADMIN_COOKIE}=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Lax',
     `Max-Age=${SESSION_MAX_AGE_SEC}`,
   ];
-  if (isHttpsRequest(req)) parts.push('Secure');
+  // web.app SPA → sslip.io API is cross-site: Lax cookies are never sent.
+  if (isHttpsRequest(req)) parts.push('SameSite=None', 'Secure');
+  else parts.push('SameSite=Lax');
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
@@ -170,14 +188,20 @@ export function clearAdminCookie(res: Response, req: Request): void {
     `${ADMIN_COOKIE}=`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Lax',
     'Max-Age=0',
   ];
-  if (isHttpsRequest(req)) parts.push('Secure');
+  if (isHttpsRequest(req)) parts.push('SameSite=None', 'Secure');
+  else parts.push('SameSite=Lax');
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
 export function readAdminSession(req: Request): AdminSessionPayload | null {
+  const hdr = req.headers[ADMIN_HEADER];
+  const headerToken = (Array.isArray(hdr) ? hdr[0] : hdr || '').trim();
+  if (headerToken) {
+    const viaHeader = verifyAdminToken(headerToken);
+    if (viaHeader) return viaHeader;
+  }
   const cookies = parseCookies(req);
   const token = cookies[ADMIN_COOKIE];
   if (!token) return null;
