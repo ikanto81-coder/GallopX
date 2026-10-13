@@ -14,7 +14,8 @@ import {
 } from '../utils/simulationEngine';
 
 import { ResultAnalysis } from './ResultAnalysis';
-import { GallopHorse, GALLOP_CSS, silkHex } from './GallopHorse';
+import { silkHex } from './GallopHorse';
+import { RealHorse, REAL_HORSE_CSS } from './RealHorse';
 import { takeWatch, couponForRace } from '../lib/coupon-store';
 interface Props {
   horses: Horse[];
@@ -362,7 +363,7 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
         <div className="flex-1 flex flex-col relative bg-sky-200 overflow-hidden isolate">
           <style>
             {`
-              ${GALLOP_CSS}
+              ${REAL_HORSE_CSS}
               @keyframes runBg {
                 0% { background-position: 0 0; }
                 100% { background-position: -240px 0; }
@@ -455,17 +456,17 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
                             )}
                           </div>
 
-                          {/* At belirteci (SVG, logo stili; sağa = koşu yönü) */}
+                          {/* At belirteci (gerçekçi sprite, Muybridge 1878 PD; sağa = koşu yönü) */}
                           <div className="relative" data-testid="runner-horse">
-                             <GallopHorse uid={runner.id.replace(/[^\w-]/g, '')} silk={silkHex(runner.color)} number={runner.programNo ?? idx + 1} running={isRunning} size={64} />
+                             <RealHorse id={runner.id} silk={silkHex(runner.color)} number={runner.programNo ?? idx + 1} running={isRunning} size={64} />
                              {/* Gölge */}
-                             <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-10 h-2 bg-black/40 blur-[3px] rounded-[100%] z-0"></div>
+                             <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-16 h-2 bg-black/40 blur-[3px] rounded-[100%] z-0"></div>
 
                             {/* Toz Efekti (koşarken) */}
                             {isRunning && (
                                <>
-                                 <div className="absolute -bottom-2 -right-4 w-6 h-6 bg-white/20 rounded-full blur-md animate-ping" style={{ animationDelay: '0.1s' }}></div>
-                                 <div className="absolute -bottom-1 -right-2 w-4 h-4 bg-white/30 rounded-full blur-sm animate-ping"></div>
+                                 <div className="absolute -bottom-2 -left-2 w-6 h-6 bg-white/20 rounded-full blur-md animate-ping" style={{ animationDelay: '0.1s' }}></div>
+                                 <div className="absolute -bottom-1 left-0 w-4 h-4 bg-white/30 rounded-full blur-sm animate-ping"></div>
                                </>
                             )}
                           </div>
@@ -510,7 +511,7 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
                       style={{ left: `${percent}%` }}
                     >
                       <div className="relative transition-transform transform group-hover:scale-125 drop-shadow-md">
-                        <GallopHorse uid={`r-${res.id}`.replace(/[^\w-]/g, '')} silk={silkHex(res.color)} number={res.programNo ?? i + 1} running={false} size={40} />
+                        <RealHorse id={res.id} silk={silkHex(res.color)} number={res.programNo ?? i + 1} running={false} size={40} />
                         <div className={`absolute -top-1 -right-2 w-4 h-4 rounded-full border border-white flex items-center justify-center font-black text-[9px] shadow-sm ${i===0 ? 'bg-amber-400 text-amber-900 scale-110' : i===1 ? 'bg-slate-200 text-slate-800' : i===2 ? 'bg-orange-400 text-orange-900' : 'bg-gray-600 text-white'}`}>
                           {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}
                         </div>
