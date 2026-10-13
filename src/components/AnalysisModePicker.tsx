@@ -1,29 +1,30 @@
 import { useEffect } from 'react';
 import { Lock } from 'lucide-react';
 import { navigateTab } from '../lib/coupon-store';
-import { MODES, MOTORS, FIXED_MODE, type AnalysisMode, type MotorId } from '../lib/analysis-modes';
+import { MODES, MOTORS, MODE_MIN, modeAllowed, defaultMode, type AnalysisMode, type MotorId, type ModeLevel } from '../lib/analysis-modes';
 import { useModePref } from '../lib/mode-store';
 
 /** Premium: Analiz modu + optional Motor. Others: fixed Dengeli + upsell hint. Server enforces the same. */
-export default function AnalysisModePicker({ tier, compact = false }: { tier: 'free' | 'standard' | 'premium'; compact?: boolean }) {
+const UPG: Record<string, string> = { dengeli: "Standart'a yükselt", derin: "Premium'a yükselt" };
+export default function AnalysisModePicker({ tier, compact = false }: { tier: ModeLevel; compact?: boolean }) {
   const [p, set] = useModePref();
   const premium = tier === 'premium';
-  useEffect(() => { if (!premium && (p.mode !== FIXED_MODE || p.motor)) set({ mode: FIXED_MODE, motor: '' }); }, [premium, p.mode, p.motor]);
-  if (tier === 'free') return null;
+  useEffect(() => { if (!modeAllowed(tier, p.mode)) set({ mode: defaultMode(tier), motor: '' }); else if (!premium && p.motor) set({ motor: '' }); }, [tier, p.mode, p.motor]);
   if (!premium) {
+    const locked = (Object.keys(MODES) as AnalysisMode[]).filter((m) => !modeAllowed(tier, m));
+    const cur = modeAllowed(tier, p.mode) ? p.mode : defaultMode(tier);
     return (
       <div data-testid="mode-locked" className="text-[11px]">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-bold text-gray-700 dark:text-gray-200">Analiz modu</span>
           <div className="inline-flex rounded-xl border border-indigo-200 dark:border-indigo-700 overflow-hidden">
-            <button data-testid="mode-basit" className="px-2.5 py-1 font-bold bg-indigo-600 text-white">{MODES.basit.tr}</button>
-            {(['dengeli', 'derin'] as AnalysisMode[]).map((id) => (
-              <button key={id} data-testid={`mode-${id}`} disabled title="Premium pakette" className="px-2.5 py-1 font-bold bg-gray-100 dark:bg-gray-800 text-gray-400 flex items-center gap-1 cursor-not-allowed"><Lock size={10} />{MODES[id].tr}</button>
-            ))}
+            {(Object.keys(MODES) as AnalysisMode[]).map((id) => modeAllowed(tier, id)
+              ? <button key={id} data-testid={`mode-${id}`} onClick={() => set({ mode: id })} className={`px-2.5 py-1 font-bold ${cur === id ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-gray-900 text-indigo-700 dark:text-indigo-300'}`}>{MODES[id].tr}</button>
+              : <button key={id} data-testid={`mode-${id}`} disabled title={MODE_MIN[id] === 'premium' ? 'Premium pakette' : 'Standart pakette'} className="px-2.5 py-1 font-bold bg-gray-100 dark:bg-gray-800 text-gray-400 flex items-center gap-1 cursor-not-allowed"><Lock size={10} />{MODES[id].tr}</button>)}
           </div>
-          <button data-testid="mode-upgrade" onClick={() => navigateTab('subscription')} className="font-bold text-amber-700 dark:text-amber-400 underline">Premium'a yükselt</button>
+          {locked.length > 0 && <button data-testid="mode-upgrade" onClick={() => navigateTab('subscription')} className="font-bold text-amber-700 dark:text-amber-400 underline">{UPG[locked[0]]}</button>}
         </div>
-        {!compact && <p className="mt-1 text-gray-500 dark:text-gray-400 break-words">{MODES.basit.desc} Olasılık tahminidir, garanti değildir.</p>}
+        {!compact && <p className="mt-1 text-gray-500 dark:text-gray-400 break-words">{MODES[cur].desc} {locked.length ? `Kilitli: ${locked.map((m) => `${MODES[m].tr} (${MODE_MIN[m] === 'premium' ? 'Premium' : 'Standart'})`).join(', ')}. ` : ''}Olasılık tahminidir, garanti değildir.</p>}
       </div>
     );
   }

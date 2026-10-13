@@ -717,6 +717,7 @@ async function startServer() {
     }, coupon });
   }));
   // ---------- Coupon hit probability (Monte Carlo, Plackett–Luce/Harville) — tier split approved by Ismail 13.10.2026 ----------
+  const modeLevel = (tier: any): 'free' | 'standard' | 'premium' => hasPremiumTools(tier) ? 'premium' : hasFullRaceDetail(tier) ? 'standard' : 'free';
   const couponEngineLeg = (payload: any, race: any, engine: MotorId): CouponLeg & { names: Record<string, string> } => {
     const field = raceFieldInputs(payload, race);
     const rows: any[] = raceInsights(field, { trackType: race.trackType, distance: race.distance }).filter((x: any) => !x.scratched);
@@ -743,8 +744,8 @@ async function startServer() {
     if (!spec) { res.status(400).json({ ok: false, error: 'bad_bet_type' }); return null; }
     const raceIds: string[] = Array.isArray(req.body?.raceIds) ? req.body.raceIds.map(String).slice(0, 7) : [];
     if (raceIds.length !== spec.legs) { res.status(400).json({ ok: false, error: 'bad_leg_count', need: spec.legs }); return null; }
-    const rm = resolveMode(hasPremiumTools(t.tier), req.body?.mode, req.body?.engine);
-    if (rm.denied) { res.status(403).json({ ok: false, error: 'premium_required', message: 'Dengeli / Derin araştırma ve motor seçimi Premium pakette' }); return null; }
+    const rm = resolveMode(modeLevel(t.tier), req.body?.mode, req.body?.engine);
+    if (rm.denied) { res.status(403).json({ ok: false, error: 'premium_required', message: 'Bu analiz modu / motor seçimi paketinizde yok', mode: rm.mode }); return null; }
     const engine = rm.motor;
     const payload = applyTierLimits(await resolveDailyProgram(), t.tier);
     const races: any[] = raceIds.map((id) => payload.data.races.find((r: any) => r.id === id));
@@ -754,8 +755,9 @@ async function startServer() {
   };
   apiRouter.get("/analysis/modes", safe(async (req: any, res: any) => {
     const t = await resolveTier(req); const premium = hasPremiumTools(t.tier);
+    if (req.query.mode || req.query.engine) { const r = resolveMode(modeLevel(t.tier), req.query.mode, req.query.engine); if (r.denied) return res.status(403).json({ ok: false, error: 'mode_not_allowed', tier: t.tier }); return res.json({ ok: true, tier: t.tier, mode: r.mode, motor: r.motor }); }
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json({ ok: true, tier: t.tier, premium, fixed: premium ? null : resolveMode(false), modes: Object.values(MODES), motors: Object.entries(MOTORS).map(([id, m]) => ({ id, ...m })),
+    res.json({ ok: true, tier: t.tier, premium, level: modeLevel(t.tier), modes: Object.values(MODES), motors: Object.entries(MOTORS).map(([id, m]) => ({ id, ...m })),
       caveatTr: (engineBacktest as any).caveatTr, karmaNote: 'Karma motor ayrı olarak geriye dönük test edilmedi; bileşenlerinin ölçümleri tabloda.' });
   }));
   apiRouter.get("/coupon/meta", safe(async (req: any, res: any) => {
@@ -784,8 +786,8 @@ async function startServer() {
   }));
   apiRouter.get("/coupon/top/:raceId", safe(async (req: any, res: any) => {
     const t = await couponGate(req, res, null, false); if (!t) return;
-    const rm = resolveMode(hasPremiumTools(t.tier), req.query.mode, req.query.engine);
-    if (rm.denied) return res.status(403).json({ ok: false, error: 'premium_required', message: 'Dengeli / Derin araştırma ve motor seçimi Premium pakette' });
+    const rm = resolveMode(modeLevel(t.tier), req.query.mode, req.query.engine);
+    if (rm.denied) return res.status(403).json({ ok: false, error: 'premium_required', message: 'Bu analiz modu / motor seçimi paketinizde yok', mode: rm.mode });
     const engine = rm.motor;
     const k = Math.max(3, Math.min(5, Number(req.query.k) || 5));
     const payload = applyTierLimits(await resolveDailyProgram(), t.tier);

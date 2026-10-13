@@ -11,13 +11,23 @@ export const MOTORS: Record<MotorId, { tr: string }> = { harville: { tr: 'İstat
 /** Free/Standard: Basit only (the long-standing default prediction). */
 export const FIXED_MODE: AnalysisMode = 'basit';
 
+export type ModeLevel = 'free' | 'standard' | 'premium';
+export const MODE_MIN: Record<AnalysisMode, ModeLevel> = { basit: 'free', dengeli: 'standard', derin: 'premium' };
+const RANK: Record<ModeLevel, number> = { free: 0, standard: 1, premium: 2 };
+export const modeAllowed = (level: ModeLevel, m: AnalysisMode) => RANK[level] >= RANK[MODE_MIN[m]];
+export const defaultMode = (level: ModeLevel): AnalysisMode => (level === 'free' ? 'basit' : 'dengeli');
 export interface ResolvedMode extends ModeSpec { mode: AnalysisMode; motor: MotorId; motorOverridden: boolean; locked: boolean; denied: boolean }
-export function resolveMode(premium: boolean, mode?: unknown, motor?: unknown): ResolvedMode {
-  const m: AnalysisMode = premium && typeof mode === 'string' && mode in MODES ? (mode as AnalysisMode) : premium ? 'dengeli' : FIXED_MODE;
+/** level: free (incl. guest) → Basit; standard → Basit+Dengeli; premium/admin → all + Motor override. */
+export function resolveMode(level: ModeLevel | boolean, mode?: unknown, motor?: unknown): ResolvedMode {
+  const lv: ModeLevel = level === true ? 'premium' : level === false ? 'free' : level;
+  const req = typeof mode === 'string' && mode in MODES ? (mode as AnalysisMode) : null;
+  let denied = !!req && !modeAllowed(lv, req);
+  const m: AnalysisMode = req && !denied ? req : defaultMode(lv);
   const spec = MODES[m];
-  const over = premium && typeof motor === 'string' && motor in MOTORS ? (motor as MotorId) : null;
-  const denied = !premium && ((typeof mode === 'string' && mode !== '' && mode !== FIXED_MODE) || (typeof motor === 'string' && motor !== '' && motor !== spec.engine));
-  return { ...spec, mode: m, motor: over ?? spec.engine, motorOverridden: !!over && over !== spec.engine, locked: !premium, denied };
+  const reqMotor = typeof motor === 'string' && motor in MOTORS ? (motor as MotorId) : null;
+  if (reqMotor && lv !== 'premium' && reqMotor !== spec.engine) denied = true;
+  const over = lv === 'premium' ? reqMotor : null;
+  return { ...spec, mode: m, motor: over ?? spec.engine, motorOverridden: !!over && over !== spec.engine, locked: lv !== 'premium', denied };
 }
 /** Karma = arithmetic mean of the available engine probabilities (renormalised). */
 export function blendProbs(...lists: number[][]): number[] {
