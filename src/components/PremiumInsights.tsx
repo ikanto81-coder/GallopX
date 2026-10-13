@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Crown, Lock, Loader2 } from 'lucide-react';
+import { Crown, Lock, Loader2, Star } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -21,10 +21,12 @@ async function premiumHeaders(): Promise<Record<string, string>> {
 interface Props {
   raceId?: string;
   hippodromeId?: string;
+  /** Track country code (TR, US, FR…). Hit-rate stats exist only for TR. */
+  country?: string;
   onOpenSubscription?: () => void;
 }
 
-export function PremiumInsights({ raceId, hippodromeId, onOpenSubscription }: Props) {
+export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSubscription }: Props) {
   const { t } = useLanguage();
   const [state, setState] = useState<'loading' | 'locked' | 'ok' | 'error'>('loading');
   const [rows, setRows] = useState<any[]>([]);
@@ -32,6 +34,36 @@ export function PremiumInsights({ raceId, hippodromeId, onOpenSubscription }: Pr
   const [budget, setBudget] = useState(100);
   const [coupon, setCoupon] = useState<any>(null);
   const [couponErr, setCouponErr] = useState<string | null>(null);
+  const [favs, setFavs] = useState<Set<string>>(new Set());
+  const [favErr, setFavErr] = useState<string | null>(null);
+  const [alertsOk, setAlertsOk] = useState(false);
+  const foreign = String(country || 'TR').toUpperCase() !== 'TR';
+
+  useEffect(() => {
+    let off = false;
+    (async () => {
+      const r = await fetch('/api/alerts', { headers: await premiumHeaders(), credentials: 'include' });
+      if (off || !r.ok) return;
+      const j = await r.json();
+      setAlertsOk(true);
+      setFavs(new Set((j.favorites || []).map((f: any) => `${f.raceId}|${f.horseId}`)));
+    })().catch(() => {});
+    return () => { off = true; };
+  }, [raceId]);
+
+  const toggleFav = async (horseId: string) => {
+    if (!raceId) return;
+    setFavErr(null);
+    const key = `${raceId}|${horseId}`;
+    const on = favs.has(key);
+    const h = { ...(await premiumHeaders()), 'Content-Type': 'application/json' };
+    const r = on
+      ? await fetch(`/api/alerts/favorites?horseId=${encodeURIComponent(horseId)}&raceId=${encodeURIComponent(raceId)}`, { method: 'DELETE', headers: h, credentials: 'include' })
+      : await fetch('/api/alerts/favorites', { method: 'POST', headers: h, credentials: 'include', body: JSON.stringify({ horseId, raceId }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setFavErr(j.error === 'favorites_limit' ? t('alerts.limit') : t('premium.error')); return; }
+    setFavs(new Set((j.favorites || []).map((f: any) => `${f.raceId}|${f.horseId}`)));
+  };
 
   useEffect(() => {
     if (!raceId) return;
@@ -87,6 +119,7 @@ export function PremiumInsights({ raceId, hippodromeId, onOpenSubscription }: Pr
           <thead><tr className="text-[10px] uppercase tracking-wider text-gray-400 text-left">
             <th className="px-1 py-1">#</th><th className="px-1">{t('premium.col.horse')}</th><th className="px-1">St</th>
             <th className="px-1 text-right">{t('premium.col.win')}</th><th className="px-1 text-right">{t('premium.col.top3')}</th>
+            {alertsOk && <th className="px-1 text-center" title={t('alerts.follow')}>★</th>}
           </tr></thead>
           <tbody>
             {rows.map((r) => (
@@ -96,11 +129,26 @@ export function PremiumInsights({ raceId, hippodromeId, onOpenSubscription }: Pr
                 <td className="px-1 text-gray-500">{r.gateNumber ?? '–'}</td>
                 <td className="px-1 text-right font-bold text-indigo-700">%{pct(r.winProb)}</td>
                 <td className="px-1 text-right text-gray-700">%{pct(r.top3Prob)}</td>
+                {alertsOk && (
+                  <td className="px-1 text-center">
+                    <button data-testid="fav-toggle" aria-label={t('alerts.follow')} title={t('alerts.follow')} onClick={() => toggleFav(r.horseId)} disabled={r.scratched}>
+                      <Star size={14} className={favs.has(`${raceId}|${r.horseId}`) ? 'text-amber-500 fill-amber-500' : 'text-gray-300'} />
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      {alertsOk && (
+        <p data-testid="alerts-explainer" className="mt-2 text-[11px] text-gray-500 break-words">★ {t('alerts.explainer')}</p>
+      )}
+      {favErr && <p className="text-xs text-red-600 mt-1">{favErr}</p>}
+      {foreign && (
+        <p data-testid="foreign-note" className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 break-words">{t('premium.foreign.note')}</p>
+      )}
 
       <div className="mt-5 pt-4 border-t border-gray-100">
         <div className="font-black text-gray-900 text-sm mb-1">{t('premium.coupon.title')}</div>
@@ -132,7 +180,7 @@ export function PremiumInsights({ raceId, hippodromeId, onOpenSubscription }: Pr
 
       {stats && (
         <div data-testid="premium-stats" className="mt-5 pt-4 border-t border-gray-100 text-xs text-gray-600">
-          <div className="font-black text-gray-900 text-sm mb-1">{t('premium.stats.title')}</div>
+          <div className="font-black text-gray-900 text-sm mb-1">{t('premium.stats.title')} · {t('premium.stats.trOnly')}</div>
           <p className="break-words">
             {t('premium.stats.sample').replace('{races}', String(stats.races)).replace('{days}', String(stats.raceDays)).replace('{from}', stats.periodFrom).replace('{to}', stats.periodTo)}
           </p>

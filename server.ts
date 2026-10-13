@@ -67,7 +67,9 @@ import { resolveDailyProgram, startDailyProgramPrewarm } from './src/lib/daily-p
 import { resolveTier, applyTierLimits, hasPremiumTools, hasFullRaceDetail, isAdFree, tierCountries, raceLockedForTier } from './src/lib/tier-access.js';
 import { raceInsights, optimizeAltili, altiliUnitPrice } from './src/utils/premiumInsights.js';
 import premiumBacktestStats from './src/data/premium-backtest-stats.json';
-import { startAgfSnapshotScheduler, listSnapshots, readSnapshot, snapshotDir } from './src/lib/agf-snapshot.js';
+import { startAgfSnapshotScheduler, listSnapshots, readSnapshot, snapshotDir, istanbulParts } from './src/lib/agf-snapshot.js';
+import { evaluateAlerts, addFavorite, mergeAlerts, alertMessageTr, ALERT_MIN_MORNING_AGF, ALERT_MIN_ABS_DROP, ALERT_MIN_REL_DROP, ALERT_DISCLAIMER_TR, MAX_FAVORITES, type AlertDoc } from './src/lib/agf-alerts.js';
+import { getFirebaseAdmin as fbAdminApp, loadFirebaseAdmin as fbLoadAdmin, resolveFirestore as fbResolveFirestore } from './src/lib/stripe-billing.js';
 import { geminiFallbackAnalysis } from './src/utils/simulationEngine.js';
 import {
   MVP_TURKEY_ONLY,
@@ -686,8 +688,101 @@ async function startServer() {
     }, coupon });
   }));
   apiRouter.get("/premium/stats", safe(premiumGate), (_req, res) => {
-    res.json({ ok: true, stats: premiumBacktestStats });
+    res.json({ ok: true, scope: 'TR', scopeNote: 'Yalnızca Türkiye koşuları (yabancı sonuçlar toplanmıyor).', stats: premiumBacktestStats });
   });
+
+  // ---------- Premium AGF-drop alerts (market signal; in-app notification center) ----------
+  const limitAlerts = rateLimit({ name: "alerts", windowMs: 60_000, max: 30 });
+  apiRouter.use("/alerts", limitAlerts);
+  const alertsCol = async () => {
+    const app = await fbAdminApp();
+    if (!app) return null;
+    return fbResolveFirestore(await fbLoadAdmin(), app).collection('agfAlerts');
+  };
+  const readAlertDoc = async (uid: string): Promise<AlertDoc> => {
+    const col = await alertsCol();
+    if (!col) return { favorites: [], alerts: [] };
+    const snap = await col.doc(uid).get();
+    const d: any = snap.exists ? snap.data() : {};
+    return { favorites: d.favorites || [], alerts: d.alerts || [] };
+  };
+  const writeAlertDoc = async (uid: string, doc: AlertDoc) => {
+    const col = await alertsCol();
+    if (col) await col.doc(uid).set({ ...doc, updatedAt: new Date().toISOString() });
+  };
+  const evaluateForUid = async (uid: string, doc: AlertDoc, tier: any) => {
+    const date = istanbulParts().date;
+    const snap = readSnapshot(date);
+    const cur = applyTierLimits(await resolveDailyProgram(), tier);
+    const fresh = evaluateAlerts(doc, snap as any, { races: cur.data.races, horses: cur.data.horses });
+    if (fresh.length) { doc = mergeAlerts(doc, fresh); await writeAlertDoc(uid, doc); }
+    return { doc, snapshotTaken: Boolean(snap), date };
+  };
+  const alertsGate = async (req: any, res: any, next: any) => {
+    const t = await resolveTier(req);
+    if (!t.uid || !hasPremiumTools(t.tier)) {
+      return res.status(t.tier === 'guest' ? 401 : 403).json({ ok: false, error: 'premium_required', tier: t.tier, note: t.tier === 'admin' ? 'admin session has no user id; sign in with a premium user' : undefined });
+    }
+    res.setHeader('Cache-Control', 'private, no-store');
+    req.tierInfo = t;
+    next();
+  };
+  const alertRules = {
+    minMorningAgf: ALERT_MIN_MORNING_AGF, minAbsDropPts: ALERT_MIN_ABS_DROP, minRelDrop: ALERT_MIN_REL_DROP, maxFavorites: MAX_FAVORITES,
+    morningSnapshot: '09:30 TR sonrası ilk ölçüm', disclaimer: ALERT_DISCLAIMER_TR,
+  };
+  apiRouter.get("/alerts", safe(alertsGate), safe(async (req: any, res: any) => {
+    const r = await evaluateForUid(req.tierInfo.uid, await readAlertDoc(req.tierInfo.uid), req.tierInfo.tier);
+    res.json({ ok: true, date: r.date, snapshotTaken: r.snapshotTaken, rules: alertRules, favorites: r.doc.favorites.filter((f) => f.date === r.date),
+      alerts: r.doc.alerts.map((a) => ({ ...a, message: alertMessageTr(a) })) });
+  }));
+  apiRouter.post("/alerts/favorites", safe(alertsGate), safe(async (req: any, res: any) => {
+    const horseId = String(req.body?.horseId || ''); const raceId = String(req.body?.raceId || '');
+    if (!horseId || !raceId || horseId.length > 64 || raceId.length > 64) return res.status(400).json({ ok: false, error: 'bad_input' });
+    const cur = applyTierLimits(await resolveDailyProgram(), req.tierInfo.tier);
+    const race = cur.data.races.find((r: any) => r.id === raceId);
+    if (!race || !(race.horseIds || []).includes(horseId)) return res.status(404).json({ ok: false, error: 'not_in_today_program' });
+    const horse = cur.data.horses.find((h: any) => h.id === horseId);
+    const date = istanbulParts().date;
+    const next = addFavorite(await readAlertDoc(req.tierInfo.uid), { horseId, raceId, horseName: horse?.name, date, addedAt: new Date().toISOString() });
+    if (next === 'limit') return res.status(429).json({ ok: false, error: 'favorites_limit', max: MAX_FAVORITES });
+    await writeAlertDoc(req.tierInfo.uid, next);
+    res.json({ ok: true, favorites: next.favorites });
+  }));
+  apiRouter.delete("/alerts/favorites", safe(alertsGate), safe(async (req: any, res: any) => {
+    const horseId = String(req.query.horseId || ''); const raceId = String(req.query.raceId || '');
+    const doc = await readAlertDoc(req.tierInfo.uid);
+    doc.favorites = doc.favorites.filter((f) => !(f.horseId === horseId && f.raceId === raceId));
+    await writeAlertDoc(req.tierInfo.uid, doc);
+    res.json({ ok: true, favorites: doc.favorites });
+  }));
+  apiRouter.post("/alerts/read", safe(alertsGate), safe(async (req: any, res: any) => {
+    const doc = await readAlertDoc(req.tierInfo.uid);
+    doc.alerts = doc.alerts.map((a) => ({ ...a, read: true }));
+    await writeAlertDoc(req.tierInfo.uid, doc);
+    res.json({ ok: true });
+  }));
+  // Background evaluation every 10 min (premium users with today's favourites) so alerts exist even when offline.
+  if (process.env.NODE_ENV !== "test") {
+    const tick = async () => {
+      try {
+        const col = await alertsCol(); if (!col) return;
+        const date = istanbulParts().date; if (!readSnapshot(date)) return;
+        const docs = await col.limit(500).get();
+        for (const d of docs.docs) {
+          const data: any = d.data() || {};
+          if (!(data.favorites || []).some((f: any) => f.date === date)) continue;
+          const users = fbResolveFirestore(await fbLoadAdmin(), (await fbAdminApp())!).collection('users');
+          const u = await users.doc(d.id).get();
+          const { resolveEffectivePlan } = await import('./src/lib/subscription.js');
+          const plan = resolveEffectivePlan(u.data()?.subscriptionPlan, u.data()?.subscriptionExpiresAt);
+          if (plan !== 'premium' && plan !== 'premium_annual') continue;
+          await evaluateForUid(d.id, { favorites: data.favorites || [], alerts: data.alerts || [] }, 'premium');
+        }
+      } catch (e: any) { console.warn('[agf-alerts] tick failed:', e?.message || e); }
+    };
+    const iv = setInterval(tick, 10 * 60_000); (iv as any).unref?.();
+  }
 
   // Morning AGF/ganyan snapshots (read-only; written by in-server scheduler when AGF_SNAPSHOT_DIR set)
   apiRouter.get("/data/agf-snapshots", (_req, res) => {
@@ -1017,9 +1112,13 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     // MVP #9: Turkey-only — do not call TheRacingAPI / TPD international courses.
     // TR daily program remains the primary path via resolveDailyProgram.
     if (MVP_TURKEY_ONLY) {
-      const daily = await resolveDailyProgram().catch(() => null);
+      const daily = await tieredProgram(_req, res).then((x) => x.payload).catch(() => null);
+      const known = new Set(STATIC_HIPPODROMES.map((h: any) => h.id));
+      const extra = (Array.isArray(daily?.data?.program) ? daily!.data.program : [])
+        .filter((t: any) => !known.has(t.hippodromeId))
+        .map((t: any) => ({ id: t.hippodromeId, name: t.name, country: t.country, city: t.name }));
       return res.json({
-        data: STATIC_HIPPODROMES,
+        data: [...STATIC_HIPPODROMES, ...extra],
         meta: {
           source: daily?.source || 'demo',
           liveApiConfigured: daily ? daily.source !== 'demo' : false,

@@ -153,8 +153,8 @@ function datetimeForRace(dateStr: string | undefined, time?: string): string {
       min = parseInt(tm[2], 10);
     }
   }
-  const dt = new Date(y, m, d, hh, min, 0);
-  return dt.toISOString();
+  // TJK times are Türkiye local time (UTC+3, no DST since 2016) — incl. foreign tracks shown on TJK.
+  return new Date(Date.UTC(y, m, d, hh - 3, min, 0)).toISOString();
 }
 
 export function normalizeFromHtml(program: DailyProgramResult): {

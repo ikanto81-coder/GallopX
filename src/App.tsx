@@ -230,6 +230,32 @@ export default function App() {
     },
   ]);
 
+  // Premium AGF-drop alerts → in-app notification center (server decides eligibility).
+  useEffect(() => {
+    if (!user?.uid) return;
+    let off = false;
+    const load = async () => {
+      try {
+        const tok = await user.getIdToken();
+        const r = await fetch("/api/alerts", { headers: { Authorization: `Bearer ${tok}` } });
+        if (!r.ok || off) return;
+        const j = await r.json();
+        setNotifications((prev: any[]) => {
+          const ids = new Set(prev.map((n) => n.id));
+          const fresh = (j.alerts || []).filter((a: any) => !ids.has(a.id)).map((a: any) => ({
+            id: a.id, title: a.kind === "scratched" ? `${a.horseName}: koşmaz` : t("alerts.title"), message: a.message,
+            time: new Date(a.at).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit" }),
+            type: "race", read: !!a.read,
+          }));
+          return fresh.length ? [...fresh, ...prev] : prev;
+        });
+      } catch { /* ignore */ }
+    };
+    load();
+    const iv = setInterval(load, 3 * 60_000);
+    return () => { off = true; clearInterval(iv); };
+  }, [user?.uid, subscriptionPlan]);
+
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const markAllAsRead = () => {
@@ -596,7 +622,7 @@ export default function App() {
                 >
                   {apiRaces.map((race) => (
                     <option key={race.id} value={race.id} className="bg-[#1E293B] text-white font-bold py-2 text-base">
-                      {new Date(race.datetime).toLocaleTimeString([], {
+                      {new Date(race.datetime).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", 
                         hour: "2-digit",
                         minute: "2-digit",
                       })}{" "}
@@ -892,10 +918,10 @@ export default function App() {
                             <span>
                               {new Date(
                                 selectedRace.datetime,
-                              ).toLocaleDateString()}{" "}
+                              ).toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul" })}{" "}
                               {new Date(
                                 selectedRace.datetime,
-                              ).toLocaleTimeString([], {
+                              ).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", 
                                 hour: "2-digit",
                                 minute: "2-digit",
                               })}
@@ -919,6 +945,7 @@ export default function App() {
                       <PremiumInsights
                         raceId={selectedRace.id}
                         hippodromeId={selectedRace.hippodromeId}
+                        country={(selectedRace as any).country || "TR"}
                         onOpenSubscription={() => setActiveTab("subscription")}
                       />
                     )}
@@ -1242,6 +1269,11 @@ export default function App() {
                       </div>
                     )}
 
+                    {selectedRace && (selectedRace as any).country && (selectedRace as any).country !== "TR" && (
+                      <div data-testid="foreign-race-note" className="rounded-2xl border border-sky-200 bg-sky-50 p-3 text-sky-900 text-sm">
+                        {t("premium.foreign.note")}
+                      </div>
+                    )}
                     {(selectedRace as any)?.locked && (
                       <div data-testid="race-locked" className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-900">
                         <h3 className="font-black text-lg">🔒 Bu koşunun detayları kilitli</h3>
@@ -1534,7 +1566,7 @@ export default function App() {
                                       <span>
                                         {new Date(
                                           race.datetime,
-                                        ).toLocaleTimeString([], {
+                                        ).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", 
                                           hour: "2-digit",
                                           minute: "2-digit",
                                         })}

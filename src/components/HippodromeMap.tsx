@@ -100,7 +100,7 @@ export function HippodromeMap({ tracks, selectedRace, races, onClose, onSelectTr
                           className="w-full text-left bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white transition-colors text-[11px] py-1.5 px-2 rounded-md font-bold flex items-center justify-between"
                         >
                           <span className="truncate mr-2">{race.name}</span>
-                          <span className="shrink-0 opacity-70">{new Date(race.datetime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
+                          <span className="shrink-0 opacity-70">{new Date(race.datetime).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", hour: '2-digit', minute:'2-digit'})}</span>
                         </button>
                       ))}
                       {races.filter(r => r.hippodromeId === track.id).length === 0 && (
