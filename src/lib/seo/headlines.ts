@@ -1,4 +1,4 @@
-/** Ads/SEO headlines (TR). Non-betting framing; no winning promises (13.10.2026: "Kazanmanın Yeni Formülü" retired). */
+/** Ads/SEO headlines (TR). Non-betting framing; no winning promises (13.10.2026: old winning-formula headline retired). */
 export const ADS_HEADLINES = {
   formula: "Hipodromda Veriye Dayalı Analiz ve Simülasyon",
   revolution: "Yarış Analizinde GallopX Devrimi",
