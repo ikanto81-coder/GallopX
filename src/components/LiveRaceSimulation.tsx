@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { markNaturalBreak } from '../lib/native/admob';
 import { Horse, Jockey, Race } from '../types';
 import { Flag, Play, RotateCcw, AlertTriangle, TrendingUp, Timer, BellRing } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
@@ -213,6 +214,7 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
 
       if (isRaceFinished) {
         setIsFinished(true);
+        markNaturalBreak(); // completed action; ad may show at the next transition only
         setIsRunning(false);
         if (animationRef.current) cancelAnimationFrame(animationRef.current);
         

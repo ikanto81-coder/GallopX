@@ -1,6 +1,6 @@
 # GallopX Android (Capacitor 7)
 
-- appId `com.cairakuzey.gallopx`, name GallopX, versionCode 2 / 1.1, minSdk 23, target/compile 35.
+- appId `com.cairakuzey.gallopx`, name GallopX, versionCode 3 / 1.2, minSdk 23, target/compile 35.
 - Web assets bundled (`dist-app`, built with VITE_API_BASE=https://72-62-165-94.sslip.io, VITE_GROWTH_MODE=0).
 - WebView origin = https://gallopx-auth-host.web.app (capacitor `server.hostname`) so the existing API CORS allowlist and Firebase authorized domains apply with no server change. Third-party cookies enabled in MainActivity (admin session cookie).
 - Ads: `@capacitor-community/admob` 7.2.0, `src/lib/native/admob.ts`. UMP consent → adaptive bottom banner. Only free + non-admin. AdSense web slots are disabled in the app.
@@ -30,3 +30,7 @@ Bump `versionCode` in android/app/build.gradle for every Play upload.
 - release: App ID ca-app-pub-5931271388605938~2559574447, banner ca-app-pub-5931271388605938/3078449190, isTesting=false.
 - debug: Google test App ID ca-app-pub-3940256099942544~3347511713, banner ca-app-pub-3940256099942544/6300978111, isTesting=true.
 - Set in android/app/build.gradle buildTypes (resValue); JS reads them via the native GallopXAdConfig plugin (AdConfigPlugin.java). UMP consent runs before the first banner request.
+
+## Interstitial (v1.2)
+- release ca-app-pub-5931271388605938/7757639819, debug test ca-app-pub-3940256099942544/1033173712 (resValue admob_interstitial_id).
+- Only after UMP consent; preloaded; shown only on a main-tab switch after a finished race simulation; >=3 min apart; not within 60 s of launch/resume; never to/from subscription/settings, never with auth modal/menus open; free non-admin only; skipped if not loaded.

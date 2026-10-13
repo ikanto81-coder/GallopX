@@ -11,8 +11,8 @@ android {
         applicationId "com.cairakuzey.gallopx"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "1.1"
+        versionCode 3
+        versionName "1.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -35,12 +35,14 @@ android {
             // Google TEST AdMob ids for debug builds
             resValue "string", "admob_app_id", "ca-app-pub-3940256099942544~3347511713"
             resValue "string", "admob_banner_id", "ca-app-pub-3940256099942544/6300978111"
+            resValue "string", "admob_interstitial_id", "ca-app-pub-3940256099942544/1033173712"
             resValue "bool", "admob_is_testing", "true"
         }
         release {
             // REAL AdMob ids (publisher pub-5931271388605938)
             resValue "string", "admob_app_id", "ca-app-pub-5931271388605938~2559574447"
             resValue "string", "admob_banner_id", "ca-app-pub-5931271388605938/3078449190"
+            resValue "string", "admob_interstitial_id", "ca-app-pub-5931271388605938/7757639819"
             resValue "bool", "admob_is_testing", "false"
             if (ksPropsFile.exists()) { signingConfig signingConfigs.release }
             minifyEnabled false

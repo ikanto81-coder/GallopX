@@ -41,7 +41,7 @@ import { AuthModal } from "./components/AuthModal";
 import { PremiumUpsellBanner } from "./components/PremiumUpsellBanner";
 import { SimulationLegalNotice } from "./components/SimulationLegalNotice";
 import { AdSlot } from "./components/AdSlot";
-import { syncNativeBanner } from "./lib/native/admob";
+import { syncNativeBanner, maybeShowInterstitial } from "./lib/native/admob";
 import { MVP_TURKEY_ONLY, DEFAULT_NEWS_COUNTRY } from "./lib/features";
 
 /** Retry transient gateway errors (502/503/504) and network failures with backoff. */
@@ -294,6 +294,25 @@ export default function App() {
     }
     loadData();
   }, []);
+
+  // Native interstitial: only on a main-tab switch after a completed action (see admob.ts).
+  // Never into/out of pricing/checkout/settings, never with auth modal or menus open.
+  const prevTabRef = useRef(activeTab);
+  useEffect(() => {
+    const prev = prevTabRef.current;
+    prevTabRef.current = activeTab;
+    if (prev === activeTab || authLoading || isAdmin || subscriptionPlan !== "free") return;
+    const blocked = new Set(["subscription", "settings"]);
+    const safe =
+      !blocked.has(prev) &&
+      !blocked.has(activeTab) &&
+      !showAuthModal &&
+      !showUserMenu &&
+      !showNotifications &&
+      !window.location.pathname.includes("checkout") &&
+      !window.location.pathname.includes("odeme");
+    void maybeShowInterstitial(safe);
+  }, [activeTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // MVP #9: bounce disabled international tabs
   useEffect(() => {

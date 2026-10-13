@@ -13,6 +13,7 @@ public class AdConfigPlugin extends Plugin {
     public void get(PluginCall call) {
         JSObject ret = new JSObject();
         ret.put("bannerId", getContext().getString(R.string.admob_banner_id));
+        ret.put("interstitialId", getContext().getString(R.string.admob_interstitial_id));
         ret.put("isTesting", getContext().getResources().getBoolean(R.bool.admob_is_testing));
         call.resolve(ret);
     }
