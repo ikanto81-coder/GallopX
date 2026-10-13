@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Calculator } from 'lucide-react';
-import { couponForRace, transferToSimulator, type StoredCoupon } from '../lib/coupon-store';
+import { couponForRace, transferToSimulator, saveColliderOrder, type StoredCoupon } from '../lib/coupon-store';
 import { hitsSingle, BET_SPECS, couponFromOrder, SINGLE_RACE_BETS, type BetType } from '../lib/coupon-prob';
 import { requestCouponProb, errTr, pct, LABEL } from './CouponProbability';
 
@@ -10,6 +10,7 @@ export function ResultAnalysis({ raceId, simOrder }: { raceId?: string; simOrder
   const [res, setRes] = useState<any>(null);
   useEffect(() => { const f = () => setCoupon(couponForRace(raceId)); f(); window.addEventListener('gx-coupon', f); return () => window.removeEventListener('gx-coupon', f); }, [raceId]);
   useEffect(() => { setRes(null); if (!coupon) return; let off = false; requestCouponProb(coupon).then((j) => { if (!off) setRes(j); }); return () => { off = true; }; }, [coupon]);
+  useEffect(() => { saveColliderOrder(raceId, simOrder); }, [raceId, simOrder.join(',')]);
   const [bbt, setBbt] = useState<BetType>('sirali_ikili');
   const [built, setBuilt] = useState<any>(null);
   useEffect(() => { setBuilt(null); }, [simOrder.join(','), bbt]);

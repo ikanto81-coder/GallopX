@@ -20,3 +20,14 @@ export function takeWatch(raceId?: string | null): boolean { try { if (raceId &&
 /** Collider → simulator: load this coupon into the simulator panel. */
 export function transferToSimulator(c: Omit<StoredCoupon, 'savedAt'>) { saveCoupon(c); try { sessionStorage.setItem('gx_transfer', '1'); } catch { /* */ } navigateTab('tickets'); }
 export function takeTransfer(): StoredCoupon | null { try { if (sessionStorage.getItem('gx_transfer')) { sessionStorage.removeItem('gx_transfer'); return JSON.parse(localStorage.getItem(KEY) || 'null'); } } catch { /* */ } return null; }
+/** Last collider (virtual race) finishing order per race, for the simulator's suggestion card. */
+const OKEY = 'gx_last_order';
+export function saveColliderOrder(raceId: string | undefined | null, order: string[]) {
+  if (!raceId || order.length < 2) return;
+  try { localStorage.setItem(OKEY, JSON.stringify({ raceId, order, at: Date.now() })); localStorage.removeItem(OKEY + '_dismiss'); window.dispatchEvent(new Event('gx-order')); } catch { /* */ }
+}
+export function colliderOrderFor(raceId?: string | null): { raceId: string; order: string[]; at: number } | null {
+  if (!raceId) return null;
+  try { const o = JSON.parse(localStorage.getItem(OKEY) || 'null'); if (!o || o.raceId !== raceId || !Array.isArray(o.order)) return null; if (localStorage.getItem(OKEY + '_dismiss') === String(o.at)) return null; return o; } catch { return null; }
+}
+export function dismissColliderOrder(at: number) { try { localStorage.setItem(OKEY + '_dismiss', String(at)); window.dispatchEvent(new Event('gx-order')); } catch { /* */ } }

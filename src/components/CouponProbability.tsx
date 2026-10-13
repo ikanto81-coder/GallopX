@@ -4,7 +4,8 @@ import { auth } from '../lib/firebase';
 import type { Horse, Race } from '../types';
 import AnalysisModePicker from './AnalysisModePicker';
 import { getModePref, useModePref, modeQuery } from '../lib/mode-store';
-import { saveCoupon, requestWatch, takeTransfer } from '../lib/coupon-store';
+import { saveCoupon, requestWatch, takeTransfer, colliderOrderFor, dismissColliderOrder } from '../lib/coupon-store';
+import { couponFromOrder, type BetType } from '../lib/coupon-prob';
 /** POST /api/coupon/probability; returns parsed json (ok false + error on refusal). */
 export async function requestCouponProb(body: { betType: string; raceIds: string[]; selections: string[][] }): Promise<any> {
   try { const r = await fetch('/api/coupon/probability', { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify({ ...getModePref(), engine: getModePref().motor || undefined, ...body }) }); return await r.json(); } catch { return { ok: false, error: 'network' }; }
@@ -63,6 +64,12 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
   const watch = () => requestWatch({ betType: bt, raceIds, selections: sel });
   const loadTop = (b: string, s2: string[][]) => { if (b === bt) { setSel(s2); setAutoRun(true); } else { pending.current = { sel: s2, auto: true }; setBt(b); } };
   const target = async (t: number) => { const j = await call('/api/coupon/target', { betType: bt, raceIds, target: t }); if (j) { setTgt(j); setSel(j.sel); setRes(j); saveCoupon({ betType: bt, raceIds, selections: j.sel }); } };
+  const [ord, setOrd] = useState(() => colliderOrderFor(legRaces[0]?.race?.id));
+  useEffect(() => { const f = () => setOrd(colliderOrderFor(legRaces[0]?.race?.id)); f(); window.addEventListener('gx-order', f); return () => window.removeEventListener('gx-order', f); }, [legRaces[0]?.race?.id]);
+  const sugSel = ord && bet && bet.legs === 1 ? couponFromOrder(bt as BetType, ord.order) : null;
+  const sugLocked = !!bet && bet.tier === 'premium' && !premium;
+  const hName = (id: string) => { const h = legRaces[0]?.horses.find((x) => x.id === id); return h ? `${h.programNo ? h.programNo + ' ' : ''}${h.name}` : id; };
+  const applySug = () => { if (!sugSel) return; setSel(sugSel); setRes(null); setAutoRun(true); };
   const posLabel = (i: number) => (bet && bet.legs > 1 ? `${i + 1}. ayak · ${legRaces[i]?.race?.name || ''}` : bet?.ordered ? `${i + 1}. sıra` : 'Atlar');
 
   return (
@@ -84,6 +91,23 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
           </button>
         ))}
       </div>
+      {ord && (tier === 'standard' || premium) && (
+        <div data-testid="order-suggestion" className="rounded-2xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <b>Çarpıştırıcıdan kupon önerisi</b>
+            <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5">{LABEL}</span>
+          </div>
+          <div className="text-xs">Son sanal koşu sıralaması: {ord.order.slice(0, 6).map((id, i) => `${i + 1}. ${hName(id)}`).join(' · ')}</div>
+          {bet && bet.legs > 1 && <div className="text-xs">Öneri tek koşu bahis türleri için hazırlanır; bir tek koşu türü seçin.</div>}
+          {bet && sugLocked && <div className="text-xs flex items-center gap-1"><Lock size={12} /> {bet.tr} Premium pakette. Premium'a yükseltin ya da temel bir bahis türü seçin.</div>}
+          {bet && bet.legs === 1 && !sugLocked && sugSel && <div data-testid="order-suggestion-sel" className="text-xs"><b>{bet.tr}</b>: {bet.ordered ? sugSel.map((x, i) => `${i + 1}. ${hName(x[0])}`).join(' → ') : sugSel[0].map(hName).join(' + ')}</div>}
+          {bet && bet.legs === 1 && !sugLocked && !sugSel && <div className="text-xs">Bu bahis için sanal sıralamada yeterli at yok.</div>}
+          <div className="flex gap-2">
+            <button data-testid="order-suggestion-apply" disabled={!sugSel || sugLocked || busy || !enoughLegs} onClick={applySug} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-black disabled:opacity-50">Uygula ve simüle et</button>
+            <button data-testid="order-suggestion-dismiss" onClick={() => { dismissColliderOrder(ord.at); setOrd(null); }} className="px-3 py-1.5 rounded-lg border border-emerald-400 bg-white text-emerald-800 text-xs font-black dark:bg-slate-700 dark:text-slate-100">Yok say</button>
+          </div>
+        </div>
+      )}
       {bet && <div className="text-xs text-gray-500">{bet.desc}. Birim fiyat {bet.unitTL.toLocaleString('tr-TR')} TL (TJK tarifesi).</div>}
       {bet && !enoughLegs && <div className="text-sm text-rose-600">Bu bahis için seçili koşudan itibaren {bet.legs} ardışık koşu gerekiyor.</div>}
       {bet && enoughLegs && Array.from({ length: slots }).map((_, i) => (
