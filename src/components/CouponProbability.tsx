@@ -74,7 +74,7 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
         </div>
         <span data-testid="prob-label" className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 shrink-0">{LABEL}</span>
       </div>
-      {tier !== 'guest' && tier !== 'free' && <AnalysisModePicker premium={premium} />}
+      {tier !== 'guest' && <AnalysisModePicker premium={premium} />}
       {premium && pref.motor && pref.motor !== 'harville' && <p className="text-[11px] text-amber-700">Kalibrasyon tablosu İstatistik motoruyla ölçüldü; seçili motor için ayrıca ölçülmedi.</p>}
       {premium && !pref.motor && pref.mode !== 'basit' && <p className="text-[11px] text-amber-700">Kalibrasyon tablosu İstatistik motoruyla ölçüldü; Karma için ayrıca ölçülmedi.</p>}
       <div className="flex flex-wrap gap-2" data-testid="bet-types">

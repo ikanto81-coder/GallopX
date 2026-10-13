@@ -40,10 +40,10 @@ export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan, 
           <h3 className="text-lg font-black text-gray-900 mb-2 flex items-center gap-2">
             <Cpu className="text-indigo-500" size={20} />
             {t('settings.aiEngine')}
-            {!canUsePremiumFeatures && <Lock size={16} className="text-gray-400" />}
+            {!(isPremium || isAdmin) && <Lock size={16} className="text-gray-400" />}
           </h3>
           <div className="space-y-5">
-            <AnalysisModePicker premium={!!canUsePremiumFeatures} />
+            <AnalysisModePicker premium={!!(isPremium || isAdmin)} />
             <p className="text-[11px] text-amber-700">Olasılık tahminidir, garanti değildir. Motorların geriye dönük test sonuçları Premium analiz kartında gösterilir.</p>
             <div>
               <label className="block text-sm font-bold text-gray-700 mb-2">{t('settings.riskFactors')}</label>
