@@ -24,7 +24,7 @@ export async function checkPremiumAccess(req: Request): Promise<PremiumAccess> {
     const snap = await resolveFirestore(admin, app).collection('users').doc(id.uid).get();
     const d = snap.exists ? snap.data() || {} : {};
     const plan = resolveEffectivePlan(d.subscriptionPlan, d.subscriptionExpiresAt);
-    if (plan === 'premium' || plan === 'lifetime') return { allowed: true, reason: 'premium', plan };
+    if (plan === 'premium' || plan === 'premium_annual' || plan === 'lifetime') return { allowed: true, reason: 'premium', plan };
     return { allowed: false, reason: 'not_premium', plan };
   } catch {
     return { allowed: false, reason: 'not_premium', plan: 'free' };
