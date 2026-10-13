@@ -1,3 +1,4 @@
+import { isNativeApp } from '../lib/native/admob';
 import React, {
   createContext,
   useContext,
@@ -355,6 +356,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginWithGoogle = useCallback(async () => {
     setAuthError(null);
+    if (isNativeApp()) {
+      // Google blocks OAuth inside embedded WebViews (disallowed_useragent).
+      const msg = 'Google ile giriş uygulamada henüz desteklenmiyor. Lütfen e-posta/şifre ile giriş yapın veya web sitesini kullanın.';
+      setAuthError(msg);
+      throw new Error(msg);
+    }
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {

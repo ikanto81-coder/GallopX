@@ -40,6 +40,7 @@ import { AuthModal } from "./components/AuthModal";
 import { PremiumUpsellBanner } from "./components/PremiumUpsellBanner";
 import { SimulationLegalNotice } from "./components/SimulationLegalNotice";
 import { AdSlot } from "./components/AdSlot";
+import { syncNativeBanner } from "./lib/native/admob";
 import { MVP_TURKEY_ONLY, DEFAULT_NEWS_COUNTRY } from "./lib/features";
 
 export default function App() {
@@ -63,6 +64,11 @@ export default function App() {
     setSubscriptionPlan,
     logout,
   } = useAuth();
+  // Native app: AdMob banner only for free, non-admin users (premium/admin: none).
+  useEffect(() => {
+    if (authLoading) return;
+    void syncNativeBanner(!isAdmin && subscriptionPlan === "free");
+  }, [authLoading, isAdmin, subscriptionPlan]);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);

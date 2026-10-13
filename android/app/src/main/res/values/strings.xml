@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">GallopX</string>
+    <string name="title_activity_main">GallopX</string>
+    <string name="package_name">com.cairakuzey.gallopx</string>
+    <string name="custom_url_scheme">com.cairakuzey.gallopx</string>
+    <!-- TEST App ID. Replace with real: ca-app-pub-5931271388605938~XXXXXXXXXX -->
+    <string name="admob_app_id">ca-app-pub-3940256099942544~3347511713</string>
+</resources>

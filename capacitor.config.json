@@ -1,0 +1,13 @@
+{
+  "appId": "com.cairakuzey.gallopx",
+  "appName": "GallopX",
+  "webDir": "dist-app",
+  "server": {
+    "androidScheme": "https",
+    "hostname": "gallopx-auth-host.web.app"
+  },
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "AdMob": {}
+  }
+}

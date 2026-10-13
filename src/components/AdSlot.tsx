@@ -10,6 +10,7 @@ import {
   type AdSenseConfig,
   type AdSenseVariant,
 } from '../lib/adsense';
+import { isNativeApp } from '../lib/native/admob';
 
 interface Props {
   /** Free-tier only; premium/standard/lifetime hide ads. Landing guests: pass 'free'. */
@@ -34,7 +35,8 @@ export function AdSlot({
   theme = 'light',
 }: Props) {
   const { t } = useLanguage();
-  const showAds = subscriptionPlan === 'free';
+  // AdSense is not allowed inside app WebViews; the native app uses AdMob instead.
+  const showAds = subscriptionPlan === 'free' && !isNativeApp();
   const isInline = variant === 'inline';
   const isDark = theme === 'dark';
 
