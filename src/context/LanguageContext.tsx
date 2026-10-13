@@ -404,7 +404,7 @@ const translations: Translations = {
     'ticket.saving': 'Kaydediliyor...',
     'ticket.save': 'Kuponu Kaydet',
     'ticket.betType.1': 'GANYAN',
-    'ticket.betType.2': 'İKİLİ GANYAN / ÇİFTE',
+    'ticket.betType.2': 'ÇİFTE',
     'ticket.betType.3': "3'LÜ GANYAN",
     'ticket.betType.4': "4'LÜ GANYAN",
     'ticket.betType.5': "5'Lİ GANYAN",

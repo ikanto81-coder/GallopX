@@ -1235,6 +1235,8 @@ export default function App() {
                       jockeys={currentJockeys}
                       selectedRace={apiRaces.find((r) => r.id === selectedRaceId) || null}
                       horses={currentHorses}
+                      races={apiRaces}
+                      allHorses={apiHorses}
                       liveWeather={liveWeather}
                     />
                     <MyTickets />

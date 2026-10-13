@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Ticket, Coins, Check, AlertCircle, Bot, TrendingUp, RefreshCw, Trophy, Save } from 'lucide-react';
 import { Horse, Jockey, Race } from '../types';
 import { useLanguage } from '../context/LanguageContext';
@@ -21,38 +21,74 @@ interface Props {
   selectedRace?: Race | null;
   /** TJK sonuç scrape — soft-fail */
   recentResults?: unknown;
+  /** Günün tüm koşuları — çok bacaklı kupon (çifte/3'lü…6'lı) için ardışık koşular */
+  races?: Race[];
+  /** Günün tüm program atları (koşuların horseIds'i ile eşlenir) */
+  allHorses?: Horse[];
 }
 
-export function BettingTicketSimulation({ horses, liveWeather, jockeys, selectedRace, recentResults }: Props) {
+const MAX_LEGS = 6;
+
+/** Gösterim/getiri için güvenli oran (eksik/NaN → null) */
+function horseOdds(h?: Horse): number | null {
+  const o = h?.liveOdds || h?.bettingHistory?.closingOdds || h?.bettingHistory?.openingOdds;
+  return typeof o === 'number' && Number.isFinite(o) && o > 1 ? o : null;
+}
+
+export function BettingTicketSimulation({ horses, liveWeather, jockeys, selectedRace, recentResults, races, allHorses }: Props) {
   const { t, language } = useLanguage();
   const [loginPrompt, setLoginPrompt] = useState(false);
 
-  // Aynı sanal heuristik (LiveRaceSimulation ile paylaşılan motor)
-  const fieldScores = useMemo(() => {
-    const ctx: SimContext = {
-      trackType: selectedRace?.trackType,
-      distance: selectedRace?.distance,
-      precipitation: liveWeather?.precipitation || 0,
-      jockeys,
-      recentResults: flattenResults(recentResults),
-    };
-    return scoreField(horses, ctx);
-  }, [horses, liveWeather, jockeys, selectedRace, recentResults]);
+  /**
+   * Her bacak AYRI bir koşudur: seçili koşu + aynı hipodromun sonraki koşuları.
+   * (Eskiden 6 bacağın hepsi aynı koşunun atlarını gösteriyordu → aynı koşuda
+   * birden fazla atın "kazanması" çarpılıyordu.)
+   */
+  const legRaces = useMemo(() => {
+    const byId = new Map((allHorses || []).map((h) => [h.id, h] as const));
+    const legs: { race: Race | null; horses: Horse[] }[] = [{ race: selectedRace || null, horses }];
+    if (selectedRace && races?.length && allHorses?.length) {
+      const next = races
+        .filter((r) => r.hippodromeId === selectedRace.hippodromeId && r.id !== selectedRace.id &&
+          new Date(r.datetime).getTime() > new Date(selectedRace.datetime).getTime())
+        .sort((a, b) => new Date(a.datetime).getTime() - new Date(b.datetime).getTime());
+      for (const r of next) {
+        if (legs.length >= MAX_LEGS) break;
+        const hs = (r.horseIds || []).map((id) => byId.get(id)).filter(Boolean) as Horse[];
+        if (hs.length) legs.push({ race: r, horses: hs });
+      }
+    }
+    return legs;
+  }, [horses, selectedRace, races, allHorses]);
 
-  const aiAnalyzedHorses = useMemo(() => {
+  const legCtx = (race: Race | null): SimContext => ({
+    trackType: race?.trackType,
+    distance: race?.distance,
+    precipitation: liveWeather?.precipitation || 0,
+    jockeys,
+    recentResults: flattenResults(recentResults),
+  });
+
+  // Aynı sanal heuristik (LiveRaceSimulation ile paylaşılan motor) — bacak başına alan
+  const legAnalyzed = useMemo(() => legRaces.map(({ race, horses: hs }) => {
+    const fieldScores = scoreField(hs, legCtx(race));
     const byId = new Map<string, HorseSimScore>(fieldScores.map((s) => [s.horseId, s] as const));
-    return horses
+    return hs
+      .filter((h) => !byId.get(h.id)?.scratched)
       .map((h) => {
         const s = byId.get(h.id);
         return {
           horse: h,
           aiScore: s?.rawScore ?? 0,
           winPercent: s?.winPercent ?? 0,
-          odds: h.bettingHistory?.closingOdds || h.liveOdds || 5,
+          winProb: s?.winProb ?? 0,
+          odds: horseOdds(h),
         };
       })
-      .sort((a, b) => b.aiScore - a.aiScore);
-  }, [horses, fieldScores]);
+      .sort((a, b) => b.winProb - a.winProb);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [legRaces, liveWeather, jockeys, recentResults]);
+  const aiAnalyzedHorses = legAnalyzed[0] || [];
 
   const [betFormat, setBetFormat] = useState<'pari-mutuel' | 'fixed-odds'>('pari-mutuel');
   const [selectedHorses, setSelectedHorses] = useState<string[][]>([[], [], [], [], [], []]);
@@ -63,6 +99,13 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   /** Simüle anında dondurulan AI/heuristik kazanma % (scoreField tabanlı) */
   const [simulatedWinPercent, setSimulatedWinPercent] = useState<number>(0);
   const [betAmount, setBetAmount] = useState<number>(1);
+
+  // Koşu değişince eski koşunun at id'leri kuponda kalmasın
+  useEffect(() => {
+    setSelectedHorses([[], [], [], [], [], []]);
+    setShowSimulatedTicket(false);
+    setSimulatedWinPercent(0);
+  }, [selectedRace?.id]);
 
   const handleFormatChange = (format: 'pari-mutuel' | 'fixed-odds') => {
     setBetFormat(format);
@@ -81,9 +124,9 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
       const topHorses = aiAnalyzedHorses.map(h => h.horse.id).slice(0, 3);
       newSelection[0] = topHorses;
     } else {
-      const topHorses = aiAnalyzedHorses.map(h => h.horse.id);
-      topHorses.forEach((id, idx) => {
-        if (idx < 6) newSelection[idx] = [id]; // still distributing into 6 legs
+      // Her bacağın (ayrı koşu) en olası atı
+      legAnalyzed.forEach((leg, idx) => {
+        if (idx < MAX_LEGS && leg[0]) newSelection[idx] = [leg[0].horse.id];
       });
     }
     setSelectedHorses(newSelection);
@@ -157,15 +200,13 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
    */
   const couponEstimate = useMemo(() => {
     // Her zaman simulationEngine: eksik analizde scoreField yeniden çalışır (stub yok).
-    const ctx: SimContext = {
-      trackType: selectedRace?.trackType,
-      distance: selectedRace?.distance,
-      precipitation: liveWeather?.precipitation || 0,
-      jockeys,
-      recentResults: flattenResults(recentResults),
-    };
-    return estimateCouponWinPercent(selectedHorses, horses, ctx);
-  }, [selectedHorses, horses, liveWeather, jockeys, selectedRace, recentResults]);
+    return estimateCouponWinPercent(
+      selectedHorses
+        .map((ids, i) => ({ selectedIds: ids, horses: legRaces[i]?.horses || [], ctx: legCtx(legRaces[i]?.race || null) }))
+        .filter((l) => l.horses.length > 0),
+    );
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedHorses, legRaces, liveWeather, jockeys, recentResults]);
 
   const liveWinPercent = couponEstimate.winPercent;
   const avgProbability = formatWinPercent(
@@ -183,10 +224,10 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   
   const combinedOdds = validLegCount > 0 
     ? selectedHorses.filter(leg => leg.length > 0).reduce((acc, leg) => {
-        const avgLegOdd = leg.reduce((sum, id) => {
-          const horse = horses.find(h => h.id === id);
-          return sum + (horse ? horse.bettingHistory.closingOdds : 0);
-        }, 0) / leg.length;
+        const odds = leg
+          .map((id) => horseOdds((allHorses || horses).find((h) => h.id === id) || horses.find((h) => h.id === id)))
+          .filter((o): o is number => o != null);
+        const avgLegOdd = odds.length ? odds.reduce((a, b) => a + b, 0) / odds.length : 1;
         return acc * avgLegOdd;
       }, 1).toFixed(2)
     : "0.00";
@@ -211,7 +252,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   const ticketLegs = selectedHorses.map((leg, index) => {
     if (leg.length === 0) return null;
     const selectedNames = leg.map(id => {
-      const horse = horses.find(h => h.id === id);
+      const horse = legRaces[index]?.horses.find(h => h.id === id);
       return horse?.name || t('ticket.unknown');
     }).join(', ');
     
@@ -279,6 +320,8 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         <div className="space-y-3">
           {selectedHorses.map((legSelections, index) => {
             if (betFormat === 'fixed-odds' && index > 0) return null; // Sabit ihtimalli için sadece 1 yarış göster
+            const legItems = legAnalyzed[index];
+            if (!legItems) return null; // Bu bacak için koşu yok (günün son koşuları)
 
             return (
               <div key={index} className={`flex flex-col md:flex-row items-start md:items-center gap-3 p-3 rounded-xl border-2 transition-all ${legSelections.length > 0 ? 'border-amber-500 bg-amber-50 shadow-sm' : 'border-indigo-100 bg-indigo-50/50'}`}>
@@ -294,7 +337,10 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
                 </div>
                 <div className="flex-1 w-full relative">
                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-                     {aiAnalyzedHorses.map(item => {
+                     {legRaces[index]?.race && (
+                       <div className="col-span-full text-[11px] font-bold text-indigo-500 truncate">{legRaces[index].race!.name}</div>
+                     )}
+                     {legItems.map(item => {
                        const isSelected = legSelections.includes(item.horse.id);
                        return (
                          <button
@@ -308,7 +354,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
                          >
                            <span className="truncate w-full block">{item.horse.name}</span>
                            <span className={`text-[10px] mt-0.5 ${isSelected ? 'text-amber-100' : 'text-indigo-200'}`}>
-                             %{item.winPercent.toFixed(1)} · {betFormat === 'fixed-odds' ? item.odds : t('ticket.winOddsAbbr') + ' ' + Number(item.odds).toFixed(2)}
+                             %{formatWinPercent(item.winProb * 100)} · {item.odds == null ? '—' : betFormat === 'fixed-odds' ? item.odds : t('ticket.winOddsAbbr') + ' ' + item.odds.toFixed(2)}
                            </span>
                          </button>
                        );
