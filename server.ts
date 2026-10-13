@@ -64,6 +64,9 @@ import {
   TURKEY_RACES,
 } from './src/data/internationalData.js';
 import { resolveDailyProgram, startDailyProgramPrewarm } from './src/lib/daily-program.js';
+import { checkPremiumAccess } from './src/lib/premium-access.js';
+import { raceInsights, optimizeAltili, altiliUnitPrice } from './src/utils/premiumInsights.js';
+import premiumBacktestStats from './src/data/premium-backtest-stats.json';
 import { startAgfSnapshotScheduler, listSnapshots, readSnapshot, snapshotDir } from './src/lib/agf-snapshot.js';
 import { geminiFallbackAnalysis } from './src/utils/simulationEngine.js';
 import {
@@ -614,6 +617,61 @@ async function startServer() {
         data: { program: [], races: [], horses: [], tracks: [] },
       });
     }
+  });
+
+  // ---------- Premium analytics (server-gated; admin or premium/lifetime plan) ----------
+  const premiumGate = async (req: any, res: any, next: any) => {
+    const a = await checkPremiumAccess(req);
+    if (!a.allowed) {
+      return res.status(a.reason === 'login_required' ? 401 : 403).json({ ok: false, error: 'premium_required', reason: a.reason, plan: a.plan || 'free' });
+    }
+    res.setHeader('Cache-Control', 'private, no-store');
+    (req as any).premiumAccess = a;
+    next();
+  };
+  const safe = (fn: any) => (req: any, res: any, next: any) => Promise.resolve(fn(req, res, next)).catch((e: any) => { if (!res.headersSent) res.status(500).json({ ok: false, error: e?.message || 'error' }); });
+  const raceFieldInputs = (payload: any, race: any) => {
+    const byId = new Map(payload.data.horses.map((h: any) => [h.id, h]));
+    return (race.horseIds || []).map((id: string) => byId.get(id)).filter(Boolean);
+  };
+  apiRouter.get("/premium/access", safe(async (req: any, res: any) => {
+    const a = await checkPremiumAccess(req);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json(a);
+  }));
+  apiRouter.get("/premium/race/:raceId", safe(premiumGate), safe(async (req, res) => {
+    const payload = await resolveDailyProgram();
+    const race = payload.data.races.find((r: any) => r.id === req.params.raceId);
+    if (!race) return res.status(404).json({ ok: false, error: 'race_not_found' });
+    const rows = raceInsights(raceFieldInputs(payload, race), { trackType: race.trackType, distance: race.distance });
+    res.json({ ok: true, raceId: race.id, source: payload.source, model: 'engine winProb (AGF+ganyan market-first) + Harville top-3', horses: rows });
+  }));
+  apiRouter.get("/premium/altili", safe(premiumGate), safe(async (req, res) => {
+    const payload = await resolveDailyProgram();
+    const hip = String(req.query.hippodromeId || '');
+    const budget = Math.max(0, Math.min(12000, Number(req.query.budget) || 100));
+    const dayRaces = payload.data.races.filter((r: any) => r.hippodromeId === hip).sort((a: any, b: any) => a.datetime.localeCompare(b.datetime));
+    if (dayRaces.length < 6) return res.status(404).json({ ok: false, error: 'not_enough_races', races: dayRaces.length });
+    const startIdx = req.query.startRaceId ? dayRaces.findIndex((r: any) => r.id === req.query.startRaceId) : dayRaces.length - 6;
+    if (startIdx < 0 || startIdx + 6 > dayRaces.length) return res.status(400).json({ ok: false, error: 'bad_start' });
+    const six = dayRaces.slice(startIdx, startIdx + 6);
+    const legs = six.map((r: any) => ({
+      raceId: r.id,
+      horses: raceInsights(raceFieldInputs(payload, r), { trackType: r.trackType, distance: r.distance })
+        .filter((x) => !x.scratched)
+        .map((x) => ({ horseId: x.horseId, horseName: x.horseName, programNo: x.programNo, winProb: x.winProb })),
+    }));
+    const coupon = optimizeAltili(legs, budget, altiliUnitPrice(hip));
+    res.json({ ok: true, hippodromeId: hip, legsRaceIds: six.map((r: any) => r.id), assumptions: {
+      legs: 'Varsayılan: hipodromun günün SON 6 koşusu (TJK 6\'lı ganyan standardı); startRaceId ile değiştirilebilir.',
+      unitPriceTL: coupon.unitPrice, minTicketTL: 20, maxTicketTL: 12000,
+      cost: 'kombinasyon (ayaklardaki at sayılarının çarpımı) × birim fiyat × misli; 20 TL altı kuponlarda misli asgariye tamamlanır',
+      independence: 'Ayak sonuçları bağımsız varsayılır; isabet olasılığı = ayak olasılıklarının çarpımı',
+      source: 'TJK Bahisler sayfası (5 Ocak 2026 tarifesi): 6\'lı ganyan 1,25 TL; Diyarbakır/Elazığ/Şanlıurfa 1 TL',
+    }, coupon });
+  }));
+  apiRouter.get("/premium/stats", safe(premiumGate), (_req, res) => {
+    res.json({ ok: true, stats: premiumBacktestStats });
   });
 
   // Morning AGF/ganyan snapshots (read-only; written by in-server scheduler when AGF_SNAPSHOT_DIR set)

@@ -13,6 +13,7 @@ import { SettingsPanel } from "./components/SettingsPanel";
 import { SubscriptionPanel } from "./components/SubscriptionPanel";
 import { BettingTicketSimulation } from "./components/BettingTicket";
 import { WelcomeScreen } from "./components/WelcomeScreen";
+import { PremiumInsights } from "./components/PremiumInsights";
 import { LandingPage } from "./components/LandingPage";
 import { RaceBulletin } from "./components/RaceBulletin";
 import { TrackAndWeatherLive } from "./components/TrackAndWeatherLive";
@@ -898,6 +899,13 @@ export default function App() {
                           Şart: {selectedRace.condition}
                         </div>
                       </div>
+                    )}
+                    {selectedRace && (
+                      <PremiumInsights
+                        raceId={selectedRace.id}
+                        hippodromeId={selectedRace.hippodromeId}
+                        onOpenSubscription={() => setActiveTab("subscription")}
+                      />
                     )}
                   </>
                 )}
