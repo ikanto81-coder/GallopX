@@ -3,7 +3,8 @@ import { Ticket, Coins, Check, AlertCircle, Bot, TrendingUp, RefreshCw, Trophy, 
 import { Horse, Jockey, Race } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { SimulationLegalNotice } from './SimulationLegalNotice';
-import { CouponProbability } from './CouponProbability';
+import { CouponProbability, requestCouponProb, errTr, pct as probPct, LABEL as PROB_LABEL } from './CouponProbability';
+import { saveCoupon, betTypeForLegs } from '../lib/coupon-store';
 import { db, auth } from '../lib/firebase';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import {
@@ -100,6 +101,8 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   /** Simüle anında dondurulan AI/heuristik kazanma % (scoreField tabanlı) */
   const [simulatedWinPercent, setSimulatedWinPercent] = useState<number>(0);
   const [betAmount, setBetAmount] = useState<number>(1);
+  /** MC coupon hit probability for the simulated ticket (server, tier rules) */
+  const [ticketProb, setTicketProb] = useState<any>(null);
 
   // Koşu değişince eski koşunun at id'leri kuponda kalmasın
   useEffect(() => {
@@ -240,8 +243,20 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   const playTicket = () => {
     if (validLegCount === 0) return;
     setIsPlaying(true);
-    // Simüle anındaki AI/heuristik tahmini dondur (stub/odds değil)
     setSimulatedWinPercent(liveWinPercent);
+    setTicketProb(null);
+    // Kupon isabet olasılığı (Monte Carlo, sunucu; paket kuralları geçerli)
+    (async () => {
+      const used = selectedHorses.map((x, i) => ({ x, i })).filter((l) => l.x.length > 0);
+      const contiguous = used.every((l, k) => l.i === k);
+      const betType = betFormat === 'fixed-odds' ? 'ganyan' : contiguous ? betTypeForLegs(used.length) : null;
+      const raceIds = used.map((l) => legRaces[l.i]?.race?.id).filter(Boolean) as string[];
+      if (!betType || raceIds.length !== used.length) { setTicketProb({ ok: false, message: 'Ayaklar seçili koşudan itibaren ardışık olmalı.' }); return; }
+      const body = { betType, raceIds, selections: used.map((l) => l.x) };
+      const j = await requestCouponProb(body);
+      if (j.ok) saveCoupon(body);
+      setTicketProb(j.ok ? j : { ok: false, message: errTr(j.error) });
+    })();
 
     setTimeout(() => {
       setIsPlaying(false);
@@ -463,8 +478,10 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
               <div className="p-6 bg-white text-center pb-8 relative shrink-0">
                 <div className="flex justify-between items-center bg-indigo-50 rounded-xl p-4 border border-indigo-100 mb-6 shadow-inner">
                   <div className="text-left">
-                    <div className="text-sm font-black text-indigo-900 uppercase tracking-wider mb-1">{t('ticket.winProb')}</div>
-                    <div className="text-3xl font-black text-emerald-600">%{avgProbability}</div>
+                    <div className="text-sm font-black text-indigo-900 uppercase tracking-wider mb-1">Kupon isabet olasılığı</div>
+                    <div data-testid="ticket-prob" className="text-3xl font-black text-emerald-600">{ticketProb == null ? '…' : ticketProb.ok ? `%${probPct(ticketProb.prob)}` : '—'}</div>
+                    <div className="text-[10px] font-medium text-gray-500 max-w-[11rem] leading-tight">{ticketProb?.ok ? `${ticketProb.betLabel} · ${ticketProb.sims.toLocaleString('tr-TR')} simülasyon · %95 aralık %${probPct(ticketProb.ciLow)}–%${probPct(ticketProb.ciHigh)}` : ticketProb?.message || ''}</div>
+                    <div className="text-[10px] font-bold text-amber-700">{PROB_LABEL}</div>
                   </div>
                   <div className="text-right">
                     <div className="text-sm font-black text-indigo-900 uppercase tracking-wider mb-1">{t('ticket.maxWin')}</div>

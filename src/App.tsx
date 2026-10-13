@@ -602,6 +602,7 @@ export default function App() {
               >
                 <Menu size={20} />
               </button>
+              <img src="/brand/gallopx-mark.svg" alt="GallopX" data-testid="header-logo" className="hidden sm:block h-12 w-auto shrink-0" />
               <h1 className="hidden sm:flex shrink-0 flex-col leading-none">
                 <span className="text-xl font-black tracking-tight text-gray-900">
                   Gallop<span className="text-blue-500">X</span>

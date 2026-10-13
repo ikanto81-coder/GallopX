@@ -2,17 +2,22 @@ import { useEffect, useMemo, useState } from 'react';
 import { Calculator, Target, Loader2, Lock } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import type { Horse, Race } from '../types';
+import { saveCoupon } from '../lib/coupon-store';
+/** POST /api/coupon/probability; returns parsed json (ok false + error on refusal). */
+export async function requestCouponProb(body: { betType: string; raceIds: string[]; selections: string[][] }): Promise<any> {
+  try { const r = await fetch('/api/coupon/probability', { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify(body) }); return await r.json(); } catch { return { ok: false, error: 'network' }; }
+}
 
-const LABEL = 'Olasılık tahminidir, garanti değildir';
+export const LABEL = 'Olasılık tahminidir, garanti değildir';
 type Bet = { id: string; tr: string; legs: number; positions: number; ordered: boolean; unitTL: number; desc: string; tier: 'standard' | 'premium' };
-const pct = (p: number) => (p >= 0.9995 ? '>99.9' : p < 0.0005 ? '<0.1' : (p * 100).toFixed(1));
-async function hdrs(): Promise<Record<string, string>> {
+export const pct = (p: number) => (p >= 0.9995 ? '>99.9' : p < 0.0005 ? '<0.1' : (p * 100).toFixed(1));
+export async function hdrs(): Promise<Record<string, string>> {
   const h: Record<string, string> = { 'Content-Type': 'application/json' };
   try { const t = localStorage.getItem('gallopx_admin_token'); if (t) h['X-GallopX-Admin'] = t; } catch { /* */ }
   try { const id = await auth.currentUser?.getIdToken(); if (id) h.Authorization = `Bearer ${id}`; } catch { /* */ }
   return h;
 }
-const errTr = (e: string) => e === 'premium_required' ? 'Bu özellik Premium pakette (öneri).' : e === 'standard_required' ? 'Kupon olasılığı Standart ve Premium üyelere açık (öneri). Giriş yapın / paket seçin.' : e === 'bad_leg_count' ? 'Bu bahis için yeterli ardışık koşu yok.' : e === 'bad_selections' ? 'Her sıraya/ayağa en az bir at seçin.' : 'Hesaplanamadı.';
+export const errTr = (e: string) => e === 'premium_required' ? 'Bu özellik Premium pakette.' : e === 'standard_required' ? 'Kupon olasılığı Standart ve Premium üyelere açık. Giriş yapın / paket seçin.' : e === 'bad_leg_count' ? 'Bu bahis için yeterli ardışık koşu yok.' : e === 'bad_selections' ? 'Her sıraya/ayağa en az bir at seçin.' : 'Hesaplanamadı.';
 
 export function CouponProbability({ legRaces }: { legRaces: { race: Race | null; horses: Horse[] }[] }) {
   const [bets, setBets] = useState<Bet[]>([]);
@@ -39,8 +44,8 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
     try { const r = await fetch(path, { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify(body) }); const j = await r.json(); if (!j.ok) { setErr(errTr(j.error)); return null; } return j; }
     catch { setErr('Hesaplanamadı.'); return null; } finally { setBusy(false); }
   };
-  const compute = async () => { const j = await call('/api/coupon/probability', { betType: bt, raceIds, selections: sel }); if (j) setRes(j); };
-  const target = async (t: number) => { const j = await call('/api/coupon/target', { betType: bt, raceIds, target: t }); if (j) { setTgt(j); setSel(j.sel); setRes(j); } };
+  const compute = async () => { const j = await call('/api/coupon/probability', { betType: bt, raceIds, selections: sel }); if (j) { setRes(j); saveCoupon({ betType: bt, raceIds, selections: sel }); } };
+  const target = async (t: number) => { const j = await call('/api/coupon/target', { betType: bt, raceIds, target: t }); if (j) { setTgt(j); setSel(j.sel); setRes(j); saveCoupon({ betType: bt, raceIds, selections: j.sel }); } };
   const posLabel = (i: number) => (bet && bet.legs > 1 ? `${i + 1}. ayak · ${legRaces[i]?.race?.name || ''}` : bet?.ordered ? `${i + 1}. sıra` : 'Atlar');
 
   return (
@@ -66,7 +71,7 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
           <div className="text-[11px] font-bold text-indigo-500 truncate">{posLabel(i)}</div>
           <div className="flex flex-wrap gap-1.5">
             {slotHorses(i).map((h) => (
-              <button key={h.id} data-testid="cp-horse" onClick={() => toggle(i, h.id)} className={`px-2 py-1 rounded-md text-[11px] font-bold border ${sel[i]?.includes(h.id) ? 'bg-amber-500 text-white border-amber-600' : 'bg-white text-indigo-900 border-indigo-200'}`}>
+              <button key={h.id} data-testid="cp-horse" onClick={() => toggle(i, h.id)} className={`px-2 py-1 rounded-md text-[11px] font-bold border ${sel[i]?.includes(h.id) ? 'bg-amber-500 text-white border-amber-600' : 'bg-white text-indigo-900 border-indigo-300 dark:bg-slate-700 dark:text-slate-100 dark:border-slate-400 hover:border-indigo-500'}`}>
                 {h.programNo ? `${h.programNo} ` : ''}{h.name}
               </button>
             ))}
@@ -102,7 +107,7 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
               <thead><tr className="text-indigo-500"><th>Tahmin kovası</th><th>Kupon</th><th>Tahmin ort.</th><th>Gerçekleşen</th></tr></thead>
               <tbody>{cal.overall.rows.map((r: any) => <tr key={r.bucket}><td>%{r.bucket}</td><td>{r.n}</td><td>%{r.predPct}</td><td>%{r.actualPct}</td></tr>)}</tbody>
             </table>
-          ) : <p className="mt-1">Kova bazlı tablo ve bahis türü detayları Premium’da (öneri).</p>}
+          ) : <p className="mt-1">Kova bazlı tablo ve bahis türü detayları Premium’da.</p>}
           {cal.detail && <p className="mt-1">Hedef modu: %40 → gerçekleşen %{cal.targetMode.target40.actualPct}, %50 → %{cal.targetMode.target50.actualPct}, %60 → %{cal.targetMode.target60.actualPct}.</p>}
         </details>
       )}

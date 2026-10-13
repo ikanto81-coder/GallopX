@@ -26,7 +26,7 @@ export const BET_SPECS: Record<BetType, BetSpec> = {
 export const unitPriceFor = (bt: BetType, hippodromeId?: string) =>
   bt === 'g6' && ['tr_diy', 'tr_ela', 'tr_san'].includes(hippodromeId || '') ? 1 : BET_SPECS[bt].unitTL;
 
-/** Proposal (server-enforced, flagged as proposal): Standard = single-race basics + çifte; Premium = rest + target mode + calibration details. */
+/** Final tier split (approved 13.10.2026, server-enforced): Standard = single-race basics + çifte; Premium = rest + target mode + calibration details. */
 export const STANDARD_BETS: BetType[] = ['ganyan', 'plase', 'ikili', 'sirali_ikili', 'plase_ikili', 'uclu', 'cifte'];
 export const PREMIUM_ONLY_BETS: BetType[] = ['tabela', 'g3', 'g4', 'g5', 'g6', 'g7'];
 export const PROB_LABEL_TR = 'Olasılık tahminidir, garanti değildir';

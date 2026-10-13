@@ -11,7 +11,7 @@ export const APP_IMAGES = {
   simulatorBg: simulatorBg,
   hippodromeBg: hippodromeBg,
   liveBg: horseRaceBg,
-  logo: 'https://images.unsplash.com/photo-1553284965-83fd3e82fa5a?auto=format&fit=crop&q=80&w=200', // GallopX horse logo fallback
+  logo: '/brand/gallopx-mark.svg', // GallopX final logo v2-3 (mark)
   horseAvatar: 'https://images.unsplash.com/photo-1553284965-83fd3e82fa5a?auto=format&fit=crop&q=80&w=1000',
   track1: 'https://images.unsplash.com/photo-1598974357801-cbca100e65d3?auto=format&fit=crop&q=80&w=1000',
   track2: 'https://images.unsplash.com/photo-1534067783941-51c9c238bd34?auto=format&fit=crop&q=80&w=1000',

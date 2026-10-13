@@ -711,7 +711,7 @@ async function startServer() {
       source: 'TJK Bahisler sayfası (5 Ocak 2026 tarifesi): 6\'lı ganyan 1,25 TL; Diyarbakır/Elazığ/Şanlıurfa 1 TL',
     }, coupon });
   }));
-  // ---------- Coupon hit probability (Monte Carlo, Plackett–Luce/Harville) — TIER SPLIT IS A PROPOSAL ----------
+  // ---------- Coupon hit probability (Monte Carlo, Plackett–Luce/Harville) — tier split approved by Ismail 13.10.2026 ----------
   const couponEngineLeg = (payload: any, race: any, engine: EngineId): CouponLeg & { names: Record<string, string> } => {
     const field = raceFieldInputs(payload, race);
     const rows: any[] = raceInsights(field, { trackType: race.trackType, distance: race.distance }).filter((x: any) => !x.scratched);
@@ -724,7 +724,7 @@ async function startServer() {
     }
     return { ids: rows.map((r) => r.horseId), probs, names: Object.fromEntries(rows.map((r) => [r.horseId, `${r.programNo ?? ''} ${r.horseName}`.trim()])) };
   };
-  const couponTierProposal = { proposal: true, standard: STANDARD_BETS, premiumOnly: PREMIUM_ONLY_BETS, premiumExtras: ['target_mode', 'calibration_details'], note: 'Paket ayrımı ÖNERİDİR (Ismail onayı bekleniyor).' };
+  const couponTierProposal = { final: true, standard: STANDARD_BETS, premiumOnly: PREMIUM_ONLY_BETS, premiumExtras: ['target_mode', 'calibration_details'], note: 'Free: yok · Standart: temel bahis türleri · Premium: tabela, 3–7\'li ganyan, hedef modu, detaylı kalibrasyon' };
   const couponGate = async (req: any, res: any, bt: BetType | null, premiumFeature: boolean) => {
     const t = await resolveTier(req);
     res.setHeader('Cache-Control', 'private, no-store');
