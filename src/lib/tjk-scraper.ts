@@ -55,7 +55,10 @@ export interface ScrapedHorse {
   lastSix?: string;
   hp?: number;
   scratched?: boolean;
+  /** TJK 'St' (start/gate) column — distinct from program number (horseNo) */
   gateNumber?: number;
+  /** 'DS Tercihli Start' marker in St column */
+  preferredStart?: boolean;
 }
 
 export interface ScrapedRace {
@@ -84,7 +87,7 @@ export interface DailyProgramResult {
   warning?: string;
 }
 
-function http() {
+function rawHttp() {
   return axios.create({
     baseURL: BASE_URL,
     timeout: 20000,
@@ -93,6 +96,44 @@ function http() {
     validateStatus: (s: number) => s >= 200 && s < 400,
     maxRedirects: 5,
   });
+}
+
+/** Transient = timeout / network reset / 5xx / 429. 4xx otherwise is final. */
+export function isTransientError(err: any): boolean {
+  const st = err?.response?.status;
+  if (typeof st === 'number') return st >= 500 || st === 429;
+  const code = String(err?.code || '');
+  return /ECONNABORTED|ETIMEDOUT|ECONNRESET|EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ERR_NETWORK|EPIPE/.test(code) || /timeout/i.test(String(err?.message || ''));
+}
+
+/** Retry with exponential backoff + jitter. attempts includes the first try. */
+export async function withRetry<T>(
+  fn: (attempt: number) => Promise<T>,
+  opts: { attempts?: number; baseMs?: number; maxMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<T> {
+  const attempts = opts.attempts ?? 3;
+  const base = opts.baseMs ?? 800;
+  const max = opts.maxMs ?? 6000;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let last: any;
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      return await fn(i);
+    } catch (e) {
+      last = e;
+      if (i >= attempts || !isTransientError(e)) throw e;
+      const delay = Math.min(max, base * 2 ** (i - 1)) * (0.75 + Math.random() * 0.5);
+      await sleep(delay);
+    }
+  }
+  throw last;
+}
+
+function http() {
+  const c = rawHttp();
+  return {
+    get: (url: string, cfg?: any) => withRetry(() => c.get(url, cfg)),
+  };
 }
 
 function formatDateTR(d = new Date()): string {
@@ -154,9 +195,29 @@ function hippodromeIdFor(cityName: string, sehirId: string): string {
   return `tjk_${sehirId}`;
 }
 
-function isDomesticTrack(name: string): boolean {
-  if (/^Karma$/i.test(name.trim())) return false;
-  return !FOREIGN_MARKERS.test(name);
+/** Turkish TJK hippodromes (allowlist). Anything else (YD n, foreign, Karma) is excluded. */
+export const TURKISH_HIPPODROMES = [
+  'adana', 'ankara', 'antalya', 'bursa', 'diyarbakir', 'elazig', 'istanbul', 'izmir', 'kocaeli', 'sanliurfa',
+];
+
+function foldTr(s: string): string {
+  return s
+    .replace(/İ/g, 'i').replace(/I/g, 'i').replace(/ı/g, 'i')
+    .toLowerCase()
+    .replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ö/g, 'o').replace(/ç/g, 'c')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+/**
+ * Allowlist-based domestic check. Tab names look like "Adana  (17. Y.G.)" (domestic)
+ * or "Club Hipico de Concepcion Şili (YD 7)" (foreign, YD = yurt dışı).
+ */
+export function isDomesticTrack(name: string): boolean {
+  const raw = (name || '').replace(/\s+/g, ' ').trim();
+  if (!raw || /^Karma$/i.test(raw)) return false;
+  if (/\(\s*YD\b/i.test(raw) || FOREIGN_MARKERS.test(raw) || /Şili|Sili\b|Chile|Hipico/i.test(raw)) return false;
+  const base = foldTr(raw.replace(/\(.*\)\s*$/, '').trim());
+  return TURKISH_HIPPODROMES.includes(base);
 }
 
 function cellText($: cheerio.CheerioAPI, row: any, sel: string, opts?: { preferLink?: boolean }): string {
@@ -257,7 +318,8 @@ function parseProgramHorseRow($: cheerio.CheerioAPI, row: any): ScrapedHorse | n
     lastSix,
     hp,
     scratched,
-    gateNumber: safeInt(horseNo),
+    gateNumber: safeInt(cellText($, row, `td.${P}-StartId`, { preferLink: false })),
+    preferredStart: /Tercihli\s*Start|\bDS\b/i.test(cellText($, row, `td.${P}-StartId`, { preferLink: false })) || undefined,
   };
 }
 
@@ -278,7 +340,7 @@ function parseRaceConfig(text: string): {
   };
 }
 
-function parseCityHtml(
+export function parseCityHtml(
   html: string,
   trackName: string,
   sehirId: string,
@@ -379,7 +441,7 @@ function parseCityHtml(
   return races;
 }
 
-function discoverTracks(
+export function discoverTracks(
   html: string,
 ): { sehirId: string; name: string; href?: string }[] {
   const $ = cheerio.load(html);

@@ -57,6 +57,11 @@ export interface NormalizedHorse {
   lastSix?: string;
   owner?: string;
   scratched?: boolean;
+  /** TJK program number (No) */
+  programNo?: number;
+  /** TJK start/gate (St) */
+  gateNumber?: number;
+  preferredStart?: boolean;
 }
 
 export interface NormalizedRace {
@@ -118,6 +123,9 @@ function horseDefaults(partial: Partial<NormalizedHorse> & { id: string; name: s
     lastSix: partial.lastSix,
     owner: partial.owner,
     scratched: partial.scratched,
+    programNo: partial.programNo,
+    gateNumber: partial.gateNumber,
+    preferredStart: partial.preferredStart,
     id: partial.id,
     name: partial.name,
   };
@@ -155,6 +163,8 @@ export function normalizeFromHtml(program: DailyProgramResult): {
   const races: NormalizedRace[] = [];
   const horses: NormalizedHorse[] = [];
 
+  // Defence in depth: only Turkish hippodromes (tr_*) survive normalization
+  program = { ...program, tracks: program.tracks.filter((t) => /^tr_/.test(t.hippodromeId)) };
   for (const track of program.tracks) {
     for (const race of track.races) {
       const raceId = race.raceCode
@@ -192,6 +202,9 @@ export function normalizeFromHtml(program: DailyProgramResult): {
             lastSix: h.lastSix,
             owner: h.owner,
             scratched: h.scratched,
+            programNo: h.horseNo ? parseInt(h.horseNo, 10) || undefined : undefined,
+            gateNumber: h.gateNumber,
+            preferredStart: h.preferredStart,
             condition: condFromHp,
           }),
         );
@@ -500,7 +513,7 @@ async function resolveDailyProgramUncached(): Promise<DailyProgramPayload> {
         date: htmlProgram.date,
         warning: [htmlProgram.warning, ...warnings].filter(Boolean).join('; ') || undefined,
         data: {
-          program: htmlProgram.tracks,
+          program: normalized.tracks,
           races: normalized.races,
           horses: calibratedHorses,
           tracks: ACTIVE_HIPPODROMES,

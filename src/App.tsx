@@ -42,6 +42,22 @@ import { SimulationLegalNotice } from "./components/SimulationLegalNotice";
 import { AdSlot } from "./components/AdSlot";
 import { MVP_TURKEY_ONLY, DEFAULT_NEWS_COUNTRY } from "./lib/features";
 
+/** Retry transient gateway errors (502/503/504) and network failures with backoff. */
+async function getWithRetry(url: string, attempts = 3) {
+  let last: any;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await axios.get(url, { timeout: 30000 });
+    } catch (e: any) {
+      last = e;
+      const st = e?.response?.status;
+      if (st && ![502, 503, 504, 429].includes(st)) throw e;
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 700 * 2 ** i));
+    }
+  }
+  throw last;
+}
+
 export default function App() {
   const { t, language } = useLanguage();
   const [showLandingPage, setShowLandingPage] = useState(true);
@@ -222,10 +238,10 @@ export default function App() {
     async function loadData() {
       try {
         const [horsesRes, jockeysRes, tracksRes, racesRes] = await Promise.all([
-          axios.get("/api/data/horses"),
-          axios.get("/api/data/jockeys"),
-          axios.get("/api/data/tracks"),
-          axios.get("/api/data/races"),
+          getWithRetry("/api/data/horses"),
+          getWithRetry("/api/data/jockeys"),
+          getWithRetry("/api/data/tracks"),
+          getWithRetry("/api/data/races"),
         ]);
 
         const hData = horsesRes.data.data;

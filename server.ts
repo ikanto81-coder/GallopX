@@ -64,6 +64,7 @@ import {
   TURKEY_RACES,
 } from './src/data/internationalData.js';
 import { resolveDailyProgram, startDailyProgramPrewarm } from './src/lib/daily-program.js';
+import { startAgfSnapshotScheduler, listSnapshots, readSnapshot, snapshotDir } from './src/lib/agf-snapshot.js';
 import { geminiFallbackAnalysis } from './src/utils/simulationEngine.js';
 import {
   MVP_TURKEY_ONLY,
@@ -613,6 +614,17 @@ async function startServer() {
         data: { program: [], races: [], horses: [], tracks: [] },
       });
     }
+  });
+
+  // Morning AGF/ganyan snapshots (read-only; written by in-server scheduler when AGF_SNAPSHOT_DIR set)
+  apiRouter.get("/data/agf-snapshots", (_req, res) => {
+    res.json({ enabled: Boolean(snapshotDir()), dates: listSnapshots() });
+  });
+  apiRouter.get("/data/agf-snapshots/:date", (req, res) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(req.params.date)) return res.status(400).json({ error: "bad date" });
+    const snap = readSnapshot(req.params.date);
+    if (!snap) return res.status(404).json({ error: "not found" });
+    res.json(snap);
   });
 
   // Production health check (containers / load balancers)
@@ -1974,6 +1986,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
   }
 
   if (process.env.PROGRAM_PREWARM !== "0" && process.env.NODE_ENV !== "test") startDailyProgramPrewarm();
+  if (process.env.NODE_ENV !== "test") startAgfSnapshotScheduler(resolveDailyProgram);
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });

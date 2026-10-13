@@ -47,6 +47,13 @@ export interface Horse {
   liveOdds?: number;
   /** TJK Son6 form string, e.g. "123451" */
   lastSix?: string;
+  /** TJK program number */
+  programNo?: number;
+  /** TJK start (gate) number — 'St' column */
+  gateNumber?: number;
+  /** 'DS' Tercihli Start */
+  preferredStart?: boolean;
+  scratched?: boolean;
 }
 
 export interface Trophy {
