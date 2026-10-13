@@ -122,7 +122,7 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
           {sugP && <div data-testid="order-suggestion-prob" className="text-xs"><b>%{pct(sugP.prob)}</b> tahmini isabet · {Number(sugP.costTL).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL</div>}
           {sugP && sugP.prob < 0.25 && <div data-testid="order-suggestion-note" className="text-[11px] text-emerald-900/80 italic">{LOW_PROB_NOTE_TR}</div>}
           {alt && (
-            <div data-testid="order-suggestion-alt" className="rounded-xl border border-emerald-300 bg-white p-2 text-xs text-emerald-950 flex flex-col gap-1">
+            <div data-testid="order-suggestion-alt" className="rounded-xl border border-emerald-300 bg-emerald-100 p-2 text-xs text-emerald-950 flex flex-col gap-1">
               <div><b>Daha olası alternatif: {BET_SPECS[alt.b as BetType].tr}</b> — {altTxt(alt.b, alt.s)}</div>
               <div><b>%{pct(alt.prob)}</b> tahmini isabet (%95 aralık %{pct(alt.ciLow)}–%{pct(alt.ciHigh)}) · {Number(alt.costTL).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL</div>
               <div><button data-testid="order-suggestion-alt-apply" disabled={busy} onClick={applyAlt} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-black disabled:opacity-50">Uygula ve simüle et</button></div>
