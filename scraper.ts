@@ -54,12 +54,8 @@ export async function fetchNews(countryCode: string = 'tr') {
     return kept.slice(0, 5).map((n, index) => ({ id: `news-${index}`, ...n }));
   } catch (error: any) {
     console.error("News scraping failed:", error.message);
-    // Return realistic fallback news instead of failing
-    return [
-      { id: "news-fb-1", title: "TPD CANLI AKTARIM KESİLDİ: ANKARA HİPODROMU", content: "Son yapılan ölçümlerde Ankara'daki şiddetli rüzgar nedeniyle 1000m startında telemetri sensörleri stabil değer vermiyor. Veriler interpolasyon yapılarak sunuluyor.", link: "#", date: new Date().toISOString() },
-      { id: "news-fb-2", title: "TJK AGF TABLOSUNDA SÜRPRİZ ARTIŞ", content: "Son ayak için yapılan bahislerde ciddi bir sürpriz oynanma hacmi var. Muhtemel oranlarda %45'lik ani bir düşüş yaşandı.", link: "#", date: new Date(Date.now() - 3600000).toISOString() },
-      { id: "news-fb-3", title: "UYARI: ZEMİN DEĞİŞİKLİĞİ", content: "Yağan yağmur sonrası Çim pistteki yarışlar Kum piste (Sentetik) alınmıştır. Atların kum orjinli performansları yeniden analiz ediliyor.", link: "#", date: new Date(Date.now() - 7200000).toISOString() }
-    ];
+    // No invented fallback items: return empty so the UI shows a neutral empty state.
+    return [];
   }
 }
 

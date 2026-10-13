@@ -148,6 +148,7 @@ export default function App() {
   const [apiJockeys, setApiJockeys] = useState<Jockey[]>([]);
   const [apiTracks, setApiTracks] = useState<any[]>([]);
   const [apiNews, setApiNews] = useState<any[]>([]);
+  const [newsLoaded, setNewsLoaded] = useState(false);
   const [newsCountry, setNewsCountry] = useState<string>("tr");
   const [apiRaces, setApiRaces] = useState<Race[]>([]);
   const [selectedRaceId, setSelectedRaceId] = useState<string | null>(null);
@@ -183,11 +184,13 @@ export default function App() {
   useEffect(() => {
     async function loadNews() {
       setApiNewsError(null);
+      setNewsLoaded(false);
       try {
         const newsRes = await axios.get(
           `/api/data/news?country=${newsCountry}`,
         );
-        setApiNews(newsRes.data || []);
+        setApiNews(Array.isArray(newsRes.data) ? newsRes.data : []);
+        setNewsLoaded(true);
       } catch (e: any) {
         console.error("Failed to load news", e);
         setApiNewsError(
@@ -195,6 +198,7 @@ export default function App() {
             "Gerçek haber servisi (RSS/API) engellendi veya 503 hatası.",
         );
         setApiNews([]);
+        setNewsLoaded(true);
         setSystemErrors((prev) => [
           ...prev,
           {
@@ -1172,7 +1176,9 @@ export default function App() {
                             ) : (
                               <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 text-center">
                                 <p className="text-xs text-gray-400">
-                                  Canlı kaynak aranıyor...
+                                  {newsLoaded
+                                    ? "Şu anda gösterilecek güncel haber yok."
+                                    : "Haberler yükleniyor..."}
                                 </p>
                               </div>
                             )}
