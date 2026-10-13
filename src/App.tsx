@@ -612,15 +612,15 @@ export default function App() {
                   Intelligence
                 </span>
               </h1>
-              <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 max-w-xl bg-[#1E293B] border-2 border-slate-600 px-2.5 sm:px-4 py-2.5 rounded-xl ml-0 sm:ml-4 text-white shadow-lg shadow-indigo-500/20">
-                <Trophy size={20} className="text-amber-400 shrink-0" />
+              <div className="flex items-center gap-1 sm:gap-3 min-w-0 flex-1 max-w-xl bg-[#1E293B] border-2 border-slate-600 px-1.5 sm:px-4 py-2 sm:py-2.5 rounded-xl ml-0 sm:ml-4 text-white shadow-lg shadow-indigo-500/20">
+                <Trophy size={20} className="hidden sm:block text-amber-400 shrink-0" />
                 <select
                   value={selectedRaceId || ""}
                   onChange={(e) => {
                     setSelectedRaceId(e.target.value);
                     setSelectedHorseId(null);
                   }}
-                  className="bg-transparent border-none text-sm sm:text-lg font-black text-white focus:ring-0 cursor-pointer outline-none w-full min-w-0 truncate tracking-wide"
+                  className="bg-transparent border-none text-xs sm:text-lg font-bold sm:font-black text-white focus:ring-0 cursor-pointer outline-none w-full min-w-0 truncate tracking-wide"
                 >
                   {apiRaces.map((race) => (
                     <option key={race.id} value={race.id} className="bg-[#1E293B] text-white font-bold py-2 text-base">
