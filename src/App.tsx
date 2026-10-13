@@ -32,6 +32,7 @@ import {
   AlertTriangle,
   X,
   LogIn,
+  LogOut,
 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { Horse, Jockey, Race } from "./types";
@@ -726,11 +727,13 @@ export default function App() {
                       // Land on public door so Google/Firebase login is available
                       setShowAuthModal(true);
                     }}
-                    className="flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-black transition-all shadow-sm whitespace-nowrap"
+                    data-testid="header-logout"
+                    className="flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-black transition-all shadow-sm whitespace-nowrap shrink-0"
                     aria-label={t("app.logout")}
                     title={t("app.logout")}
                   >
-                    {t("app.logout")}
+                    <LogOut size={14} className="sm:hidden" aria-hidden="true" />
+                    <span className="hidden sm:inline">{t("app.logout")}</span>
                   </button>
                 )}
                 {isAuthenticated ? (
