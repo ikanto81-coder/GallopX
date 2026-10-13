@@ -177,7 +177,7 @@ export function LandingPage({ onEnterApp }: Props) {
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-2xl font-black text-white">%87</div>
+                  <div className="text-2xl font-black text-white">{t('landing.hitRateValue')}</div>
                   <div className="text-[10px] text-gray-400 uppercase tracking-wider font-bold">{t('landing.hitRate')}</div>
                 </div>
               </div>

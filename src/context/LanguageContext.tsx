@@ -530,8 +530,9 @@ const translations: Translations = {
     'landing.heroJoinEarlyAccess': 'Erken Erişime Katıl',
     
     'landing.aiAnalysis': 'Yapay Zeka Analizi',
-    'landing.racesProcessed': '10,000+ Koşu İşlendi',
-    'landing.hitRate': 'İsabet Oranı',
+    'landing.racesProcessed': '365 koşuluk backtest · garanti değildir',
+    'landing.hitRateValue': '%29,6',
+    'landing.hitRate': '1. tercih kazanma (geçmiş)',
     
     'landing.advTitle': 'Sistemin Avantajları ve Algoritma',
     'landing.advDesc': 'Tahmine değil veriye güvenin. GallopX, at yarışı dünyasını tamamen analiz edilebilir istatistiksel bir temele oturtur.',
@@ -1130,8 +1131,9 @@ const translations: Translations = {
     'landing.heroJoinEarlyAccess': 'Join Early Access',
     
     'landing.aiAnalysis': 'AI Analysis',
-    'landing.racesProcessed': '10,000+ Races Processed',
-    'landing.hitRate': 'Hit Rate',
+    'landing.racesProcessed': '365-race backtest · no guarantee',
+    'landing.hitRateValue': '29.6%',
+    'landing.hitRate': 'Top pick won (past)',
     
     'landing.advTitle': 'Advantages of the System & Algorithm',
     'landing.advDesc': 'Trust data, not guesses. GallopX grounds the horse racing world on a fully analyzable statistical foundation.',
@@ -1730,8 +1732,9 @@ const translations: Translations = {
     'landing.heroJoinEarlyAccess': 'Únase al Acceso Anticipado',
     
     'landing.aiAnalysis': 'Análisis de IA',
-    'landing.racesProcessed': '10,000+ Carreras Procesadas',
-    'landing.hitRate': 'Tasa de Acierto',
+    'landing.racesProcessed': 'Backtest de 365 carreras · sin garantía',
+    'landing.hitRateValue': '29,6%',
+    'landing.hitRate': '1.ª elección ganó (pasado)',
     
     'landing.advTitle': 'Ventajas del Sistema y Algoritmo',
     'landing.advDesc': 'Confíe en los datos, no en suposiciones. GallopX fundamenta el mundo de las carreras de caballos en una base estadística totalmente analizable.',
