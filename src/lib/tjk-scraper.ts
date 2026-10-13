@@ -172,8 +172,11 @@ function parseAgf(text: string): number | undefined {
   return m ? safeFloat(m[1]) : undefined;
 }
 
+/** Equipment icons on TJK carry tooltip sentences like "Kulaklık takılacağını ifade eder." */
+const EQUIPMENT_TOOLTIP = /[^.]*ifade eder\.?/gi;
 function cleanHorseName(raw: string): string {
   return raw
+    .replace(EQUIPMENT_TOOLTIP, ' ')
     .replace(/\(\d+\)/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -319,8 +322,12 @@ function parseProgramHorseRow($: cheerio.CheerioAPI, row: any): ScrapedHorse | n
     };
   }
 
-  const link = nameCell.find('a').first();
-  const rawName = (link.attr('title') || link.text() || nameCell.text()).replace(/\s+/g, ' ').trim();
+  // Prefer the horse-detail link; equipment-icon anchors carry tooltip titles ("… ifade eder.").
+  const anchors = nameCell.find('a');
+  const horseLink = anchors.filter((_: number, el: any) => /AtId=|AtKosuBilgileri/i.test($(el).attr('href') || '')).first();
+  const link = horseLink.length ? horseLink : anchors.filter((_: number, el: any) => !/ifade eder/i.test($(el).attr('title') || '')).first();
+  const linkTitle = link.attr('title') && !/ifade eder/i.test(link.attr('title') || '') ? link.attr('title') : '';
+  const rawName = (linkTitle || link.text() || nameCell.text()).replace(/\s+/g, ' ').trim();
   const horseName = cleanHorseName(rawName);
   if (!horseName) return null;
 

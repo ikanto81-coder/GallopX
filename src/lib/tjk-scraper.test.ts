@@ -77,3 +77,16 @@ describe('country config filter', () => {
     expect(withCc.filter((t) => trackEnabled(t, { ENABLED_COUNTRIES: 'TR', ENABLED_TRACKS: '104' })).map((t) => t.sehirId).sort()).toEqual(['1', '104', '9']);
   });
 });
+
+describe('horse name: equipment tooltip anchors are not names', () => {
+  it('uses the AtId link and strips "… ifade eder." text', async () => {
+    const { parseCityHtml } = await import('./tjk-scraper');
+    const html = fx('tjk-adana-r1.html');
+    const base = parseCityHtml(html, 'Adana', '1');
+    const first = base[0].horses[0].horseName;
+    const injected = html.replace(/(<td[^>]*-AtAdi[^>]*>)/, '$1<a title="Kulaklık takılacağını ifade eder." class="x"><img/></a>Dilinin bağlanacağını ifade eder.');
+    const out = parseCityHtml(injected, 'Adana', '1');
+    expect(out[0].horses[0].horseName).toBe(first);
+    expect(out.flatMap((r) => r.horses).some((h) => /ifade eder/.test(h.horseName))).toBe(false);
+  });
+});
