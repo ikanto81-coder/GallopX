@@ -70,6 +70,7 @@ import premiumBacktestStats from './src/data/premium-backtest-stats.json';
 import engineBacktest from './src/data/engine-backtest.json';
 import { restLoad, marketProbs, formScore, parseLastSix, features, softmax, FORM_WEIGHTS, ENGINE_LABELS, type EngineId, type HistRun } from './src/lib/engines.js';
 import { BET_SPECS, STANDARD_BETS, PREMIUM_ONLY_BETS, PROB_LABEL_TR, simulateCoupon, optimizeForTarget, topVirtualCoupons, SINGLE_RACE_BETS, combinations as couponCombos, couponCost, unitPriceFor, type BetType, type Leg as CouponLeg } from './src/lib/coupon-prob.js';
+import { resolveMode, blendProbs, MODES, MOTORS, type MotorId } from './src/lib/analysis-modes.js';
 import couponCalibration from './src/data/coupon-calibration.json';
 import { BudgetStore, canCall, record as budgetRecord, LLM_MODEL, PRICE_PER_M, MONTHLY_LIMIT_USD, DAILY_CALL_CAP, COMMENTARY_LABEL_TR, COMMENTARY_UNAVAILABLE_TR, sanitizeCommentary, commentaryPrompt } from './src/lib/llm-budget.js';
 import { startAgfSnapshotScheduler, listSnapshots, readSnapshot, snapshotDir, istanbulParts } from './src/lib/agf-snapshot.js';
@@ -670,7 +671,8 @@ async function startServer() {
     const payload = applyTierLimits(await resolveDailyProgram(), req.tierInfo.tier);
     const race = payload.data.races.find((r: any) => r.id === req.params.raceId);
     if (!race) return res.status(404).json({ ok: false, error: 'race_not_found' });
-    const engine: EngineId = (['harville', 'agf', 'form'] as const).includes(req.query.engine) ? req.query.engine : 'harville';
+    const rm = resolveMode(true, req.query.mode ?? (req.query.engine ? 'basit' : undefined), req.query.engine === 'harville' && !req.query.mode ? undefined : req.query.engine);
+    const engine = rm.motor as any;
     const field = raceFieldInputs(payload, race);
     let rows: any[] = raceInsights(field, { trackType: race.trackType, distance: race.distance });
     const date = String(race.datetime || '').slice(0, 10).replace(/-/g, '');
@@ -678,13 +680,16 @@ async function startServer() {
     const mkt = marketProbs(live.map((h: any) => ({ agf: h.agf, gny: h.liveOdds })));
     const rest = new Map(live.map((h: any) => [h.id, restLoad(horseHistory(h.id), date, race.distance || null)]));
     if (engine !== 'harville') {
-      const p = engine === 'agf' ? mkt : softmax(live.map((h: any, i: number) => features('form', mkt[i], formScore(parseLastSix(h.lastSix)), null)), FORM_WEIGHTS);
+      const fp = softmax(live.map((h: any, i: number) => features('form', mkt[i], formScore(parseLastSix(h.lastSix)), null)), FORM_WEIGHTS);
+      const hv = new Map(rows.map((r) => [r.horseId, Number(r.winProb) || 0]));
+      const p = engine === 'agf' ? mkt : engine === 'form' ? fp : blendProbs(live.map((h: any) => hv.get(h.id) ?? 0), mkt, fp);
       const pm = new Map(live.map((h: any, i: number) => [h.id, p[i]]));
       const t3 = harvilleTop3(rows.map((r) => Number(pm.get(r.horseId) ?? 0)));
       rows = rows.map((r, i) => ({ ...r, winProb: pm.get(r.horseId) ?? 0, top3Prob: t3[i] })).sort((a, b) => b.winProb - a.winProb).map((r, i) => ({ ...r, rank: i + 1 }));
     }
     rows = rows.map((r) => ({ ...r, restLoad: rest.get(r.horseId) || null }));
-    res.json({ ok: true, raceId: race.id, source: payload.source, engine, engineLabel: ENGINE_LABELS[engine].tr, measured: (engineBacktest as any).engines[engine],
+    res.json({ ok: true, raceId: race.id, source: payload.source, engine, engineLabel: MOTORS[engine as MotorId].tr, measured: (engineBacktest as any).engines[engine] ?? null,
+      mode: { id: rm.mode, label: rm.tr, desc: rm.desc, sims: rm.sims, showRest: rm.showRest, showCommentary: rm.showCommentary, motor: rm.motor, motorLabel: MOTORS[rm.motor].tr, motorOverridden: rm.motorOverridden },
       restVerdict: (engineBacktest as any).rest.verdictTr, caveat: (engineBacktest as any).caveatTr, horses: rows });
   }));
   apiRouter.get("/premium/altili", safe(premiumGate), safe(async (req: any, res) => {
@@ -712,7 +717,7 @@ async function startServer() {
     }, coupon });
   }));
   // ---------- Coupon hit probability (Monte Carlo, Plackett–Luce/Harville) — tier split approved by Ismail 13.10.2026 ----------
-  const couponEngineLeg = (payload: any, race: any, engine: EngineId): CouponLeg & { names: Record<string, string> } => {
+  const couponEngineLeg = (payload: any, race: any, engine: MotorId): CouponLeg & { names: Record<string, string> } => {
     const field = raceFieldInputs(payload, race);
     const rows: any[] = raceInsights(field, { trackType: race.trackType, distance: race.distance }).filter((x: any) => !x.scratched);
     let probs = rows.map((r) => Number(r.winProb) || 0);
@@ -720,7 +725,8 @@ async function startServer() {
       const byId = new Map(field.map((h: any) => [h.id, h]));
       const live = rows.map((r) => byId.get(r.horseId) as any);
       const mkt = marketProbs(live.map((h: any) => ({ agf: h?.agf, gny: h?.liveOdds })));
-      probs = engine === 'agf' ? mkt : softmax(live.map((h: any, i: number) => features('form', mkt[i], formScore(parseLastSix(h?.lastSix)), null)), FORM_WEIGHTS);
+      const fp = softmax(live.map((h: any, i: number) => features('form', mkt[i], formScore(parseLastSix(h?.lastSix)), null)), FORM_WEIGHTS);
+      probs = engine === 'agf' ? mkt : engine === 'form' ? fp : blendProbs(probs, mkt, fp);
     }
     return { ids: rows.map((r) => r.horseId), probs, names: Object.fromEntries(rows.map((r) => [r.horseId, `${r.programNo ?? ''} ${r.horseName}`.trim()])) };
   };
@@ -737,13 +743,20 @@ async function startServer() {
     if (!spec) { res.status(400).json({ ok: false, error: 'bad_bet_type' }); return null; }
     const raceIds: string[] = Array.isArray(req.body?.raceIds) ? req.body.raceIds.map(String).slice(0, 7) : [];
     if (raceIds.length !== spec.legs) { res.status(400).json({ ok: false, error: 'bad_leg_count', need: spec.legs }); return null; }
-    const engine: EngineId = (['harville', 'agf', 'form'] as const).includes(req.body?.engine) ? req.body.engine : 'harville';
+    const rm = resolveMode(hasPremiumTools(t.tier), req.body?.mode, req.body?.engine);
+    const engine = rm.motor;
     const payload = applyTierLimits(await resolveDailyProgram(), t.tier);
     const races: any[] = raceIds.map((id) => payload.data.races.find((r: any) => r.id === id));
     if (races.some((r) => !r || r.locked)) { res.status(404).json({ ok: false, error: 'race_not_found' }); return null; }
     const legs = races.map((r: any) => couponEngineLeg(payload, r, engine));
-    return { bt, spec, engine, races, legs, hip: races[0].hippodromeId };
+    return { bt, spec, engine, rm, races, legs, hip: races[0].hippodromeId };
   };
+  apiRouter.get("/analysis/modes", safe(async (req: any, res: any) => {
+    const t = await resolveTier(req); const premium = hasPremiumTools(t.tier);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ ok: true, tier: t.tier, premium, fixed: premium ? null : resolveMode(false), modes: Object.values(MODES), motors: Object.entries(MOTORS).map(([id, m]) => ({ id, ...m })),
+      caveatTr: (engineBacktest as any).caveatTr, karmaNote: 'Karma motor ayrı olarak geriye dönük test edilmedi; bileşenlerinin ölçümleri tabloda.' });
+  }));
   apiRouter.get("/coupon/meta", safe(async (req: any, res: any) => {
     const t = await resolveTier(req);
     res.json({ ok: true, label: PROB_LABEL_TR, tier: t.tier, bets: Object.values(BET_SPECS).map((b) => ({ ...b, tier: PREMIUM_ONLY_BETS.includes(b.id) ? 'premium' : 'standard' })), tiers: couponTierProposal,
@@ -756,8 +769,8 @@ async function startServer() {
     const slots = q.spec.legs > 1 ? q.spec.legs : q.spec.positions;
     if (sel.length !== slots || sel.some((x) => !x.length)) return res.status(400).json({ ok: false, error: 'bad_selections', need: slots });
     const c = { betType: q.bt, sel };
-    const r = simulateCoupon(c, q.legs, 20000, 20261013);
-    res.json({ ok: true, label: PROB_LABEL_TR, betType: q.bt, betLabel: q.spec.tr, engine: q.engine, ...r, combinations: couponCombos(c), unitTL: unitPriceFor(q.bt, q.hip), costTL: couponCost(c, q.hip),
+    const r = simulateCoupon(c, q.legs, q.rm.sims, 20261013);
+    res.json({ ok: true, label: PROB_LABEL_TR, betType: q.bt, betLabel: q.spec.tr, engine: q.engine, mode: { id: q.rm.mode, label: q.rm.tr, motorLabel: MOTORS[q.rm.motor].tr, locked: q.rm.locked }, ...r, combinations: couponCombos(c), unitTL: unitPriceFor(q.bt, q.hip), costTL: couponCost(c, q.hip),
       assumptions: { sampling: 'Plackett–Luce (Harville) tam bitiş sırası örneklemesi; motor kazanma olasılıklarından', independence: q.spec.legs > 1 ? 'Ayaklar bağımsız varsayılır' : undefined, plase: q.bt === 'plase' ? '≤7 koşan: ilk 2, ≥8 koşan: ilk 3 (varsayım)' : undefined, ci: 'Wilson %95 (yalnız simülasyon hatası; model hatası dahil değil)' } });
   }));
   apiRouter.post("/coupon/target", safe(async (req: any, res: any) => {
@@ -766,19 +779,20 @@ async function startServer() {
     const target = Number(req.body?.target);
     if (![0.4, 0.5, 0.6].includes(target)) return res.status(400).json({ ok: false, error: 'bad_target' });
     const o = optimizeForTarget(q.bt, q.legs, target, { hippodromeId: q.hip, maxCostTL: 20000 });
-    res.json({ ok: true, label: PROB_LABEL_TR, betLabel: q.spec.tr, engine: q.engine, ...o, names: Object.assign({}, ...q.legs.map((l) => l.names)) });
+    res.json({ ok: true, label: PROB_LABEL_TR, betLabel: q.spec.tr, engine: q.engine, mode: { id: q.rm.mode, label: q.rm.tr, motorLabel: MOTORS[q.rm.motor].tr, locked: q.rm.locked }, ...o, names: Object.assign({}, ...q.legs.map((l) => l.names)) });
   }));
   apiRouter.get("/coupon/top/:raceId", safe(async (req: any, res: any) => {
     const t = await couponGate(req, res, null, false); if (!t) return;
-    const engine: EngineId = (['harville', 'agf', 'form'] as const).includes(req.query.engine) ? req.query.engine : 'harville';
+    const rm = resolveMode(hasPremiumTools(t.tier), req.query.mode, req.query.engine);
+    const engine = rm.motor;
     const k = Math.max(3, Math.min(5, Number(req.query.k) || 5));
     const payload = applyTierLimits(await resolveDailyProgram(), t.tier);
     const race: any = payload.data.races.find((r: any) => r.id === req.params.raceId);
     if (!race || race.locked) return res.status(404).json({ ok: false, error: 'race_not_found' });
     const leg = couponEngineLeg(payload, race, engine);
     const allowed = SINGLE_RACE_BETS.filter((b) => hasPremiumTools(t.tier) || !PREMIUM_ONLY_BETS.includes(b));
-    const lists = allowed.map((b) => ({ betType: b, betLabel: BET_SPECS[b].tr, coupons: topVirtualCoupons(leg, b, k, 20000, 20261013).map((c) => ({ ...c, costTL: unitPriceFor(b, race.hippodromeId), names: c.sel.map((x) => x.map((id) => leg.names[id] || id)) })) }));
-    res.json({ ok: true, label: PROB_LABEL_TR, raceId: race.id, engine, sims: 20000, lockedBets: SINGLE_RACE_BETS.filter((b) => !allowed.includes(b)), note: 'Sanal yarışlarda en sık tutan tek kombinasyonlu kuponlar (Monte Carlo).', lists });
+    const lists = allowed.map((b) => ({ betType: b, betLabel: BET_SPECS[b].tr, coupons: topVirtualCoupons(leg, b, k, rm.sims, 20261013).map((c) => ({ ...c, costTL: unitPriceFor(b, race.hippodromeId), names: c.sel.map((x) => x.map((id) => leg.names[id] || id)) })) }));
+    res.json({ ok: true, label: PROB_LABEL_TR, raceId: race.id, engine, mode: { id: rm.mode, label: rm.tr, motorLabel: MOTORS[rm.motor].tr, locked: rm.locked }, sims: rm.sims, lockedBets: SINGLE_RACE_BETS.filter((b) => !allowed.includes(b)), note: 'Sanal yarışlarda en sık tutan tek kombinasyonlu kuponlar (Monte Carlo).', lists });
   }));
   apiRouter.get("/coupon/calibration", safe(async (req: any, res: any) => {
     const t = await couponGate(req, res, null, false); if (!t) return;
@@ -801,6 +815,7 @@ async function startServer() {
   const serial = <T,>(fn: () => Promise<T>): Promise<T> => { const p = llmChain.then(fn, fn); llmChain = p.catch(() => {}); return p; };
   apiRouter.get("/premium/commentary/:raceId", safe(premiumGate), safe(async (req: any, res: any) => {
     res.setHeader('Cache-Control', 'private, no-store');
+    if (!resolveMode(true, req.query.mode).showCommentary) return res.status(403).json({ ok: false, error: 'mode_required', mode: 'derin', label: COMMENTARY_LABEL_TR, message: 'Yapay zekâ yorumu Derin araştırma modunda gösterilir' });
     const id = String(req.params.raceId).replace(/[^\w.-]/g, '_').slice(0, 120);
     const cacheFile = path.join(llmDir, 'commentary', id + '.json');
     const base = { label: COMMENTARY_LABEL_TR, model: LLM_MODEL };

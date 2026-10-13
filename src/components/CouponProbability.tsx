@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Calculator, Target, Loader2, Lock } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import type { Horse, Race } from '../types';
+import AnalysisModePicker from './AnalysisModePicker';
+import { getModePref, useModePref, modeQuery } from '../lib/mode-store';
 import { saveCoupon, requestWatch, takeTransfer } from '../lib/coupon-store';
 /** POST /api/coupon/probability; returns parsed json (ok false + error on refusal). */
 export async function requestCouponProb(body: { betType: string; raceIds: string[]; selections: string[][] }): Promise<any> {
-  try { const r = await fetch('/api/coupon/probability', { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify(body) }); return await r.json(); } catch { return { ok: false, error: 'network' }; }
+  try { const r = await fetch('/api/coupon/probability', { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify({ ...getModePref(), engine: getModePref().motor || undefined, ...body }) }); return await r.json(); } catch { return { ok: false, error: 'network' }; }
 }
 
 export const LABEL = 'Olasılık tahminidir, garanti değildir';
@@ -32,6 +34,8 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
   const bet = bets.find((b) => b.id === bt);
   const slots = bet ? (bet.legs > 1 ? bet.legs : bet.positions) : 1;
   const premium = tier === 'premium' || tier === 'admin';
+  const [pref] = useModePref();
+  useEffect(() => { setRes(null); setTgt(null); }, [pref.mode, pref.motor]);
   useEffect(() => { (async () => { try { const r = await fetch('/api/coupon/meta', { headers: await hdrs(), credentials: 'include' }); const j = await r.json(); setBets(j.bets || []); setTier(j.tier || 'guest'); } catch { /* */ } })(); }, []);
   useEffect(() => { (async () => { try { const r = await fetch('/api/coupon/calibration', { headers: await hdrs(), credentials: 'include' }); if (r.ok) setCal(await r.json()); } catch { /* */ } })(); }, [tier]);
   const pending = useRef<{ sel: string[][]; auto: boolean } | null>(null);
@@ -44,14 +48,14 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
     if (c && c.raceIds[0] === rid) { pending.current = { sel: c.selections, auto: true }; if (c.betType === bt) { setSel(c.selections); setAutoRun(true); pending.current = null; } else setBt(c.betType); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bets.length, legRaces[0]?.race?.id]);
-  useEffect(() => { (async () => { const rid = legRaces[0]?.race?.id; setTop(null); if (!rid) return; try { const r = await fetch(`/api/coupon/top/${encodeURIComponent(rid)}?k=5`, { headers: await hdrs(), credentials: 'include' }); setTop(await r.json()); } catch { /* */ } })(); }, [legRaces[0]?.race?.id, tier]);
+  useEffect(() => { (async () => { const rid = legRaces[0]?.race?.id; setTop(null); if (!rid) return; try { const r = await fetch(`/api/coupon/top/${encodeURIComponent(rid)}?k=5&${modeQuery(pref)}`, { headers: await hdrs(), credentials: 'include' }); setTop(await r.json()); } catch { /* */ } })(); }, [legRaces[0]?.race?.id, tier, pref.mode, pref.motor]);
   const slotHorses = (i: number) => (bet && bet.legs > 1 ? legRaces[i]?.horses : legRaces[0]?.horses) || [];
   const raceIds = useMemo(() => (bet ? (bet.legs > 1 ? legRaces.slice(0, bet.legs) : legRaces.slice(0, 1)).map((l) => l.race?.id).filter(Boolean) as string[] : []), [bet, legRaces]);
   const enoughLegs = !!bet && raceIds.length === bet.legs;
   const toggle = (i: number, id: string) => { setSel((s) => s.map((x, j) => (j === i ? (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]) : x))); setRes(null); };
   const call = async (path: string, body: any) => {
     setBusy(true); setErr(null);
-    try { const r = await fetch(path, { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify(body) }); const j = await r.json(); if (!j.ok) { setErr(errTr(j.error)); return null; } return j; }
+    try { const r = await fetch(path, { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify({ mode: pref.mode, engine: pref.motor || undefined, ...body }) }); const j = await r.json(); if (!j.ok) { setErr(errTr(j.error)); return null; } return j; }
     catch { setErr('Hesaplanamadı.'); return null; } finally { setBusy(false); }
   };
   const compute = async () => { const j = await call('/api/coupon/probability', { betType: bt, raceIds, selections: sel }); if (j) { setRes(j); saveCoupon({ betType: bt, raceIds, selections: sel }); } };
@@ -66,10 +70,13 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="font-black text-gray-900 text-xl flex items-center gap-2"><Calculator size={22} className="text-indigo-500" /> Kupon isabet olasılığı</h3>
-          <p className="text-sm text-gray-500">Seçtiğiniz kuponun tutma olasılığı, motor olasılıklarıyla 20.000 sanal yarış (Monte Carlo) üzerinden hesaplanır.</p>
+          <p className="text-sm text-gray-500">Seçtiğiniz kuponun tutma olasılığı, motor olasılıklarıyla sanal yarışlar (Monte Carlo) üzerinden hesaplanır; simülasyon sayısı analiz moduna bağlıdır.</p>
         </div>
         <span data-testid="prob-label" className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 shrink-0">{LABEL}</span>
       </div>
+      {tier !== 'guest' && tier !== 'free' && <AnalysisModePicker premium={premium} />}
+      {premium && pref.motor && pref.motor !== 'harville' && <p className="text-[11px] text-amber-700">Kalibrasyon tablosu İstatistik motoruyla ölçüldü; seçili motor için ayrıca ölçülmedi.</p>}
+      {premium && !pref.motor && pref.mode !== 'basit' && <p className="text-[11px] text-amber-700">Kalibrasyon tablosu İstatistik motoruyla ölçüldü; Karma için ayrıca ölçülmedi.</p>}
       <div className="flex flex-wrap gap-2" data-testid="bet-types">
         {bets.map((b) => (
           <button key={b.id} onClick={() => setBt(b.id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${bt === b.id ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-indigo-50 text-indigo-800 border-indigo-100'}`}>

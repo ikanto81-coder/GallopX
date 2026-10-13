@@ -448,7 +448,7 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
                               {typeof runner.winPercent === 'number' && <span className="opacity-60 font-mono">%{runner.winPercent.toFixed(1)}</span>}
                             </div>
                             {isRunning && (
-                              <div className="flex items-center gap-2 mt-0.5 pt-0.5 border-t border-black/10 w-full justify-between text-[8px] opacity-80 uppercase tracking-widest font-mono">
+                              <div data-testid="speed-line" className="hidden sm:flex items-center gap-2 mt-0.5 pt-0.5 border-t border-black/10 w-full justify-between text-[8px] opacity-80 uppercase tracking-widest font-mono">
                                 <span>{runner.liveSpeed ? runner.liveSpeed.toFixed(1) : '0.0'} km/h</span>
                                 <span>{runner.stridesSec ? runner.stridesSec.toFixed(2) : '0.00'} str/s</span>
                               </div>

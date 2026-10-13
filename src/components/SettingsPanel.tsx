@@ -1,3 +1,4 @@
+import AnalysisModePicker from './AnalysisModePicker';
 import { Settings2, Cpu, Globe, Moon, Shield, Save, Lock, Languages } from 'lucide-react';
 import { useState } from 'react';
 import { SubscriptionPlan } from '../types';
@@ -34,30 +35,16 @@ export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan, 
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* AI Motor Ayarları — admin only */}
-        <div className={`bg-white rounded-3xl border border-gray-200 p-6 shadow-sm ${!canEditAiMotor ? 'relative' : ''}`}>
+        {/* Analiz modu — Premium seçer, diğer paketler sabit Dengeli */}
+        <div className="bg-white rounded-3xl border border-gray-200 p-6 shadow-sm">
           <h3 className="text-lg font-black text-gray-900 mb-2 flex items-center gap-2">
             <Cpu className="text-indigo-500" size={20} />
             {t('settings.aiEngine')}
-            {!canEditAiMotor && <Lock size={16} className="text-gray-400" />}
+            {!canUsePremiumFeatures && <Lock size={16} className="text-gray-400" />}
           </h3>
-          {!canEditAiMotor && (
-            <p className="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2 mb-4">
-              AI motor ayarları yalnızca yönetici tarafından değiştirilebilir
-            </p>
-          )}
-          
-          <div className={`space-y-5 ${!canEditAiMotor ? 'opacity-60 pointer-events-none' : ''}`}>
-            <div>
-              <label className="block text-sm font-bold text-gray-700 mb-2">{t('settings.simulationAccuracy')}</label>
-              <select 
-                defaultValue={t('settings.balancedModel')} 
-                disabled={!canEditAiMotor}
-                className="w-full bg-gray-50 border border-gray-200 text-gray-900 text-sm rounded-xl focus:ring-indigo-500 focus:border-indigo-500 block p-3 font-medium disabled:cursor-not-allowed"
-              >
-                <option>{t('settings.balancedModel')}</option>
-              </select>
-            </div>
+          <div className="space-y-5">
+            <AnalysisModePicker premium={!!canUsePremiumFeatures} />
+            <p className="text-[11px] text-amber-700">Olasılık tahminidir, garanti değildir. Motorların geriye dönük test sonuçları Premium analiz kartında gösterilir.</p>
             <div>
               <label className="block text-sm font-bold text-gray-700 mb-2">{t('settings.riskFactors')}</label>
               <div className="space-y-2">
