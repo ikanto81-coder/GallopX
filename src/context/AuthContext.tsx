@@ -7,7 +7,7 @@ import React, {
   useCallback,
   useRef,
 } from 'react';
-import { apiUrl } from '../lib/api';
+import { apiUrl, setAdminToken } from '../lib/api';
 import {
   User,
   onAuthStateChanged,
@@ -204,7 +204,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           admin?: boolean;
           email?: string;
         };
+        if (!cancelled && !data?.ok) setAdminToken(null);
         if (!cancelled && data?.ok && data?.admin) {
+          isAdminRef.current = true;
           setIsAdmin(true);
           setAdminEmail(typeof data.email === 'string' ? data.email : null);
           setSubscriptionPlanState('premium');
@@ -224,6 +226,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [markReady]);
 
+
+  // Google sign-in admins (ADMIN_GOOGLE_EMAILS allowlist, verified server-side)
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const idToken = await user.getIdToken();
+        const res = await fetch(apiUrl('/api/auth/admin-session'), {
+          method: 'GET',
+          credentials: 'include',
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          admin?: boolean;
+          email?: string;
+          token?: string;
+        };
+        if (!cancelled && data?.ok && data?.admin) {
+          if (typeof data.token === 'string') setAdminToken(data.token);
+          isAdminRef.current = true;
+          setIsAdmin(true);
+          setAdminEmail(typeof data.email === 'string' ? data.email : user.email);
+          setSubscriptionPlanState('premium');
+          setSubscriptionExpiresAt(null);
+        }
+      } catch (e) {
+        console.warn('google admin check failed', e);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   // Complete Google redirect sign-in (popup-blocked fallback) on app load
   useEffect(() => {
@@ -393,6 +430,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ok?: boolean;
       email?: string;
       error?: string;
+      token?: string;
     };
     if (!res.ok || !data?.ok) {
       const err = new Error(data?.error || 'Admin login failed') as Error & {
@@ -401,6 +439,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       err.code = 'admin/invalid-credential';
       throw err;
     }
+    if (typeof data.token === 'string') setAdminToken(data.token);
     setIsAdmin(true);
     setAdminEmail(typeof data.email === 'string' ? data.email : email.trim());
     setSubscriptionPlanState('premium');
@@ -411,6 +450,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Clear admin first so UI drops isAdmin even if network/cookie clear is slow
     setIsAdmin(false);
     setAdminEmail(null);
+    setAdminToken(null);
     isAdminRef.current = false;
     setSubscriptionPlanState('free');
     setSubscriptionExpiresAt(null);

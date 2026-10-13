@@ -79,6 +79,7 @@ import {
   setAdminCookie,
   clearAdminCookie,
   readAdminSession,
+  isAdminGoogleEmail,
   getClientIp,
   checkAdminLoginRateLimit,
   recordAdminLoginFailure,
@@ -1882,7 +1883,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       clearAdminLoginRateLimit(ip);
       const token = createAdminToken(expectedEmail);
       setAdminCookie(res, token, req);
-      return res.json({ ok: true, admin: true, email: expectedEmail });
+      return res.json({ ok: true, admin: true, email: expectedEmail, token });
     } catch (e: any) {
       console.error("[auth/admin-login] error:", e);
       return res.status(500).json({ ok: false, error: "Admin login failed" });
@@ -1894,12 +1895,27 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     return res.json({ ok: true });
   });
 
-  apiRouter.get("/auth/admin-session", (req, res) => {
+  apiRouter.get("/auth/admin-session", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     const session = readAdminSession(req);
-    if (!session) {
-      return res.json({ ok: false });
+    if (session) {
+      return res.json({ ok: true, admin: true, email: session.email });
     }
-    return res.json({ ok: true, admin: true, email: session.email });
+    // Google sign-in admins: verified Firebase ID token + ADMIN_GOOGLE_EMAILS allowlist
+    const authHeader = req.headers.authorization || "";
+    const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (idToken) {
+      try {
+        const identity = await verifyFirebaseIdToken(idToken);
+        if (identity?.uid && isAdminGoogleEmail(identity.email)) {
+          const token = createAdminToken(String(identity.email).toLowerCase());
+          return res.json({ ok: true, admin: true, email: identity.email, token, via: "google" });
+        }
+      } catch (e) {
+        console.warn("[auth/admin-session] google check failed", (e as Error).message);
+      }
+    }
+    return res.json({ ok: false });
   });
 
   app.use("/api", apiRouter);
