@@ -13,13 +13,22 @@ describe('risky copy removed', () => {
 describe('package texts: no undelivered promises / no Lifetime', () => {
   it('LanguageContext + SubscriptionPanel + legal contain none of the removed promises', () => {
     const { readFileSync } = require('fs');
-    const files = ['src/context/LanguageContext.tsx', 'src/components/SubscriptionPanel.tsx', 'src/lib/legal/content.ts', 'index.html'];
+    const files = ['src/context/LanguageContext.tsx', 'src/components/SubscriptionPanel.tsx', 'src/components/SettingsPanel.tsx', 'src/components/PremiumUpsellBanner.tsx', 'src/App.tsx', 'src/lib/legal/content.ts', 'index.html'];
     const banned = [/Derin Öğrenme V2 Motoru/, /Deep Learning V2 Engine/, /varyans düşüşü uyar/i, /variance drop alert/i, /yorgunluk endeksi/i, /fatigue index/i,
       /B2B Analitik API Erişimi/, /B2B Analytics API Access/, /Hızlı analiz modu/, /Fast analysis mode/i, /\+1 Ay Hediye/, /6 Ay Hediye/, /Months? Free!/i,
-      /Ömür Boyu/, /Lifetime Premium/i, /de por vida/i, /sub\.lifetime/, /Derin Öğrenme Algoritmaları/, /Deep Learning Algorithms/, /kas tonusu/];
+      /Ömür Boyu/, /Lifetime Premium/i, /de por vida/i, /sub\.lifetime/, /Derin Öğrenme Algoritmaları/, /Deep Learning Algorithms/, /kas tonusu/,
+      /Varyans Düşüşü/i, /notifFavor/, /daha derin analiz/i, /deeper analysis/i, /análisis más profundo/i, /[Dd]erin öğrenme motoru/, /Deep-learning engine/i, /deep learning/i, /gelişmiş uyarılar/i, /advanced alerts/i, /alertas avanzadas/i];
     for (const f of files) {
       const src = readFileSync(f, 'utf8');
       for (const b of banned) expect({ f, hit: b.test(src) ? String(b) : null }).toEqual({ f, hit: null });
     }
+  });
+});
+
+describe('ads: Auto ads script not loaded from app code', () => {
+  it('App.tsx does not call ensureAdSenseScript', () => {
+    const { readFileSync } = require('fs');
+    expect(readFileSync('src/App.tsx', 'utf8')).not.toMatch(/ensureAdSenseScript/);
+    expect(readFileSync('src/components/legal/CookieConsent.tsx', 'utf8')).not.toMatch(/ensureAdSenseScript/);
   });
 });

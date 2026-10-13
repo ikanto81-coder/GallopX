@@ -180,17 +180,7 @@ export default function App() {
     }
   }, [selectedRaceId, apiRaces, apiTracks]);
 
-  // AdSense Auto ads: only for free/guest non-admin users. The server's /api/adsense-config
-  // returns no client id for paid tiers/admin (verified token), so paid users never load the script.
-  useEffect(() => {
-    if (isAdmin || subscriptionPlan !== "free") return;
-    let cancelled = false;
-    import("./lib/adsense").then(async ({ getAdSenseConfig, ensureAdSenseScript }) => {
-      const cfg = await getAdSenseConfig();
-      if (!cancelled && cfg?.clientId) await ensureAdSenseScript(cfg.clientId);
-    });
-    return () => { cancelled = true; };
-  }, [isAdmin, subscriptionPlan, user?.uid]);
+  // AdSense Auto ads intentionally NOT loaded (fixed slots will come with slot IDs).
 
   // Fetch contextual news
   useEffect(() => {

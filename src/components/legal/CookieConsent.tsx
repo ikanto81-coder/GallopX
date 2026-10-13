@@ -4,7 +4,7 @@ import {
   getAdSenseConfig,
   getAdConsent,
   setAdConsent,
-  ensureAdSenseScript,
+
 } from '../../lib/adsense';
 
 /**
@@ -35,7 +35,7 @@ export function CookieConsent() {
   const choose = (accepted: boolean) => {
     setAdConsent(accepted);
     setVisible(false);
-    if (accepted && clientId) void ensureAdSenseScript(clientId);
+    // Script is loaded only by a rendered AdSlot (needs slot IDs); no Auto ads.
   };
 
   return (

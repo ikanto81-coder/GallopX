@@ -1,4 +1,4 @@
-import { Settings2, Bell, Cpu, Globe, Moon, Shield, Save, Lock, Languages } from 'lucide-react';
+import { Settings2, Cpu, Globe, Moon, Shield, Save, Lock, Languages } from 'lucide-react';
 import { useState } from 'react';
 import { SubscriptionPlan } from '../types';
 import { useLanguage } from '../context/LanguageContext';
@@ -66,49 +66,6 @@ export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan, 
                   <span className="text-sm font-medium text-gray-700 flex items-center gap-1">{t('settings.weatherFactor')} {!canEditAiMotor && <Lock size={12} />}</span>
                 </label>
               </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Bildirimler */}
-        <div className="bg-white rounded-3xl border border-gray-200 p-6 shadow-sm">
-          <h3 className="text-lg font-black text-gray-900 mb-6 flex items-center gap-2">
-            <Bell className="text-rose-500" size={20} />
-            {t('settings.notificationsTitle')}
-          </h3>
-          
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-3 bg-gray-50 rounded-xl border border-gray-100">
-              <div>
-                <span className="block text-sm font-bold text-gray-800">{t('settings.notifRaceStart')}</span>
-                <span className="block text-xs font-medium text-gray-500 mt-0.5">{t('settings.notifRaceStart.desc')}</span>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input type="checkbox" value="" className="sr-only peer" defaultChecked />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
-              </label>
-            </div>
-            
-            <div className="flex items-center justify-between p-3 bg-gray-50 rounded-xl border border-gray-100">
-              <div>
-                <span className="block text-sm font-bold text-gray-800">{t('settings.notifNews')}</span>
-                <span className="block text-xs font-medium text-gray-500 mt-0.5">{t('settings.notifNews.desc')}</span>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input type="checkbox" value="" className="sr-only peer" defaultChecked />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-rose-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-500"></div>
-              </label>
-            </div>
-
-            <div className={`flex items-center justify-between p-3 bg-gray-50 rounded-xl border border-gray-100 ${!isPremium ? 'opacity-50 relative overflow-hidden' : ''}`}>
-              <div>
-                <span className="block text-sm font-bold text-gray-800 flex items-center gap-1">{t('settings.notifFavor')} {!isPremium && <Lock size={12} />}</span>
-                <span className="block text-xs font-medium text-gray-500 mt-0.5">{t('settings.notifFavor.desc')}</span>
-              </div>
-              <label className={`relative inline-flex items-center ${isPremium ? 'cursor-pointer' : 'cursor-not-allowed'}`}>
-                <input type="checkbox" value="" disabled={!isPremium} className="sr-only peer" />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
-              </label>
             </div>
           </div>
         </div>
