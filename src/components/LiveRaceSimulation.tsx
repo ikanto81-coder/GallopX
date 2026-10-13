@@ -441,7 +441,7 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
                           style={{ left: `${leftPos}%` }}
                         >
                           {/* Forma/Etiket */}
-                          <div className={`px-2 py-0.5 rounded shadow flex flex-col items-center gap-0.5 text-[10px] font-black absolute right-full mr-1 top-1/2 -translate-y-1/2 z-0 whitespace-nowrap max-w-[46vw] sm:max-w-none overflow-hidden opacity-100 ${idx === 0 ? 'bg-amber-400 text-amber-900 border border-amber-300' : 'bg-white text-gray-800 border border-gray-200'}`}>
+                          <div className={`px-2 py-0.5 rounded shadow flex flex-col items-center gap-0.5 text-[10px] font-black absolute ${leftPos < 45 ? 'left-full ml-1' : 'right-full mr-1'} top-1/2 -translate-y-1/2 z-0 whitespace-nowrap max-w-[46vw] sm:max-w-none overflow-hidden opacity-100 ${idx === 0 ? 'bg-amber-400 text-amber-900 border border-amber-300' : 'bg-white text-gray-800 border border-gray-200'}`}>
                             <div className="flex items-center gap-1.5">
                               <span className={`w-3.5 h-3.5 rounded flex items-center justify-center text-[9px] text-white ${runner.color.split(' ')[0]}`}>{idx + 1}</span>
                               <span>{runner.name}</span>
