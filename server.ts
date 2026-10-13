@@ -114,6 +114,8 @@ function getPublicAppUrl(): string {
   return raw.replace(/\/+$/, "");
 }
 
+const SPA_ROUTES = new Set<string>(["/analiz", "/agf-analizi", "/sanal-kupon", ...LEGAL_PAGES.map((p) => p.path)]);
+
 const PUBLIC_SITEMAP_PATHS: { path: string; changefreq: string; priority: string }[] = [
   { path: "/", changefreq: "daily", priority: "1.0" },
   { path: "/analiz", changefreq: "weekly", priority: "0.9" },
@@ -1937,7 +1939,9 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     app.use(blockServerArtifacts());
     app.use(express.static(distPath, { index: false, dotfiles: "ignore" }));
     app.get("*", (req, res) => {
-      sendInjectedIndex(res, distPath, req.path);
+      const p = req.path.replace(/\/+$/, "") || "/";
+      if (SPA_ROUTES.has(p)) return sendInjectedIndex(res, distPath, req.path);
+      res.status(404).set("X-Robots-Tag", "noindex").sendFile(path.join(distPath, "404.html"));
     });
   }
 

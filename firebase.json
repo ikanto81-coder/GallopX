@@ -10,7 +10,7 @@
     ],
     "rewrites": [
       {
-        "source": "**",
+        "regex": "^/(analiz|agf-analizi|sanal-kupon|kvkk|gizlilik|cerez-politikasi|kullanim-kosullari|iade-iptal|mesafeli-satis|hakkimizda|iletisim)/?$",
         "destination": "/index.html"
       }
     ]
