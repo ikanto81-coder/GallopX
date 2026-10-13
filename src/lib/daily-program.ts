@@ -19,6 +19,7 @@ import {
   TURKEY_RACES,
 } from '../data/internationalData.js';
 import { MVP_TURKEY_ONLY } from './features.js';
+import { SwrCache } from './swr-cache.js';
 
 /** Active static datasets — Turkey-only when MVP flag is on */
 const ACTIVE_HIPPODROMES = MVP_TURKEY_ONLY ? TURKEY_HIPPODROMES : HIPPODROMES;
@@ -396,16 +397,38 @@ export function softCalibrateFromResults(
   }
 }
 
-let programCache: { at: number; payload: DailyProgramPayload } | null = null;
-const PROGRAM_CACHE_MS = 60_000;
+/** Istanbul calendar date — cache key so yesterday's program is never served after midnight. */
+export function programDateKey(d = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(d);
+}
+
+/** Live program/AGF: fresh 60s; demo fallback 15s so TJK recovery shows quickly. Stale window 10 min. */
+export const PROGRAM_TTL_MS = 60_000;
+export const PROGRAM_DEMO_TTL_MS = 15_000;
+export const PROGRAM_STALE_MS = 10 * 60_000;
+
+const programCache = new SwrCache<DailyProgramPayload>({
+  ttlMs: (p) => (p.source === 'demo' ? PROGRAM_DEMO_TTL_MS : PROGRAM_TTL_MS),
+  staleMs: PROGRAM_STALE_MS,
+  maxEntries: 4,
+});
 
 export async function resolveDailyProgram(): Promise<DailyProgramPayload> {
-  if (programCache && Date.now() - programCache.at < PROGRAM_CACHE_MS) {
-    return programCache.payload;
-  }
-  const payload = await resolveDailyProgramUncached();
-  programCache = { at: Date.now(), payload };
-  return payload;
+  return programCache.get(programDateKey(), resolveDailyProgramUncached);
+}
+
+let prewarmTimer: ReturnType<typeof setInterval> | null = null;
+/** Background prewarm of today's program so user requests hit warm cache. */
+export function startDailyProgramPrewarm(intervalMs = PROGRAM_TTL_MS - 5_000): void {
+  if (prewarmTimer) return;
+  const tick = () => {
+    const key = programDateKey();
+    const age = programCache.peekAge(key);
+    if (age === null || age >= intervalMs) void programCache.refresh(key, resolveDailyProgramUncached);
+  };
+  tick();
+  prewarmTimer = setInterval(tick, Math.max(5_000, Math.floor(intervalMs / 2)));
+  (prewarmTimer as any).unref?.();
 }
 
 async function resolveDailyProgramUncached(): Promise<DailyProgramPayload> {

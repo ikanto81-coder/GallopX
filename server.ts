@@ -63,7 +63,7 @@ import {
   TURKEY_JOCKEYS,
   TURKEY_RACES,
 } from './src/data/internationalData.js';
-import { resolveDailyProgram } from './src/lib/daily-program.js';
+import { resolveDailyProgram, startDailyProgramPrewarm } from './src/lib/daily-program.js';
 import { geminiFallbackAnalysis } from './src/utils/simulationEngine.js';
 import {
   MVP_TURKEY_ONLY,
@@ -832,6 +832,13 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       res.status(500).json({ error: "Failed to generate horses", source: 'demo' });
     }
   });
+
+  // Program-backed data: browser/CDN may reuse 30s, then serve stale up to 60s while revalidating.
+  const programCacheHeaders = (_req: any, res: any, next: any) => {
+    res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60, stale-if-error=600");
+    next();
+  };
+  apiRouter.use(["/data/horses", "/data/races", "/data/tracks"], programCacheHeaders);
 
   // Endpoints
   apiRouter.get("/data/horses", async (_req, res) => {
@@ -1965,6 +1972,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     });
   }
 
+  if (process.env.PROGRAM_PREWARM !== "0" && process.env.NODE_ENV !== "test") startDailyProgramPrewarm();
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
