@@ -153,11 +153,10 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
 
   useEffect(() => {
     if (!watchPending || runners.length === 0 || isRunning) return;
-    setWatchPending(false);
-    const id = window.setTimeout(() => startRace(), 900);
+    const id = window.setTimeout(() => { setWatchPending(false); startRace(); }, 1200);
     return () => window.clearTimeout(id);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watchPending, runners.length]);
+  }, [watchPending, runners.length, isRunning]);
 
   const startRace = () => {
     if (runners.length === 0) return;
