@@ -441,7 +441,7 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
                           style={{ left: `${leftPos}%` }}
                         >
                           {/* Forma/Etiket */}
-                          <div className={`px-2 py-0.5 rounded shadow flex flex-col items-center gap-0.5 text-[10px] font-black absolute -top-12 whitespace-nowrap opacity-100 ${idx === 0 ? 'bg-amber-400 text-amber-900 border border-amber-300' : 'bg-white text-gray-800 border border-gray-200'}`}>
+                          <div className={`px-2 py-0.5 rounded shadow flex flex-col items-center gap-0.5 text-[10px] font-black absolute -top-12 z-0 whitespace-nowrap opacity-100 ${idx === 0 ? 'bg-amber-400 text-amber-900 border border-amber-300' : 'bg-white text-gray-800 border border-gray-200'}`}>
                             <div className="flex items-center gap-1.5">
                               <span className={`w-3.5 h-3.5 rounded flex items-center justify-center text-[9px] text-white ${runner.color.split(' ')[0]}`}>{idx + 1}</span>
                               <span>{runner.name}</span>
@@ -457,8 +457,8 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
                           </div>
 
                           {/* At belirteci (gerçekçi sprite, Muybridge 1878 PD; sağa = koşu yönü) */}
-                          <div className="relative" data-testid="runner-horse">
-                             <RealHorse id={runner.id} silk={silkHex(runner.color)} number={runner.programNo ?? idx + 1} running={isRunning} size={64} />
+                          <div className="relative z-10" data-testid="runner-horse">
+                             <RealHorse id={runner.id} silk={silkHex(runner.color)} number={runner.programNo ?? idx + 1} running={isRunning} size={runners.length > 10 ? 44 : 52} />
                              {/* Gölge */}
                              <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-16 h-2 bg-black/40 blur-[3px] rounded-[100%] z-0"></div>
 
