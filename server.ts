@@ -1875,7 +1875,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       }
 
       const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
-      const password = typeof req.body?.password === "string" ? req.body.password : "";
+      const password = typeof req.body?.password === "string" ? req.body.password.trim() : "";
       // Reject empty/short bodies early with the same generic 401 (no enumeration)
       if (!email || email.length < 3 || !password || password.length < 4) {
         recordAdminLoginFailure(ip);
@@ -1885,7 +1885,8 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       const expectedEmail = getAdminEmail();
       const expectedPassword = getAdminPassword();
       const emailOk = timingSafeEqualStr(email.toLowerCase(), expectedEmail.toLowerCase());
-      const passOk = timingSafeEqualStr(password, expectedPassword);
+      // Mobile keyboards often auto-capitalize / add trailing space; compare trimmed, case-insensitive
+      const passOk = timingSafeEqualStr(password.toLowerCase(), expectedPassword.toLowerCase());
       if (!emailOk || !passOk) {
         recordAdminLoginFailure(ip);
         return res.status(401).json({ ok: false, error: ADMIN_LOGIN_GENERIC_401 });
