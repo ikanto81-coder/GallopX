@@ -33,6 +33,8 @@ interface Runner {
   color: string;
   finishTime?: number;
   aiScore?: number;
+  /** motor kazanma % (gösterim) */
+  winPercent?: number;
   liveSpeed?: number;
   stridesSec?: number;
 }
@@ -106,26 +108,30 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
       chaosSeed: seed,
     };
 
-    const field = scoreField(horses.slice(0, 8), ctx);
+    // TÜM koşan atlar (eskiden ilk 8) — sıralama motorun kazanma olasılığına (winProb) göre
+    const field = scoreField(horses, ctx);
     const byId = new Map(field.map((s) => [s.horseId, s]));
     const ordered = horses
-      .slice(0, 8)
       .map((h) => ({ horse: h, score: byId.get(h.id)! }))
-      .filter((x) => x.score)
-      .sort((a, b) => b.score.rawScore - a.score.rawScore);
+      .filter((x) => x.score && !x.score.scratched)
+      .sort((a, b) => b.score.winProb - a.score.winProb || b.score.rawScore - a.score.rawScore);
+    const maxP = Math.max(1e-9, ordered[0]?.score.winProb ?? 1);
+    // Görsel skor (0–100): kazanma olasılığıyla monoton → ön-sıralama ve hız winProb sırasını izler
+    const visual = (p: number) => 20 + 70 * (p / maxP);
 
-    const maxScore = ordered[0]?.score.rawScore ?? 100;
-    const minScore = ordered[ordered.length - 1]?.score.rawScore ?? 1;
+    const maxScore = visual(ordered[0]?.score.winProb ?? 1);
+    const minScore = visual(ordered[ordered.length - 1]?.score.winProb ?? 0);
 
     setRunners(
       ordered.map(({ horse: h, score }, i) => ({
         id: h.id,
         name: h.name,
         jockeyName: h.jockey,
-        speed: speedFromScores(score.rawScore, minScore, maxScore, seed, h.id),
+        speed: speedFromScores(visual(score.winProb), minScore, maxScore, seed, h.id),
         progress: 0,
         color: COLORS[i % COLORS.length],
-        aiScore: score.rawScore,
+        aiScore: visual(score.winProb),
+        winPercent: score.winPercent,
       })),
     );
   };
@@ -403,7 +409,7 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
                     const leftPos = 5 + (progressVal * 0.9); // max 95%
                     
                     return (
-                      <div key={runner.id} className="relative h-14 flex items-center group">
+                      <div key={runner.id} data-testid="sim-runner" className={`relative ${runners.length > 10 ? 'h-12' : 'h-14'} flex items-center group`}>
                         
                         {/* At ve Jokey Container */}
                         <div 
@@ -415,6 +421,7 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
                             <div className="flex items-center gap-1.5">
                               <span className={`w-3.5 h-3.5 rounded flex items-center justify-center text-[9px] text-white ${runner.color.split(' ')[0]}`}>{idx + 1}</span>
                               <span>{runner.name}</span>
+                              {typeof runner.winPercent === 'number' && <span className="opacity-60 font-mono">%{runner.winPercent.toFixed(1)}</span>}
                             </div>
                             {isRunning && (
                               <div className="flex items-center gap-2 mt-0.5 pt-0.5 border-t border-black/10 w-full justify-between text-[8px] opacity-80 uppercase tracking-widest font-mono">
