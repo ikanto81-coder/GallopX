@@ -18,6 +18,8 @@ import {
   getRedirectResult,
   GoogleAuthProvider,
   signOut as firebaseSignOut,
+  sendEmailVerification,
+  sendPasswordResetEmail,
 } from 'firebase/auth';
 import {
   doc,
@@ -48,6 +50,7 @@ interface AuthContextValue {
   setSubscriptionPlan: (plan: SubscriptionPlan) => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   loginAdmin: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -392,7 +395,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback(async (email: string, password: string) => {
-    await createUserWithEmailAndPassword(auth, email, password);
+    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    // Verification mail (Turkish template). Never block signup on mail failure.
+    try {
+      auth.languageCode = 'tr';
+      await sendEmailVerification(cred.user);
+    } catch (e) {
+      console.warn('sendEmailVerification failed', e);
+    }
+  }, []);
+
+  const resetPassword = useCallback(async (email: string) => {
+    auth.languageCode = 'tr';
+    await sendPasswordResetEmail(auth, email);
   }, []);
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
@@ -514,6 +529,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSubscriptionPlan,
         login,
         register,
+        resetPassword,
         loginWithGoogle,
         loginAdmin,
         logout,

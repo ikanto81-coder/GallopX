@@ -331,7 +331,10 @@ export default function App() {
       enterApp({ welcome: false, upsell: false });
       return;
     }
-    if (pendingEnterAfterAuth.current) {
+    // Auth completed while the auth modal was open (e.g. opened from landing
+    // without ?enter=1): onSuccess sets the ref only after this effect ran,
+    // so also treat an open modal as intent to enter the app.
+    if (pendingEnterAfterAuth.current || showAuthModal) {
       pendingEnterAfterAuth.current = false;
       wasAuthenticated.current = true;
       enterApp({

@@ -13,7 +13,7 @@ interface Props {
 }
 
 export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }: Props) {
-  const { login, register, loginWithGoogle, loginAdmin, authError } = useAuth();
+  const { login, register, resetPassword, loginWithGoogle, loginAdmin, authError } = useAuth();
   const { t } = useLanguage();
   const [mode, setMode] = useState<'login' | 'register' | 'admin'>(initialMode);
   const [email, setEmail] = useState('');
@@ -21,6 +21,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showEmailForm, setShowEmailForm] = useState(false);
+  const [info, setInfo] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -28,6 +29,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
       setShowEmailForm(false);
       setEmail('');
       setPassword('');
+      setInfo(null);
       // Keep / seed context authError (e.g. getRedirectResult) so user can see it
       setError(authError);
     }
@@ -49,6 +51,8 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
         'Bu site adresi Firebase yetkili domain listesinde değil. Google girişi için 72.62.165.94 Firebase Console → Authentication → Settings → Authorized domains listesine eklenmeli.'
       );
     }
+    if (code.includes('too-many-requests')) return t('auth.error.tooMany');
+    if (code.includes('missing-password')) return t('auth.error.missingPassword');
     if (code.includes('popup-blocked')) return t('auth.error.popupBlocked');
     if (code.includes('popup-closed-by-user')) return t('auth.error.popupClosed');
     if (code.includes('network-request-failed') || code.includes('network')) {
@@ -58,12 +62,19 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
     if (typeof e?.message === 'string' && e.message.includes('yetkili domain')) {
       return e.message;
     }
+    // Raw Firebase messages are English/technical ("Firebase: Error (auth/...)"): never show them
+    if (code.startsWith('auth/') || (typeof e?.message === 'string' && e.message.startsWith('Firebase:'))) {
+      console.warn('auth error', code || e?.message);
+      return t('auth.error.generic');
+    }
     return e?.message || t('auth.error.generic');
   };
 
   const finishSuccess = () => {
-    onSuccess?.();
+    // Close first: the parent's onClose clears the "enter app" intent while it
+    // still sees a stale logged-out state; onSuccess must run after to re-set it.
     onClose();
+    onSuccess?.();
   };
 
   const handleSubmit = async (ev: FormEvent) => {
@@ -87,6 +98,28 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
       } else {
         setError(mapError(e));
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleForgot = async () => {
+    setError(null);
+    setInfo(null);
+    const addr = email.trim();
+    if (!addr) {
+      setError(t('auth.reset.needEmail'));
+      return;
+    }
+    setBusy(true);
+    try {
+      await resetPassword(addr);
+      setInfo(t('auth.reset.sent'));
+    } catch (e: any) {
+      const code = e?.code || '';
+      // Don't reveal whether the account exists
+      if (code.includes('user-not-found')) setInfo(t('auth.reset.sent'));
+      else setError(mapError(e));
     } finally {
       setBusy(false);
     }
@@ -222,6 +255,16 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
                     ? t('auth.login')
                     : t('auth.register')}
               </button>
+              {mode === 'login' && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleForgot}
+                  className="w-full text-center text-xs font-bold text-indigo-500 hover:underline disabled:opacity-60"
+                >
+                  {t('auth.forgot')}
+                </button>
+              )}
             </form>
           ) : (
             <button
@@ -235,6 +278,11 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
             </button>
           )}
 
+          {info && (
+            <div className="text-sm font-medium text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-900/20 border border-emerald-100 dark:border-emerald-900/40 rounded-xl px-3 py-2">
+              {info}
+            </div>
+          )}
           {error && (
             <div className="text-sm font-medium text-red-600 bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-900/40 rounded-xl px-3 py-2">
               {error}
