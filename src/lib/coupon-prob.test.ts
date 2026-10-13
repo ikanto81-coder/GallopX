@@ -46,3 +46,17 @@ describe('cost + optimizer', () => {
   });
   it('wilson interval sane', () => { const [a, b] = wilson(50, 100); expect(a).toBeLessThan(0.5); expect(b).toBeGreaterThan(0.5); });
 });
+import { couponFromOrder, topVirtualCoupons } from './coupon-prob';
+describe('collider integration', () => {
+  it('builds coupons from a finishing order', () => {
+    expect(couponFromOrder('uclu', ['a', 'b', 'c', 'd'])).toEqual([['a'], ['b'], ['c']]);
+    expect(couponFromOrder('ikili', ['a', 'b'])).toEqual([['a', 'b']]);
+    expect(couponFromOrder('g6', ['a'])).toBeNull();
+  });
+  it('top virtual coupons match analytic for ganyan / sıralı ikili', () => {
+    const t = topVirtualCoupons(L, 'ganyan', 3, 40000); expect(t[0].sel).toEqual([['h0']]); expect(Math.abs(t[0].prob - 0.35)).toBeLessThan(0.01);
+    const s = topVirtualCoupons(L, 'sirali_ikili', 3, 40000); expect(s[0].sel).toEqual([['h0'], ['h1']]);
+    expect(Math.abs(s[0].prob - analyticProb({ betType: 'sirali_ikili', sel: s[0].sel }, [L])!)).toBeLessThan(0.01);
+    expect(topVirtualCoupons(L, 'plase', 3)[0].costTL).toBe(1);
+  });
+});

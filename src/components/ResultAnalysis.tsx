@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Calculator } from 'lucide-react';
-import { couponForRace, type StoredCoupon } from '../lib/coupon-store';
-import { hitsSingle, BET_SPECS, type BetType } from '../lib/coupon-prob';
+import { couponForRace, transferToSimulator, type StoredCoupon } from '../lib/coupon-store';
+import { hitsSingle, BET_SPECS, couponFromOrder, SINGLE_RACE_BETS, type BetType } from '../lib/coupon-prob';
 import { requestCouponProb, errTr, pct, LABEL } from './CouponProbability';
 
 /** 'Sonuç analizi': after a race simulation, the user's coupon hit probability (MC, same engine, tier rules). */
@@ -10,6 +10,15 @@ export function ResultAnalysis({ raceId, simOrder }: { raceId?: string; simOrder
   const [res, setRes] = useState<any>(null);
   useEffect(() => { const f = () => setCoupon(couponForRace(raceId)); f(); window.addEventListener('gx-coupon', f); return () => window.removeEventListener('gx-coupon', f); }, [raceId]);
   useEffect(() => { setRes(null); if (!coupon) return; let off = false; requestCouponProb(coupon).then((j) => { if (!off) setRes(j); }); return () => { off = true; }; }, [coupon]);
+  const [bbt, setBbt] = useState<BetType>('sirali_ikili');
+  const [built, setBuilt] = useState<any>(null);
+  useEffect(() => { setBuilt(null); }, [simOrder.join(','), bbt]);
+  const build = async () => {
+    const sel = couponFromOrder(bbt, simOrder); if (!sel || !raceId) return;
+    setBuilt({ loading: true });
+    const j = await requestCouponProb({ betType: bbt, raceIds: [raceId], selections: sel });
+    setBuilt({ ...j, sel });
+  };
   const spec = coupon ? BET_SPECS[coupon.betType as BetType] : null;
   const simHit = coupon && spec ? (spec.legs > 1 ? (coupon.selections[0] || []).includes(simOrder[0]) : hitsSingle(coupon.betType as BetType, coupon.selections, simOrder, simOrder.length)) : null;
   return (
@@ -28,6 +37,24 @@ export function ResultAnalysis({ raceId, simOrder }: { raceId?: string; simOrder
           {res && !res.ok && <div className="text-rose-700">{errTr(res.error)}</div>}
         </div>
       )}
+      <div data-testid="order-coupon" className="mt-4 pt-3 border-t border-indigo-200 flex flex-col gap-2">
+        <div className="font-black">Bu sıralamayla kupon yap</div>
+        <div className="flex flex-wrap items-center gap-2">
+          <select data-testid="order-bet" value={bbt} onChange={(e) => setBbt(e.target.value as BetType)} className="rounded-lg border border-indigo-300 bg-white text-indigo-950 text-xs font-bold px-2 py-1.5 dark:bg-slate-700 dark:text-slate-100">
+            {SINGLE_RACE_BETS.map((b) => <option key={b} value={b}>{BET_SPECS[b].tr} · {BET_SPECS[b].unitTL.toLocaleString('tr-TR')} TL</option>)}
+          </select>
+          <button data-testid="order-build" onClick={build} disabled={!raceId || simOrder.length < 2} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-black disabled:opacity-50">Bu sıralamayla kupon yap</button>
+        </div>
+        {built?.loading && <div>Hesaplanıyor…</div>}
+        {built && !built.loading && built.ok && (
+          <div data-testid="order-result" className="flex flex-col gap-1">
+            <div>Sanal sıralama: <b>{built.sel.map((x: string[]) => x.length).join('-')}</b> · {BET_SPECS[bbt].tr} · {built.combinations} kombinasyon · <b>{Number(built.costTL).toLocaleString('tr-TR')} TL</b></div>
+            <div>Tahmini isabet olasılığı: <b className="text-indigo-700 text-base">%{pct(built.prob)}</b> <span className="text-xs font-medium text-indigo-800">(%95 aralık %{pct(built.ciLow)}–%{pct(built.ciHigh)}, {built.sims.toLocaleString('tr-TR')} simülasyon)</span></div>
+            <button data-testid="order-transfer" onClick={() => transferToSimulator({ betType: bbt, raceIds: [raceId!], selections: built.sel })} className="self-start px-3 py-1.5 rounded-lg border border-indigo-400 text-indigo-800 text-xs font-black bg-white dark:bg-slate-700 dark:text-slate-100">Kupon simülatörüne aktar →</button>
+          </div>
+        )}
+        {built && !built.loading && !built.ok && <div className="text-rose-700">{errTr(built.error)}</div>}
+      </div>
     </div>
   );
 }

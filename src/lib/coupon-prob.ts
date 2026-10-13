@@ -155,3 +155,41 @@ export function optimizeForTarget(betType: BetType, legs: Leg[], target: number,
   const final = simulateCoupon({ betType, sel }, legs, 20000, 4242);
   return { betType, sel, combinations: combinations({ betType, sel }), unitTL: unitPriceFor(betType, opts.hippodromeId), costTL: cost(sel), target, reached: final.prob >= target, ...final };
 }
+
+/** Selections built from a (virtual) finishing order for a single-race bet type. */
+export function couponFromOrder(bt: BetType, order: string[]): string[][] | null {
+  const o = order;
+  switch (bt) {
+    case 'ganyan': case 'plase': return o[0] ? [[o[0]]] : null;
+    case 'ikili': case 'plase_ikili': return o.length >= 2 ? [[o[0], o[1]]] : null;
+    case 'sirali_ikili': return o.length >= 2 ? [[o[0]], [o[1]]] : null;
+    case 'uclu': return o.length >= 3 ? [[o[0]], [o[1]], [o[2]]] : null;
+    case 'tabela': return o.length >= 4 ? [[o[0]], [o[1]], [o[2]], [o[3]]] : null;
+    default: return null;
+  }
+}
+export const SINGLE_RACE_BETS: BetType[] = ['ganyan', 'plase', 'ikili', 'sirali_ikili', 'plase_ikili', 'uclu', 'tabela'];
+
+/**
+ * Most frequent single-combination coupons across `sims` virtual races (Plackett–Luce): top-k per bet type.
+ * prob = share of virtual races in which that 1-combination coupon hits.
+ */
+export function topVirtualCoupons(leg: Leg, bt: BetType, k = 5, sims = 20000, seed = 31337) {
+  const rng = createRng(seed); const P = norm(leg.probs); const n = leg.ids.length;
+  const depth = bt === 'plase' ? placeDepth(n) : bt === 'plase_ikili' ? 3 : Math.max(2, BET_SPECS[bt].positions);
+  const cnt = new Map<string, number>();
+  const inc = (key: string) => cnt.set(key, (cnt.get(key) || 0) + 1);
+  for (let s = 0; s < sims; s++) {
+    const o = sampleOrder(P, rng, depth).map((i) => leg.ids[i]);
+    if (bt === 'ganyan') inc(o[0]);
+    else if (bt === 'plase') o.slice(0, depth).forEach(inc);
+    else if (bt === 'ikili') inc([o[0], o[1]].sort().join('|'));
+    else if (bt === 'plase_ikili') { const t = o.slice(0, 3); for (let i = 0; i < t.length; i++) for (let j = i + 1; j < t.length; j++) inc([t[i], t[j]].sort().join('|')); }
+    else inc(o.slice(0, BET_SPECS[bt].positions).join('>'));
+  }
+  return [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, k).map(([key, c]) => {
+    const ids = key.split(/[|>]/); const sel = key.includes('>') ? ids.map((x) => [x]) : [ids];
+    const [lo, hi] = wilson(c, sims);
+    return { betType: bt, sel, prob: c / sims, ciLow: lo, ciHigh: hi, sims, combinations: 1, costTL: unitPriceFor(bt) };
+  });
+}

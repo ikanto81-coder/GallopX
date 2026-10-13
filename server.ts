@@ -69,7 +69,7 @@ import { raceInsights, optimizeAltili, altiliUnitPrice, harvilleTop3 } from './s
 import premiumBacktestStats from './src/data/premium-backtest-stats.json';
 import engineBacktest from './src/data/engine-backtest.json';
 import { restLoad, marketProbs, formScore, parseLastSix, features, softmax, FORM_WEIGHTS, ENGINE_LABELS, type EngineId, type HistRun } from './src/lib/engines.js';
-import { BET_SPECS, STANDARD_BETS, PREMIUM_ONLY_BETS, PROB_LABEL_TR, simulateCoupon, optimizeForTarget, combinations as couponCombos, couponCost, unitPriceFor, type BetType, type Leg as CouponLeg } from './src/lib/coupon-prob.js';
+import { BET_SPECS, STANDARD_BETS, PREMIUM_ONLY_BETS, PROB_LABEL_TR, simulateCoupon, optimizeForTarget, topVirtualCoupons, SINGLE_RACE_BETS, combinations as couponCombos, couponCost, unitPriceFor, type BetType, type Leg as CouponLeg } from './src/lib/coupon-prob.js';
 import couponCalibration from './src/data/coupon-calibration.json';
 import { BudgetStore, canCall, record as budgetRecord, LLM_MODEL, PRICE_PER_M, MONTHLY_LIMIT_USD, DAILY_CALL_CAP, COMMENTARY_LABEL_TR, COMMENTARY_UNAVAILABLE_TR, sanitizeCommentary, commentaryPrompt } from './src/lib/llm-budget.js';
 import { startAgfSnapshotScheduler, listSnapshots, readSnapshot, snapshotDir, istanbulParts } from './src/lib/agf-snapshot.js';
@@ -767,6 +767,18 @@ async function startServer() {
     if (![0.4, 0.5, 0.6].includes(target)) return res.status(400).json({ ok: false, error: 'bad_target' });
     const o = optimizeForTarget(q.bt, q.legs, target, { hippodromeId: q.hip, maxCostTL: 20000 });
     res.json({ ok: true, label: PROB_LABEL_TR, betLabel: q.spec.tr, engine: q.engine, ...o, names: Object.assign({}, ...q.legs.map((l) => l.names)) });
+  }));
+  apiRouter.get("/coupon/top/:raceId", safe(async (req: any, res: any) => {
+    const t = await couponGate(req, res, null, false); if (!t) return;
+    const engine: EngineId = (['harville', 'agf', 'form'] as const).includes(req.query.engine) ? req.query.engine : 'harville';
+    const k = Math.max(3, Math.min(5, Number(req.query.k) || 5));
+    const payload = applyTierLimits(await resolveDailyProgram(), t.tier);
+    const race: any = payload.data.races.find((r: any) => r.id === req.params.raceId);
+    if (!race || race.locked) return res.status(404).json({ ok: false, error: 'race_not_found' });
+    const leg = couponEngineLeg(payload, race, engine);
+    const allowed = SINGLE_RACE_BETS.filter((b) => hasPremiumTools(t.tier) || !PREMIUM_ONLY_BETS.includes(b));
+    const lists = allowed.map((b) => ({ betType: b, betLabel: BET_SPECS[b].tr, coupons: topVirtualCoupons(leg, b, k, 20000, 20261013).map((c) => ({ ...c, costTL: unitPriceFor(b, race.hippodromeId), names: c.sel.map((x) => x.map((id) => leg.names[id] || id)) })) }));
+    res.json({ ok: true, label: PROB_LABEL_TR, raceId: race.id, engine, sims: 20000, lockedBets: SINGLE_RACE_BETS.filter((b) => !allowed.includes(b)), note: 'Sanal yarışlarda en sık tutan tek kombinasyonlu kuponlar (Monte Carlo).', lists });
   }));
   apiRouter.get("/coupon/calibration", safe(async (req: any, res: any) => {
     const t = await couponGate(req, res, null, false); if (!t) return;

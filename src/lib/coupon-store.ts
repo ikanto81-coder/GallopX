@@ -12,3 +12,11 @@ export function couponForRace(raceId?: string | null): StoredCoupon | null {
 export function betTypeForLegs(n: number): string | null {
   return n === 1 ? 'ganyan' : n === 2 ? 'cifte' : n >= 3 && n <= 7 ? `g${n}` : null;
 }
+/** Navigate between app tabs (App listens). */
+export function navigateTab(tab: string) { try { window.dispatchEvent(new CustomEvent('gx-nav', { detail: tab })); } catch { /* */ } }
+/** Simulator → collider: race this coupon (raceId of leg 1). */
+export function requestWatch(c: Omit<StoredCoupon, 'savedAt'>) { saveCoupon(c); try { sessionStorage.setItem('gx_watch', c.raceIds[0]); } catch { /* */ } navigateTab('live'); }
+export function takeWatch(raceId?: string | null): boolean { try { if (raceId && sessionStorage.getItem('gx_watch') === raceId) { sessionStorage.removeItem('gx_watch'); return true; } } catch { /* */ } return false; }
+/** Collider → simulator: load this coupon into the simulator panel. */
+export function transferToSimulator(c: Omit<StoredCoupon, 'savedAt'>) { saveCoupon(c); try { sessionStorage.setItem('gx_transfer', '1'); } catch { /* */ } navigateTab('tickets'); }
+export function takeTransfer(): StoredCoupon | null { try { if (sessionStorage.getItem('gx_transfer')) { sessionStorage.removeItem('gx_transfer'); return JSON.parse(localStorage.getItem(KEY) || 'null'); } } catch { /* */ } return null; }

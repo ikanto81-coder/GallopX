@@ -358,6 +358,11 @@ export default function App() {
   }, [currentHorses, statFilterModal, t]);
 
   useEffect(() => {
+    const f = (e: Event) => { const tab = (e as CustomEvent).detail; if (typeof tab === 'string') { setActiveTab(tab); try { window.scrollTo({ top: 0 }); } catch { /* */ } } };
+    window.addEventListener('gx-nav', f); return () => window.removeEventListener('gx-nav', f);
+  }, []);
+
+  useEffect(() => {
     if (isDarkMode) {
       document.documentElement.classList.add("dark");
     } else {
