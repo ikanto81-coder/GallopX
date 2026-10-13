@@ -65,8 +65,11 @@ import {
 } from './src/data/internationalData.js';
 import { resolveDailyProgram, startDailyProgramPrewarm } from './src/lib/daily-program.js';
 import { resolveTier, applyTierLimits, hasPremiumTools, hasFullRaceDetail, isAdFree, tierCountries, raceLockedForTier } from './src/lib/tier-access.js';
-import { raceInsights, optimizeAltili, altiliUnitPrice } from './src/utils/premiumInsights.js';
+import { raceInsights, optimizeAltili, altiliUnitPrice, harvilleTop3 } from './src/utils/premiumInsights.js';
 import premiumBacktestStats from './src/data/premium-backtest-stats.json';
+import engineBacktest from './src/data/engine-backtest.json';
+import { restLoad, marketProbs, formScore, parseLastSix, features, softmax, FORM_WEIGHTS, ENGINE_LABELS, type EngineId, type HistRun } from './src/lib/engines.js';
+import { BudgetStore, canCall, record as budgetRecord, LLM_MODEL, PRICE_PER_M, MONTHLY_LIMIT_USD, DAILY_CALL_CAP, COMMENTARY_LABEL_TR, COMMENTARY_UNAVAILABLE_TR, sanitizeCommentary, commentaryPrompt } from './src/lib/llm-budget.js';
 import { startAgfSnapshotScheduler, listSnapshots, readSnapshot, snapshotDir, istanbulParts } from './src/lib/agf-snapshot.js';
 import { evaluateAlerts, addFavorite, mergeAlerts, alertMessageTr, ALERT_MIN_MORNING_AGF, ALERT_MIN_ABS_DROP, ALERT_MIN_REL_DROP, ALERT_DISCLAIMER_TR, MAX_FAVORITES, type AlertDoc } from './src/lib/agf-alerts.js';
 import { getFirebaseAdmin as fbAdminApp, loadFirebaseAdmin as fbLoadAdmin, resolveFirestore as fbResolveFirestore } from './src/lib/stripe-billing.js';
@@ -642,6 +645,11 @@ async function startServer() {
     next();
   };
   const safe = (fn: any) => (req: any, res: any, next: any) => Promise.resolve(fn(req, res, next)).catch((e: any) => { if (!res.headersSent) res.status(500).json({ ok: false, error: e?.message || 'error' }); });
+  // Rest/load history (TJK results backfill on volume: <data>/history/runs.json, keyed by TJK AtId)
+  const histFile = process.env.HISTORY_FILE || (process.env.AGF_SNAPSHOT_DIR ? path.join(path.dirname(process.env.AGF_SNAPSHOT_DIR), 'history', 'runs.json') : '');
+  let histRuns: Record<string, HistRun[]> = {};
+  try { if (histFile) histRuns = JSON.parse(fs.readFileSync(histFile, 'utf8')).runs || {}; } catch {}
+  const horseHistory = (horseId: string): HistRun[] => histRuns[String(horseId).replace(/^tjk_h_/, '')] || [];
   const raceFieldInputs = (payload: any, race: any) => {
     const byId = new Map(payload.data.horses.map((h: any) => [h.id, h]));
     return (race.horseIds || []).map((id: string) => byId.get(id)).filter(Boolean);
@@ -660,8 +668,22 @@ async function startServer() {
     const payload = applyTierLimits(await resolveDailyProgram(), req.tierInfo.tier);
     const race = payload.data.races.find((r: any) => r.id === req.params.raceId);
     if (!race) return res.status(404).json({ ok: false, error: 'race_not_found' });
-    const rows = raceInsights(raceFieldInputs(payload, race), { trackType: race.trackType, distance: race.distance });
-    res.json({ ok: true, raceId: race.id, source: payload.source, model: 'engine winProb (AGF+ganyan market-first) + Harville top-3', horses: rows });
+    const engine: EngineId = (['harville', 'agf', 'form'] as const).includes(req.query.engine) ? req.query.engine : 'harville';
+    const field = raceFieldInputs(payload, race);
+    let rows: any[] = raceInsights(field, { trackType: race.trackType, distance: race.distance });
+    const date = String(race.datetime || '').slice(0, 10).replace(/-/g, '');
+    const live = field.filter((h: any) => !h.scratched);
+    const mkt = marketProbs(live.map((h: any) => ({ agf: h.agf, gny: h.liveOdds })));
+    const rest = new Map(live.map((h: any) => [h.id, restLoad(horseHistory(h.id), date, race.distance || null)]));
+    if (engine !== 'harville') {
+      const p = engine === 'agf' ? mkt : softmax(live.map((h: any, i: number) => features('form', mkt[i], formScore(parseLastSix(h.lastSix)), null)), FORM_WEIGHTS);
+      const pm = new Map(live.map((h: any, i: number) => [h.id, p[i]]));
+      const t3 = harvilleTop3(rows.map((r) => Number(pm.get(r.horseId) ?? 0)));
+      rows = rows.map((r, i) => ({ ...r, winProb: pm.get(r.horseId) ?? 0, top3Prob: t3[i] })).sort((a, b) => b.winProb - a.winProb).map((r, i) => ({ ...r, rank: i + 1 }));
+    }
+    rows = rows.map((r) => ({ ...r, restLoad: rest.get(r.horseId) || null }));
+    res.json({ ok: true, raceId: race.id, source: payload.source, engine, engineLabel: ENGINE_LABELS[engine].tr, measured: (engineBacktest as any).engines[engine],
+      restVerdict: (engineBacktest as any).rest.verdictTr, caveat: (engineBacktest as any).caveatTr, horses: rows });
   }));
   apiRouter.get("/premium/altili", safe(premiumGate), safe(async (req: any, res) => {
     const payload = applyTierLimits(await resolveDailyProgram(), req.tierInfo.tier);
@@ -689,6 +711,55 @@ async function startServer() {
   }));
   apiRouter.get("/premium/stats", safe(premiumGate), (_req, res) => {
     res.json({ ok: true, scope: 'TR', scopeNote: 'Yalnızca Türkiye koşuları (yabancı sonuçlar toplanmıyor).', stats: premiumBacktestStats });
+  });
+
+  apiRouter.get("/premium/engines", safe(premiumGate), (_req, res) => {
+    res.json({ ok: true, engines: (Object.keys(ENGINE_LABELS) as EngineId[]).map((id) => ({ id, ...ENGINE_LABELS[id], measured: (engineBacktest as any).engines[id] })), backtest: engineBacktest });
+  });
+
+  // ---------- Premium LLM race commentary (Gemini, cached per race, HARD monthly $ limit) ----------
+  const llmDir = process.env.LLM_DATA_DIR || (process.env.AGF_SNAPSHOT_DIR ? path.join(path.dirname(process.env.AGF_SNAPSHOT_DIR), 'llm') : path.join(process.cwd(), '.llm'));
+  const budget = new BudgetStore(path.join(llmDir, 'budget.json'));
+  let llmChain: Promise<any> = Promise.resolve();
+  const serial = <T,>(fn: () => Promise<T>): Promise<T> => { const p = llmChain.then(fn, fn); llmChain = p.catch(() => {}); return p; };
+  apiRouter.get("/premium/commentary/:raceId", safe(premiumGate), safe(async (req: any, res: any) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const id = String(req.params.raceId).replace(/[^\w.-]/g, '_').slice(0, 120);
+    const cacheFile = path.join(llmDir, 'commentary', id + '.json');
+    const base = { label: COMMENTARY_LABEL_TR, model: LLM_MODEL };
+    try { const c = JSON.parse(fs.readFileSync(cacheFile, 'utf8')); return res.json({ ok: true, cached: true, ...base, text: c.text, createdAt: c.createdAt }); } catch {}
+    const payload = applyTierLimits(await resolveDailyProgram(), req.tierInfo.tier);
+    const race = payload.data.races.find((r: any) => r.id === req.params.raceId);
+    if (!race) return res.status(404).json({ ok: false, error: 'race_not_found' });
+    const key = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+    const out = await serial(async () => {
+      try { const c = JSON.parse(fs.readFileSync(cacheFile, 'utf8')); return { ok: true, cached: true, text: c.text }; } catch {}
+      if (!key) return { ok: false, reason: 'no_key' };
+      const st = budget.load();
+      const g = canCall(st);
+      if (!g.ok) return { ok: false, reason: (g as any).reason };
+      const date = String(race.datetime || '').slice(0, 10).replace(/-/g, '');
+      const field = raceFieldInputs(payload, race).filter((h: any) => !h.scratched);
+      const prompt = commentaryPrompt(race, field.map((h: any) => { const r = restLoad(horseHistory(h.id), date, race.distance || null); return { name: h.name, jockey: h.jockey, weight: h.weight, agf: h.agf, lastSix: h.lastSix, rest: r.daysSinceLast != null ? `son koşudan ${r.daysSinceLast} gün` : '' }; }));
+      const { GoogleGenAI } = await import('@google/genai');
+      const ai = new GoogleGenAI({ apiKey: key });
+      let resp: any;
+      try { resp = await ai.models.generateContent({ model: LLM_MODEL, contents: prompt, config: { maxOutputTokens: 400, temperature: 0.4 } }); }
+      catch (e: any) { budget.save(budgetRecord(st, undefined)); return { ok: false, reason: 'llm_error' }; } // failed call charged worst-case
+      budget.save(budgetRecord(st, resp?.usageMetadata));
+      const text = sanitizeCommentary(resp?.text || '');
+      if (!text) return { ok: false, reason: 'rejected_by_guard' };
+      fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+      fs.writeFileSync(cacheFile, JSON.stringify({ text, createdAt: new Date().toISOString(), model: LLM_MODEL }));
+      return { ok: true, cached: false, text };
+    });
+    if (!out.ok) return res.json({ ok: false, ...base, reason: out.reason, message: out.reason === 'monthly_limit' ? COMMENTARY_UNAVAILABLE_TR : out.reason === 'daily_cap' ? 'Yorum bugün için kullanılamıyor' : 'Yorum şu an kullanılamıyor' });
+    res.json({ ...base, ...out });
+  }));
+  apiRouter.get("/premium/commentary-budget", safe(premiumGate), (req: any, res) => {
+    if (req.tierInfo.tier !== 'admin') return res.status(403).json({ ok: false });
+    const s = budget.load();
+    res.json({ ok: true, ...s, limitUsd: MONTHLY_LIMIT_USD, dailyCap: DAILY_CALL_CAP, model: LLM_MODEL, pricePerM: PRICE_PER_M, priceSource: 'https://ai.google.dev/gemini-api/docs/pricing', keyConfigured: !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) });
   });
 
   // ---------- Premium AGF-drop alerts (market signal; in-app notification center) ----------

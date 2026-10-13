@@ -37,6 +37,18 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
   const [favs, setFavs] = useState<Set<string>>(new Set());
   const [favErr, setFavErr] = useState<string | null>(null);
   const [alertsOk, setAlertsOk] = useState(false);
+  const [engine, setEngine] = useState<'harville' | 'agf' | 'form'>('harville');
+  const [engines, setEngines] = useState<any>(null);
+  const [meta, setMeta] = useState<any>(null);
+  const [comment, setComment] = useState<any>(null);
+  const [commentLoading, setCommentLoading] = useState(false);
+  useEffect(() => { setComment(null); }, [raceId]);
+  const loadComment = async () => {
+    if (!raceId) return; setCommentLoading(true);
+    try { const r = await fetch(`/api/premium/commentary/${encodeURIComponent(raceId)}`, { headers: await premiumHeaders(), credentials: 'include' }); setComment(await r.json()); }
+    catch { setComment({ ok: false, message: 'Yorum şu an kullanılamıyor', label: 'Yapay zekâ yorumu, tahmin garantisi değildir' }); }
+    finally { setCommentLoading(false); }
+  };
   const foreign = String(country || 'TR').toUpperCase() !== 'TR';
 
   useEffect(() => {
@@ -71,17 +83,19 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
     setState('loading');
     (async () => {
       const h = await premiumHeaders();
-      const r = await fetch(`/api/premium/race/${encodeURIComponent(raceId)}`, { headers: h, credentials: 'include' });
+      const r = await fetch(`/api/premium/race/${encodeURIComponent(raceId)}?engine=${engine}`, { headers: h, credentials: 'include' });
       if (off) return;
       if (r.status === 401 || r.status === 403) return setState('locked');
       if (!r.ok) return setState('error');
-      setRows((await r.json()).horses || []);
+      const j = await r.json();
+      setRows(j.horses || []); setMeta(j);
+      if (!engines) { const e = await fetch('/api/premium/engines', { headers: h, credentials: 'include' }); if (!off && e.ok) setEngines(await e.json()); }
       setState('ok');
       const s = await fetch('/api/premium/stats', { headers: h, credentials: 'include' });
       if (!off && s.ok) setStats((await s.json()).stats);
     })().catch(() => !off && setState('error'));
     return () => { off = true; };
-  }, [raceId]);
+  }, [raceId, engine]);
 
   const runCoupon = async () => {
     setCouponErr(null);
@@ -114,11 +128,27 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
     <div data-testid="premium-insights" className="mb-6 p-4 sm:p-5 rounded-3xl border border-indigo-100 bg-white shadow-sm">
       <div className="flex items-center gap-2 font-black text-gray-900 mb-1"><Crown size={16} className="text-amber-500" /> {t('premium.title')}</div>
       <p className="text-xs text-gray-500 mb-3 break-words">{t('premium.method')}</p>
+      {engines && (
+        <div data-testid="engine-selector" className="mb-3">
+          <div className="text-xs font-bold text-gray-700 mb-1">Motor seçimi · ölçülen sonuçlar (TR, ayrılmış test günleri {engines.backtest.period.test.replace(/(\d{4})(\d{2})(\d{2})/g, '$3.$2.$1')}, {engines.backtest.testRaces} koşu)</div>
+          <div className="overflow-x-auto"><table className="w-full text-[11px] min-w-[420px]">
+            <thead><tr className="text-gray-400 text-left"><th className="px-1"></th><th className="px-1">Motor</th><th className="px-1 text-right">1. tercih kazandı</th><th className="px-1 text-right">1. tercih ilk 3</th><th className="px-1 text-right">log-loss ↓</th></tr></thead>
+            <tbody>{engines.engines.map((e: any) => (
+              <tr key={e.id} className={`border-t border-gray-50 cursor-pointer ${engine === e.id ? 'bg-indigo-50 font-bold' : ''}`} onClick={() => setEngine(e.id)} data-testid={`engine-${e.id}`}>
+                <td className="px-1"><input type="radio" readOnly checked={engine === e.id} /></td><td className="px-1" title={e.desc}>{e.tr}</td>
+                <td className="px-1 text-right">%{e.measured.top1WinPct}</td><td className="px-1 text-right">%{e.measured.top1InTop3Pct}</td><td className="px-1 text-right">{e.measured.logLoss}</td>
+              </tr>))}
+              <tr className="border-t border-gray-50 text-gray-400"><td></td><td className="px-1">Rastgele (karşılaştırma)</td><td className="px-1 text-right">%{engines.backtest.engines.random.top1WinPct}</td><td className="px-1 text-right">%{engines.backtest.engines.random.top1InTop3Pct}</td><td className="px-1 text-right">{engines.backtest.engines.random.logLoss}</td></tr>
+            </tbody></table></div>
+          <p className="text-[11px] text-amber-700 mt-1 break-words">{engines.backtest.caveatTr} Motorlar arasındaki farklar bu örnekte küçüktür.</p>
+        </div>
+      )}
       <div className="overflow-x-auto -mx-1">
         <table className="w-full text-sm min-w-[420px]">
           <thead><tr className="text-[10px] uppercase tracking-wider text-gray-400 text-left">
             <th className="px-1 py-1">#</th><th className="px-1">{t('premium.col.horse')}</th><th className="px-1">St</th>
             <th className="px-1 text-right">{t('premium.col.win')}</th><th className="px-1 text-right">{t('premium.col.top3')}</th>
+            <th className="px-1 text-right" title="Dinlenme / yük: son koşudan gün · son 30 günde koşu · mesafe değişimi">Dinlenme</th>
             {alertsOk && <th className="px-1 text-center" title={t('alerts.follow')}>★</th>}
           </tr></thead>
           <tbody>
@@ -129,6 +159,7 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
                 <td className="px-1 text-gray-500">{r.gateNumber ?? '–'}</td>
                 <td className="px-1 text-right font-bold text-indigo-700">%{pct(r.winProb)}</td>
                 <td className="px-1 text-right text-gray-700">%{pct(r.top3Prob)}</td>
+                <td className="px-1 text-right text-[11px] text-gray-500" data-testid="rest-cell">{r.restLoad?.daysSinceLast != null ? `${r.restLoad.daysSinceLast}g · ${r.restLoad.runs30}k${r.restLoad.distanceChangeM ? ` · ${r.restLoad.distanceChangeM > 0 ? '+' : ''}${r.restLoad.distanceChangeM}m` : ''}` : '–'}</td>
                 {alertsOk && (
                   <td className="px-1 text-center">
                     <button data-testid="fav-toggle" aria-label={t('alerts.follow')} title={t('alerts.follow')} onClick={() => toggleFav(r.horseId)} disabled={r.scratched}>
@@ -146,6 +177,15 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
         <p data-testid="alerts-explainer" className="mt-2 text-[11px] text-gray-500 break-words">★ {t('alerts.explainer')}</p>
       )}
       {favErr && <p className="text-xs text-red-600 mt-1">{favErr}</p>}
+      <p data-testid="rest-note" className="mt-2 text-[11px] text-gray-500 break-words"><b>Dinlenme / yük göstergesi</b> (g = son koşudan gün, k = son 30 günde koşu, m = mesafe değişimi; idman verisi yok): {meta?.restVerdict}</p>
+      <div data-testid="ai-commentary" className="mt-4 p-3 rounded-2xl bg-gray-50 border border-gray-100">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-black text-gray-800">Yapay zekâ yorumu</span>
+          {!comment && <button data-testid="ai-commentary-load" onClick={loadComment} disabled={commentLoading} className="px-3 py-1 rounded-lg bg-gray-800 text-white text-xs font-bold">{commentLoading ? '…' : 'Yorumu göster'}</button>}
+        </div>
+        {comment && <p data-testid="ai-commentary-text" className="mt-2 text-sm text-gray-700 break-words whitespace-pre-line">{comment.ok ? comment.text : comment.message}</p>}
+        <p className="mt-1 text-[10px] text-amber-700">{comment?.label || 'Yapay zekâ yorumu, tahmin garantisi değildir'}</p>
+      </div>
       {foreign && (
         <p data-testid="foreign-note" className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 break-words">{t('premium.foreign.note')}</p>
       )}
