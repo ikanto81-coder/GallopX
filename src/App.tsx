@@ -74,6 +74,8 @@ export default function App() {
   const [showPremiumUpsell, setShowPremiumUpsell] = useState(false);
   const pendingEnterAfterAuth = useRef(false);
   const wasAuthenticated = useRef(false);
+  // Admin auto-enter: once per admin session (successful admin login or existing admin session on reload)
+  const adminAutoEntered = useRef(false);
 
   const PREMIUM_UPSELL_KEY = "gx_premium_upsell_dismissed";
 
@@ -319,6 +321,14 @@ export default function App() {
       setShowWelcome(false);
       setShowPremiumUpsell(false);
       wasAuthenticated.current = false;
+      adminAutoEntered.current = false;
+      return;
+    }
+    if (isAdmin && !adminAutoEntered.current) {
+      adminAutoEntered.current = true;
+      pendingEnterAfterAuth.current = false;
+      wasAuthenticated.current = true;
+      enterApp({ welcome: false, upsell: false });
       return;
     }
     if (pendingEnterAfterAuth.current) {
@@ -521,6 +531,7 @@ export default function App() {
           subscriptionPlan={subscriptionPlan}
           onBackToLanding={() => setShowLandingPage(true)}
           onOpenAdmin={() => setShowAdminDashboard(true)}
+          isAdmin={isAdmin}
         />
 
         <div className="flex flex-col flex-1 h-full w-full relative">
