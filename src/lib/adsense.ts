@@ -54,13 +54,23 @@ function normalize(raw: unknown): AdSenseConfig | null {
 }
 
 /** Resolve config once (build-time first, then runtime API). */
+let cachedFor: string | undefined;
 export async function getAdSenseConfig(): Promise<AdSenseConfig | null> {
+  let uid = '';
+  let tok = '';
+  try {
+    const { auth } = await import('./firebase');
+    uid = auth.currentUser?.uid || '';
+    tok = (await auth.currentUser?.getIdToken()) || '';
+  } catch { /* guest */ }
+  if (cachedFor !== uid) { cached = undefined; cachedFor = uid; }
   if (cached !== undefined) return cached;
   if (inflight) return inflight;
 
   inflight = (async () => {
     const built = fromBuildEnv();
-    if (built?.clientId) {
+    // Server decides ad eligibility for signed-in users (paid tiers → no slots).
+    if (built?.clientId && !tok) {
       cached = built;
       return built;
     }
@@ -69,13 +79,20 @@ export async function getAdSenseConfig(): Promise<AdSenseConfig | null> {
       return null;
     }
     try {
-      const res = await fetch(apiUrl('/api/adsense-config'), { credentials: 'same-origin' });
+      const res = await fetch(apiUrl('/api/adsense-config'), {
+        credentials: 'same-origin',
+        headers: tok ? { Authorization: `Bearer ${tok}` } : {},
+      });
       if (!res.ok) {
         cached = null;
         return null;
       }
       const json = await res.json();
-      const cfg = normalize(json);
+      if (json?.adsDisabled) {
+        cached = null;
+        return null;
+      }
+      const cfg = normalize(json) || (built?.clientId ? built : null);
       cached = cfg;
       return cfg;
     } catch {

@@ -55,9 +55,7 @@ export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan, 
                 disabled={!canEditAiMotor}
                 className="w-full bg-gray-50 border border-gray-200 text-gray-900 text-sm rounded-xl focus:ring-indigo-500 focus:border-indigo-500 block p-3 font-medium disabled:cursor-not-allowed"
               >
-                <option>{t('settings.fastModel')}</option>
                 <option>{t('settings.balancedModel')}</option>
-                <option>{t('settings.deepModel')}</option>
               </select>
             </div>
             <div>
@@ -66,14 +64,6 @@ export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan, 
                 <label className={`flex items-center gap-3 ${!canEditAiMotor ? 'opacity-50' : ''}`}>
                   <input type="checkbox" disabled={!canEditAiMotor} defaultChecked={canEditAiMotor} className="w-4 h-4 text-indigo-600 bg-gray-100 border-gray-300 rounded focus:ring-indigo-500" />
                   <span className="text-sm font-medium text-gray-700 flex items-center gap-1">{t('settings.weatherFactor')} {!canEditAiMotor && <Lock size={12} />}</span>
-                </label>
-                <label className={`flex items-center gap-3 ${!canEditAiMotor ? 'opacity-50' : ''}`}>
-                  <input type="checkbox" disabled={!canEditAiMotor} defaultChecked={canEditAiMotor} className="w-4 h-4 text-indigo-600 bg-gray-100 border-gray-300 rounded focus:ring-indigo-500" />
-                  <span className="text-sm font-medium text-gray-700 flex items-center gap-1">{t('settings.jockeyFactor')} {!canEditAiMotor && <Lock size={12} />}</span>
-                </label>
-                <label className={`flex items-center gap-3 ${!canEditAiMotor ? 'opacity-50' : ''}`}>
-                  <input type="checkbox" disabled={!canEditAiMotor} className="w-4 h-4 text-indigo-600 bg-gray-100 border-gray-300 rounded focus:ring-indigo-500" />
-                  <span className="text-sm font-medium text-gray-700 flex items-center gap-1">{t('settings.varianceFactor')} {!canEditAiMotor && <Lock size={12} />}</span>
                 </label>
               </div>
             </div>

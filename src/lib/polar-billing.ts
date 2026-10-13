@@ -4,7 +4,7 @@
  *
  * Products: map plan → POLAR_PRODUCT_* env IDs (USD or TRY — Polar supports both).
  * Suggested USD approx (ad-hoc; prefer TRY if org default is TRY):
- *   standard ~$9, standard_annual ~$89, premium ~$18, premium_annual ~$179, lifetime ~$449
+ *   standard ~$9, standard_annual ~$89, premium ~$18, premium_annual ~$179
  * Or create TRY prices matching PayTR defaults (299 / 2990 / 599 / 5990 / 14990 TL).
  *
  * Framing: analysis/simulation SaaS — not betting. Keep merchant product names clean.
@@ -24,7 +24,6 @@ export const SUGGESTED_USD_CENTS: Record<PaidPlan, number> = {
   standard_annual: 8900,
   premium: 1800,
   premium_annual: 17900,
-  lifetime: 44900,
 };
 
 export function polarConfigured(): boolean {
@@ -101,7 +100,6 @@ export function productIdForPlan(plan: PaidPlan): string | null {
     standard_annual: process.env.POLAR_PRODUCT_STANDARD_ANNUAL,
     premium: process.env.POLAR_PRODUCT_PREMIUM,
     premium_annual: process.env.POLAR_PRODUCT_PREMIUM_ANNUAL,
-    lifetime: process.env.POLAR_PRODUCT_LIFETIME,
   };
   const id = map[plan]?.trim();
   return id || null;
@@ -120,7 +118,6 @@ export function getPolarStatus() {
       standard_annual: Boolean(process.env.POLAR_PRODUCT_STANDARD_ANNUAL?.trim()),
       premium: Boolean(process.env.POLAR_PRODUCT_PREMIUM?.trim()),
       premium_annual: Boolean(process.env.POLAR_PRODUCT_PREMIUM_ANNUAL?.trim()),
-      lifetime: Boolean(process.env.POLAR_PRODUCT_LIFETIME?.trim()),
     },
     suggestedUsdCents: SUGGESTED_USD_CENTS,
     tryDefaults: DEFAULT_TRY_AMOUNTS,
@@ -272,7 +269,6 @@ export function extractPolarGrant(payload: any): {
         'standard_annual',
         'premium',
         'premium_annual',
-        'lifetime',
       ] as PaidPlan[]) {
         if (productIdForPlan(p) === productId) {
           resolvedPlan = p;

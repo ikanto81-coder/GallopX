@@ -64,7 +64,7 @@ import {
   TURKEY_RACES,
 } from './src/data/internationalData.js';
 import { resolveDailyProgram, startDailyProgramPrewarm } from './src/lib/daily-program.js';
-import { checkPremiumAccess } from './src/lib/premium-access.js';
+import { resolveTier, applyTierLimits, hasPremiumTools, hasFullRaceDetail, isAdFree, tierCountries, raceLockedForTier } from './src/lib/tier-access.js';
 import { raceInsights, optimizeAltili, altiliUnitPrice } from './src/utils/premiumInsights.js';
 import premiumBacktestStats from './src/data/premium-backtest-stats.json';
 import { startAgfSnapshotScheduler, listSnapshots, readSnapshot, snapshotDir } from './src/lib/agf-snapshot.js';
@@ -498,7 +498,7 @@ async function startServer() {
         }
         // Prefer Polar's billing period end; fall back to plan duration (+30d / +365d).
         const periodEnd =
-          grant.plan === "lifetime" ? null : futureIsoOrNull(sub.currentPeriodEnd);
+          futureIsoOrNull(sub.currentPeriodEnd);
         result = await updateUserPlanInFirestore(grant.uid, grant.plan, {
           ...(periodEnd ? { expiresAt: periodEnd } : {}),
           extra: {
@@ -574,13 +574,20 @@ async function startServer() {
 
   // API routing prefix
   const apiRouter = express.Router();
+  // Tier-limited program payload (server-side enforcement; see src/lib/tier-access.ts)
+  const tieredProgram = async (req: any, res: any) => {
+    const [payload, t] = await Promise.all([resolveDailyProgram(), resolveTier(req)]);
+    res.setHeader('Vary', 'Authorization, Cookie');
+    if (t.tier !== 'guest') res.setHeader('Cache-Control', 'private, no-store');
+    return { payload: applyTierLimits(payload, t.tier), tier: t };
+  };
   
   // TJK_AUTH_KEY is optional — never block UX waiting for it.
   // Priority for live/daily program: tjk-api (if key) → tjk-html scraper → demo.
 
-  apiRouter.get("/tjk/live", async (_req, res) => {
+  apiRouter.get("/tjk/live", async (req, res) => {
     try {
-      const payload = await resolveDailyProgram();
+      const { payload } = await tieredProgram(req, res);
       return res.json({
         success: payload.success,
         source: payload.source,
@@ -594,6 +601,7 @@ async function startServer() {
           results: payload.data.results,
           hippodromes: payload.data.hippodromes,
         },
+        access: payload.access,
       });
     } catch (error: any) {
       res.status(500).json({
@@ -605,9 +613,9 @@ async function startServer() {
     }
   });
 
-  apiRouter.get("/data/daily-program", async (_req, res) => {
+  apiRouter.get("/data/daily-program", async (req, res) => {
     try {
-      const payload = await resolveDailyProgram();
+      const { payload } = await tieredProgram(req, res);
       return res.json(payload);
     } catch (error: any) {
       res.status(500).json({
@@ -621,10 +629,12 @@ async function startServer() {
 
   // ---------- Premium analytics (server-gated; admin or premium/lifetime plan) ----------
   const premiumGate = async (req: any, res: any, next: any) => {
-    const a = await checkPremiumAccess(req);
-    if (!a.allowed) {
-      return res.status(a.reason === 'login_required' ? 401 : 403).json({ ok: false, error: 'premium_required', reason: a.reason, plan: a.plan || 'free' });
+    const t = await resolveTier(req);
+    if (!hasPremiumTools(t.tier)) {
+      return res.status(t.tier === 'guest' ? 401 : 403).json({ ok: false, error: 'premium_required', reason: t.tier === 'guest' ? 'login_required' : 'not_premium', plan: t.plan, tier: t.tier });
     }
+    (req as any).tierInfo = t;
+    const a = { allowed: true, reason: t.tier === 'admin' ? 'admin' : 'premium', plan: t.plan };
     res.setHeader('Cache-Control', 'private, no-store');
     (req as any).premiumAccess = a;
     next();
@@ -635,19 +645,24 @@ async function startServer() {
     return (race.horseIds || []).map((id: string) => byId.get(id)).filter(Boolean);
   };
   apiRouter.get("/premium/access", safe(async (req: any, res: any) => {
-    const a = await checkPremiumAccess(req);
+    const t = await resolveTier(req);
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json(a);
+    res.json({
+      allowed: hasPremiumTools(t.tier),
+      reason: t.tier === 'admin' ? 'admin' : hasPremiumTools(t.tier) ? 'premium' : t.tier === 'guest' ? 'login_required' : 'not_premium',
+      plan: t.plan, tier: t.tier, fullRaceDetail: hasFullRaceDetail(t.tier), premiumTools: hasPremiumTools(t.tier), adFree: isAdFree(t.tier),
+      countries: (() => { const c = tierCountries(t.tier); return c === 'ALL' ? ['ALL'] : [...c]; })(),
+    });
   }));
-  apiRouter.get("/premium/race/:raceId", safe(premiumGate), safe(async (req, res) => {
-    const payload = await resolveDailyProgram();
+  apiRouter.get("/premium/race/:raceId", safe(premiumGate), safe(async (req: any, res) => {
+    const payload = applyTierLimits(await resolveDailyProgram(), req.tierInfo.tier);
     const race = payload.data.races.find((r: any) => r.id === req.params.raceId);
     if (!race) return res.status(404).json({ ok: false, error: 'race_not_found' });
     const rows = raceInsights(raceFieldInputs(payload, race), { trackType: race.trackType, distance: race.distance });
     res.json({ ok: true, raceId: race.id, source: payload.source, model: 'engine winProb (AGF+ganyan market-first) + Harville top-3', horses: rows });
   }));
-  apiRouter.get("/premium/altili", safe(premiumGate), safe(async (req, res) => {
-    const payload = await resolveDailyProgram();
+  apiRouter.get("/premium/altili", safe(premiumGate), safe(async (req: any, res) => {
+    const payload = applyTierLimits(await resolveDailyProgram(), req.tierInfo.tier);
     const hip = String(req.query.hippodromeId || '');
     const budget = Math.max(0, Math.min(12000, Number(req.query.budget) || 100));
     const dayRaces = payload.data.races.filter((r: any) => r.hippodromeId === hip).sort((a: any, b: any) => a.datetime.localeCompare(b.datetime));
@@ -713,7 +728,13 @@ async function startServer() {
 
   // Public AdSense config (publisher id + slot ids are semi-public; appear in page HTML).
   // Allows Docker runtime -e without Vite rebuild. Empty => client renders no ad slots.
-  apiRouter.get("/adsense-config", (_req, res) => {
+  apiRouter.get("/adsense-config", async (req, res) => {
+    const t = await resolveTier(req).catch(() => ({ tier: 'guest' as const }));
+    res.setHeader('Vary', 'Authorization, Cookie');
+    if (isAdFree(t.tier)) {
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.json({ clientId: null, slotBanner: null, slotInline: null, slotTop: null, slotBottom: null, adsDisabled: true, reason: 'paid_tier', tier: t.tier });
+    }
     const clientId = (
       process.env.VITE_ADSENSE_CLIENT_ID?.trim() ||
       process.env.ADSENSE_CLIENT_ID?.trim() ||
@@ -738,6 +759,8 @@ async function startServer() {
       slotInline: slotInline || null,
       slotTop: slotTop || null,
       slotBottom: slotBottom || null,
+      adsDisabled: false,
+      tier: t.tier,
     });
   });
 
@@ -748,6 +771,12 @@ async function startServer() {
   apiRouter.post("/analyze-weather-horse", async (req, res) => {
     try {
       const { horse, race, weather } = req.body;
+      if (race?.id && typeof race.id === 'string') {
+        const t = await resolveTier(req);
+        if (!hasFullRaceDetail(t.tier) && raceLockedForTier(await resolveDailyProgram(), race.id, t.tier)) {
+          return res.status(403).json({ error: 'race_locked', tier: t.tier, message: 'Bu koşunun detayları Standart veya Premium üyelikte açılır.' });
+        }
+      }
       const { GoogleGenAI } = await import("@google/genai");
       
       const apiKey = process.env.GEMINI_API_KEY;
@@ -814,6 +843,13 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     if (!raceId) return res.status(400).json({ error: "Missing raceId" });
     if (typeof raceId !== "string" || raceId.length > 128) {
       return res.status(400).json({ error: "Invalid raceId" });
+    }
+    {
+      const t = await resolveTier(req);
+      const dp = await resolveDailyProgram().catch(() => null);
+      if (dp && (dp.data.races || []).some((r: any) => r.id === raceId) && raceLockedForTier(dp, raceId, t.tier)) {
+        return res.status(403).json({ error: 'race_locked', tier: t.tier });
+      }
     }
 
     try {
@@ -911,9 +947,9 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
   apiRouter.use(["/data/horses", "/data/races", "/data/tracks"], programCacheHeaders);
 
   // Endpoints
-  apiRouter.get("/data/horses", async (_req, res) => {
+  apiRouter.get("/data/horses", async (req, res) => {
     try {
-      const payload = await resolveDailyProgram();
+      const { payload } = await tieredProgram(req, res);
       res.json({
         data: payload.data.horses,
         meta: {
@@ -921,6 +957,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
           liveApiConfigured: payload.source !== 'demo',
           warning: payload.warning || null,
           results: payload.data.results || [],
+          access: payload.access,
         },
       });
     } catch (e: any) {
@@ -951,9 +988,9 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     }
   });
 
-  apiRouter.get("/data/races", async (_req, res) => {
+  apiRouter.get("/data/races", async (req, res) => {
     try {
-      const payload = await resolveDailyProgram();
+      const { payload } = await tieredProgram(req, res);
       res.json({
         data: payload.data.races,
         meta: {
@@ -961,6 +998,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
           liveApiConfigured: payload.source !== 'demo',
           warning: payload.warning || null,
           date: payload.date,
+          access: payload.access,
         },
       });
     } catch (e: any) {
@@ -1302,7 +1340,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       const origin = billingBaseUrl(req);
 
       const session = await stripe.checkout.sessions.create({
-        mode: planRaw === "lifetime" ? "payment" : "subscription",
+        mode: "subscription",
         line_items: [{ price: priceId, quantity: 1 }],
         success_url: `${origin}/?billing=success&plan=${encodeURIComponent(planRaw)}`,
         cancel_url: `${origin}/?billing=cancel`,
@@ -1313,7 +1351,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
           subscriptionPlan: planRaw,
           firebaseUid: identity.uid,
         },
-        ...(planRaw !== "lifetime"
+        ...(true
           ? {
               subscription_data: {
                 metadata: {

@@ -9,3 +9,17 @@ describe('risky copy removed', () => {
     expect(files).toMatch(/%29,6 kazandı \(rastgele seçim %10\)\. Garanti değildir; geçmiş performans gelecek sonuçların göstergesi değildir/);
   });
 });
+
+describe('package texts: no undelivered promises / no Lifetime', () => {
+  it('LanguageContext + SubscriptionPanel + legal contain none of the removed promises', () => {
+    const { readFileSync } = require('fs');
+    const files = ['src/context/LanguageContext.tsx', 'src/components/SubscriptionPanel.tsx', 'src/lib/legal/content.ts', 'index.html'];
+    const banned = [/Derin Öğrenme V2 Motoru/, /Deep Learning V2 Engine/, /varyans düşüşü uyar/i, /variance drop alert/i, /yorgunluk endeksi/i, /fatigue index/i,
+      /B2B Analitik API Erişimi/, /B2B Analytics API Access/, /Hızlı analiz modu/, /Fast analysis mode/i, /\+1 Ay Hediye/, /6 Ay Hediye/, /Months? Free!/i,
+      /Ömür Boyu/, /Lifetime Premium/i, /de por vida/i, /sub\.lifetime/, /Derin Öğrenme Algoritmaları/, /Deep Learning Algorithms/, /kas tonusu/];
+    for (const f of files) {
+      const src = readFileSync(f, 'utf8');
+      for (const b of banned) expect({ f, hit: b.test(src) ? String(b) : null }).toEqual({ f, hit: null });
+    }
+  });
+});

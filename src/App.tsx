@@ -282,7 +282,8 @@ export default function App() {
         }
 
         if (rData.length > 0) {
-          setSelectedRaceId(rData[0].id);
+          const firstOpen = rData.find((r: any) => !r.locked) || rData[0];
+          setSelectedRaceId(firstOpen.id);
         }
       } catch (e) {
         console.error("Error loading data", e);
@@ -291,7 +292,8 @@ export default function App() {
       }
     }
     loadData();
-  }, []);
+    // Re-fetch when identity/plan changes: the server returns tier-limited data.
+  }, [user?.uid, subscriptionPlan, isAdmin]);
 
   // MVP #9: bounce disabled international tabs
   useEffect(() => {
@@ -375,6 +377,11 @@ export default function App() {
       if (!selectedRaceId || apiRaces.length === 0) return;
       const race = apiRaces.find((r) => r.id === selectedRaceId);
       if (!race) return;
+      if ((race as any).locked) {
+        // Tier-locked on the server: no horse data, never generate demo horses.
+        setCurrentHorses([]);
+        return;
+      }
 
       const programHorses = (race.horseIds || [])
         .map((id) => apiHorses.find((h) => h.id === id))
@@ -593,6 +600,7 @@ export default function App() {
                       })}{" "}
                       - {race.name} (
                       {apiTracks.find((t) => t.id === race.hippodromeId)?.name})
+                      {(race as any).locked ? " 🔒" : ""}
                     </option>
                   ))}
                 </select>
@@ -1229,6 +1237,26 @@ export default function App() {
                           variant="inline"
                           onUpgrade={() => setActiveTab("subscription")}
                         />
+                      </div>
+                    )}
+
+                    {(selectedRace as any)?.locked && (
+                      <div data-testid="race-locked" className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-900">
+                        <h3 className="font-black text-lg">🔒 Bu koşunun detayları kilitli</h3>
+                        <p className="text-sm mt-1">
+                          {selectedRace?.name} · {selectedRace?.distance}m {selectedRace?.trackType} ·{" "}
+                          {(selectedRace as any).horseCount ?? 0} at
+                        </p>
+                        <p className="text-sm mt-2">
+                          Ücretsiz planda her hipodromun günün ilk koşusu tam detaylıdır. Diğer koşuların at listesi,
+                          AGF, jokey/kilo ve analizleri Standart veya Premium üyelikte açılır.
+                        </p>
+                        <button
+                          onClick={() => setActiveTab("subscription")}
+                          className="mt-3 px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-sm"
+                        >
+                          Paketleri gör
+                        </button>
                       </div>
                     )}
 
