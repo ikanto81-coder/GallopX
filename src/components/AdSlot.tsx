@@ -59,7 +59,7 @@ export function AdSlot({
   if (mode === 'none' || !cfg) return null;
 
   const isDark = theme === 'dark';
-  const wrap = `w-full overflow-hidden ${className}`;
+  const wrap = `w-full max-w-full min-w-0 overflow-hidden ${className}`;
 
   if (mode === 'preview') {
     return (

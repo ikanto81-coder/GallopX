@@ -83,8 +83,8 @@ export function SeoPageLayout({
 
       <div className="relative z-10">
         <nav className="fixed top-0 left-0 right-0 z-50 bg-[#0F172A]/90 backdrop-blur-md border-b border-white/10">
-          <div className="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
-            <a href="/" className="flex items-center gap-3 shrink-0">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+            <a href="/" className="flex items-center gap-2 sm:gap-3 min-w-0">
               <div className="w-9 h-9 bg-white rounded-xl flex items-center justify-center p-1 overflow-hidden">
                 <img
                   referrerPolicy="no-referrer"
@@ -93,11 +93,11 @@ export function SeoPageLayout({
                   className="w-full h-full object-contain"
                 />
               </div>
-              <div className="flex flex-col">
+              <div className="flex flex-col min-w-0">
                 <span className="text-lg font-black tracking-tight leading-none">
                   Gallop<span className="text-blue-500">X</span>
                 </span>
-                <span className="text-[9px] font-medium tracking-widest text-slate-400 mt-0.5">
+                <span className="hidden min-[400px]:block text-[9px] font-medium tracking-widest text-slate-400 mt-0.5 truncate">
                   ANALİZ · EĞİTİM · SİMÜLASYON
                 </span>
               </div>
@@ -119,9 +119,9 @@ export function SeoPageLayout({
             </div>
             <a
               href="/?enter=1"
-              className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-sm font-bold transition flex items-center gap-2 shrink-0"
+              className="bg-blue-600 hover:bg-blue-500 text-white px-3 sm:px-4 py-2 rounded-lg text-sm font-bold transition flex items-center gap-1.5 sm:gap-2 shrink-0 whitespace-nowrap"
             >
-              Uygulamayı Aç
+              <span className="hidden min-[400px]:inline">Uygulamayı </span>Aç
               <ArrowRight size={16} />
             </a>
           </div>
@@ -134,8 +134,8 @@ export function SeoPageLayout({
           />
         </div>
 
-        <main className="pt-36 pb-20 px-6">
-          <div className="max-w-3xl mx-auto">
+        <main className="pt-36 pb-20 px-4 sm:px-6">
+          <div className="max-w-3xl mx-auto min-w-0 break-words">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-blue-500/15 border border-blue-400/25 text-blue-200 text-xs font-bold uppercase tracking-wider mb-6">
               <BookOpen size={14} />
               Rehber · Ücretsiz SEO içeriği
@@ -149,7 +149,7 @@ export function SeoPageLayout({
               <strong className="text-amber-200">Yasal uyarı:</strong> {SEO_DISCLAIMER}
             </aside>
 
-            <section className="mt-14 p-8 rounded-3xl bg-gradient-to-br from-blue-900/40 to-indigo-950/40 border border-blue-400/20 text-center">
+            <section className="mt-14 p-6 sm:p-8 rounded-3xl bg-gradient-to-br from-blue-900/40 to-indigo-950/40 border border-blue-400/20 text-center">
               <Globe className="mx-auto text-blue-400 mb-4" size={32} />
               <h2 className="text-2xl font-black mb-3">GallopX paneline geçin</h2>
               <p className="text-slate-300 mb-6 max-w-lg mx-auto">
@@ -158,7 +158,7 @@ export function SeoPageLayout({
               </p>
               <a
                 href="/?enter=1"
-                className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-8 py-3.5 rounded-xl font-black shadow-[0_0_25px_rgba(37,99,235,0.35)] transition"
+                className="inline-flex max-w-full items-center justify-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-6 sm:px-8 py-3.5 rounded-xl font-black shadow-[0_0_25px_rgba(37,99,235,0.35)] transition"
               >
                 Uygulamayı / paneli aç
                 <ArrowRight size={20} />

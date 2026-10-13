@@ -522,6 +522,7 @@ const translations: Translations = {
 
 
     'landing.tryApp': 'Google ile Sisteme Gir',
+    'landing.navEnterShort': 'Giriş',
     'landing.earlyAccess': 'Erken Erişim Sürümü Yayında',
     'landing.heroTitle1': 'Hipodromda Veriye Dayalı',
     'landing.heroTitle2': 'Analiz ve Simülasyon',
@@ -1123,6 +1124,7 @@ const translations: Translations = {
 
 
     'landing.tryApp': 'Enter with Google',
+    'landing.navEnterShort': 'Sign in',
     'landing.earlyAccess': 'Early Access Edition Live',
     'landing.heroTitle1': 'Data-Driven Analysis',
     'landing.heroTitle2': 'and Simulation for the Hippodrome',
@@ -1724,6 +1726,7 @@ const translations: Translations = {
 
 
     'landing.tryApp': 'Entrar con Google',
+    'landing.navEnterShort': 'Entrar',
     'landing.earlyAccess': 'Edición de Acceso Anticipado',
     'landing.heroTitle1': 'Análisis Basado en Datos',
     'landing.heroTitle2': 'y Simulación para el Hipódromo',
