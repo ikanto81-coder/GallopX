@@ -4,7 +4,7 @@ import { rollover, canCall, record, costOf, BudgetStore, MAX_CALL_COST_USD, sani
 const t = (s: string) => new Date(s);
 describe('llm budget limiter', () => {
   it('cost = tokens x listed price (thinking counted as output)', () => {
-    expect(costOf({ promptTokenCount: 1_000_000, candidatesTokenCount: 500_000, thoughtsTokenCount: 500_000 }).usd).toBeCloseTo(0.10 + 0.40, 6);
+    expect(costOf({ promptTokenCount: 1_000_000, candidatesTokenCount: 500_000, thoughtsTokenCount: 500_000 }).usd).toBeCloseTo(0.30 + 2.50, 6);
     expect(costOf(undefined).usd).toBe(MAX_CALL_COST_USD);
   });
   it('blocks when the next worst-case call would exceed $5', () => {

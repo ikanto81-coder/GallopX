@@ -1,13 +1,13 @@
 // Hard monthly spend limiter for Gemini commentary. State persisted as JSON (volume). Pure core + tiny fs wrapper.
 import fs from 'fs';
 import path from 'path';
-export const LLM_MODEL = 'gemini-2.5-flash-lite';
-/** Paid-tier Standard list price, USD per 1M tokens. Source: https://ai.google.dev/gemini-api/docs/pricing (fetched 2026-10-13). */
-export const PRICE_PER_M = { input: 0.10, output: 0.40 };
+export const LLM_MODEL = 'gemini-3.5-flash-lite';
+/** Paid-tier Standard list price, USD per 1M tokens. Source: https://ai.google.dev/gemini-api/docs/pricing (gemini-3.5-flash-lite, Standard paid tier, text input; output incl. thinking; page 'Last updated 2026-10-13 UTC'). */
+export const PRICE_PER_M = { input: 0.30, output: 2.50 };
 export const MONTHLY_LIMIT_USD = 5;
 export const DAILY_CALL_CAP = 60;
-/** Worst-case cost reserved before a call (2k in + 1k out incl. thinking) so a call can never push spend over the limit. */
-export const MAX_CALL_COST_USD = (2000 * PRICE_PER_M.input + 1000 * PRICE_PER_M.output) / 1e6;
+/** Worst-case cost reserved before a call (4k in + 2k out incl. thinking, ~2x the expected prompt/400-token output) so a call can never push spend over the limit. */
+export const MAX_CALL_COST_USD = (4000 * PRICE_PER_M.input + 2000 * PRICE_PER_M.output) / 1e6;
 export interface BudgetState { month: string; spentUsd: number; calls: number; day: string; callsToday: number; inputTokens: number; outputTokens: number }
 const trDay = (now: Date) => new Date(now.getTime() + 3 * 3600e3).toISOString().slice(0, 10);
 export function rollover(s: BudgetState | null, now: Date): BudgetState {
