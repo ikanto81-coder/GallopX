@@ -5,12 +5,15 @@ import { apiUrl } from './api';
  * Publisher id (ca-pub-…) and ad unit slot ids are semi-public (appear in page HTML).
  */
 
-export type AdSenseVariant = 'banner' | 'inline';
+export type AdSenseVariant = 'banner' | 'inline' | 'top' | 'bottom';
 
 export interface AdSenseConfig {
   clientId: string;
   slotBanner: string;
   slotInline: string;
+  /** Optional dedicated slots; fall back to slotBanner when empty. */
+  slotTop?: string;
+  slotBottom?: string;
 }
 
 let cached: AdSenseConfig | null | undefined;
@@ -27,8 +30,10 @@ function fromBuildEnv(): AdSenseConfig | null {
     ).trim();
     const slotBanner = (env.VITE_ADSENSE_SLOT_BANNER || '').trim();
     const slotInline = (env.VITE_ADSENSE_SLOT_INLINE || '').trim();
+    const slotTop = (env.VITE_ADSENSE_SLOT_TOP || '').trim();
+    const slotBottom = (env.VITE_ADSENSE_SLOT_BOTTOM || '').trim();
     if (!clientId) return null;
-    return { clientId, slotBanner, slotInline };
+    return { clientId, slotBanner, slotInline, slotTop, slotBottom };
   } catch {
     return null;
   }
@@ -43,6 +48,8 @@ function normalize(raw: unknown): AdSenseConfig | null {
     clientId,
     slotBanner: String(o.slotBanner ?? '').trim(),
     slotInline: String(o.slotInline ?? '').trim(),
+    slotTop: String(o.slotTop ?? '').trim(),
+    slotBottom: String(o.slotBottom ?? '').trim(),
   };
 }
 
@@ -85,7 +92,39 @@ export async function getAdSenseConfig(): Promise<AdSenseConfig | null> {
 }
 
 export function slotForVariant(cfg: AdSenseConfig, variant: AdSenseVariant): string {
-  return variant === 'inline' ? cfg.slotInline : cfg.slotBanner;
+  if (variant === 'inline') return cfg.slotInline;
+  if (variant === 'top') return cfg.slotTop || cfg.slotBanner;
+  if (variant === 'bottom') return cfg.slotBottom || cfg.slotBanner;
+  return cfg.slotBanner;
+}
+
+/** Staging-only visual preview of configured slots (never set in production). */
+export function isAdPreviewMode(): boolean {
+  try {
+    const env = ((import.meta as ImportMeta).env ?? {}) as ImportMetaEnv;
+    return String(env.VITE_ADS_PREVIEW || '') === '1';
+  } catch {
+    return false;
+  }
+}
+
+export type AdRenderMode = 'none' | 'real' | 'preview';
+
+/**
+ * Single decision point: ads only for non-admin free/guest users AND a configured client+slot.
+ * Anything else renders nothing (no reserved space).
+ */
+export function resolveAdRender(input: {
+  plan: string | null | undefined;
+  isAdmin?: boolean;
+  cfg: AdSenseConfig | null;
+  variant: AdSenseVariant;
+  preview?: boolean;
+}): AdRenderMode {
+  if (input.isAdmin) return 'none';
+  if ((input.plan ?? 'free') !== 'free') return 'none';
+  if (!canRenderAdSense(input.cfg, input.variant)) return 'none';
+  return input.preview ? 'preview' : 'real';
 }
 
 /** True when real AdSense unit can render (client + slot for this variant). */

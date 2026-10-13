@@ -171,6 +171,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Firebase auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+      // Local QA builds only (VITE_QA_FAKE_FREE_USER=1): emulate a signed-in free user. Constant-folded out otherwise.
+      if (import.meta.env.VITE_QA_FAKE_FREE_USER === '1' && !firebaseUser) {
+        setUser({ uid: 'qa-free', email: 'qa-free@local.test', getIdToken: async () => '' } as unknown as User);
+        firebaseReadyRef.current = true;
+        markReady();
+        return;
+      }
       setUser(firebaseUser);
       if (firebaseUser) {
         try {

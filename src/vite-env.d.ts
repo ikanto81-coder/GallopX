@@ -20,6 +20,10 @@ interface ImportMetaEnv {
   readonly VITE_ADSENSE_CLIENT?: string;
   readonly VITE_ADSENSE_SLOT_BANNER?: string;
   readonly VITE_ADSENSE_SLOT_INLINE?: string;
+  readonly VITE_ADSENSE_SLOT_TOP?: string;
+  readonly VITE_ADSENSE_SLOT_BOTTOM?: string;
+  readonly VITE_ADS_PREVIEW?: string;
+  readonly VITE_QA_FAKE_FREE_USER?: string;
   readonly VITE_GROWTH_MODE?: string;
 }
 

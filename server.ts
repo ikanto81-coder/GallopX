@@ -642,7 +642,7 @@ async function startServer() {
   });
 
   // Public AdSense config (publisher id + slot ids are semi-public; appear in page HTML).
-  // Allows Docker runtime -e without Vite rebuild. Empty => client keeps placeholder.
+  // Allows Docker runtime -e without Vite rebuild. Empty => client renders no ad slots.
   apiRouter.get("/adsense-config", (_req, res) => {
     const clientId = (
       process.env.VITE_ADSENSE_CLIENT_ID?.trim() ||
@@ -660,10 +660,14 @@ async function startServer() {
       process.env.ADSENSE_SLOT_INLINE?.trim() ||
       ""
     );
+    const slotTop = (process.env.VITE_ADSENSE_SLOT_TOP?.trim() || process.env.ADSENSE_SLOT_TOP?.trim() || "");
+    const slotBottom = (process.env.VITE_ADSENSE_SLOT_BOTTOM?.trim() || process.env.ADSENSE_SLOT_BOTTOM?.trim() || "");
     res.json({
       clientId: clientId || null,
       slotBanner: slotBanner || null,
       slotInline: slotInline || null,
+      slotTop: slotTop || null,
+      slotBottom: slotBottom || null,
     });
   });
 

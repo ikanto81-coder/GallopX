@@ -771,6 +771,12 @@ export default function App() {
           <main className="flex-1 overflow-hidden relative">
             <div className="h-full overflow-y-auto p-4 lg:p-8">
               <div className="max-w-7xl mx-auto w-full">
+                <AdSlot
+                  subscriptionPlan={subscriptionPlan}
+                  isAdmin={isAdmin}
+                  variant="top"
+                  className="mb-6"
+                />
                 {activeTab === "dashboard" && (
                   <>
                     {/* MVP #9: country switcher removed — Türkiye hipodrom seçici */}
@@ -806,6 +812,8 @@ export default function App() {
                       <div className="mt-6 space-y-3">
                         <AdSlot
                           subscriptionPlan={subscriptionPlan}
+                          isAdmin={isAdmin}
+                          variant="inline"
                           onUpgrade={() => setActiveTab("subscription")}
                         />
                         <button
@@ -1168,10 +1176,11 @@ export default function App() {
                       />
                     )}
 
-                    {subscriptionPlan === "free" && (
-                      <div className="mb-6">
+                    {subscriptionPlan === "free" && !isAdmin && (
+                      <div className="empty:hidden mb-6">
                         <AdSlot
                           subscriptionPlan={subscriptionPlan}
+                          isAdmin={isAdmin}
                           variant="inline"
                           onUpgrade={() => setActiveTab("subscription")}
                         />
@@ -1545,6 +1554,12 @@ export default function App() {
                     </div>
                   </div>
                 )}
+                <AdSlot
+                  subscriptionPlan={subscriptionPlan}
+                  isAdmin={isAdmin}
+                  variant="bottom"
+                  className="mt-8"
+                />
               </div>
             </div>
           </main>
