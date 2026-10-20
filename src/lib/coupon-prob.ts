@@ -205,3 +205,17 @@ export function pickBestAlternative<T extends { prob: number }>(currentProb: num
   return best && (currentProb == null || best.prob > currentProb) ? best : null;
 }
 export const LOW_PROB_NOTE_TR = 'En olası sıralama bile tam bu sırayla gelme ihtimali düşüktür; her at ihtimali çarpar.';
+
+/** Per-race availability. Our ingested program has no per-race bet list, so this applies TJK rules
+ * (Bahisler page): a single-race type needs at least as many runners as the positions it predicts
+ * (Plase İkili needs ≥3, Tabela ≥4); a multi-leg type needs that many consecutive races at the same
+ * hippodrome after (and including) the chosen one. */
+export function betAvailable(bt: BetType, fieldSize: number, legsAvailable: number): boolean {
+  const s = BET_SPECS[bt]; if (!s) return false;
+  if (s.legs > 1) return legsAvailable >= s.legs;
+  const need = bt === 'plase_ikili' ? 3 : bt === 'ikili' ? 2 : bt === 'plase' ? 2 : Math.max(1, s.positions);
+  return fieldSize >= need;
+}
+export const betAllowedForTier = (bt: BetType, premium: boolean) => premium || STANDARD_BETS.includes(bt);
+/** Suggestion text (no guarantee language). */
+export const altSuggestionText = (bt: BetType, prob: number) => `${BET_SPECS[bt].tr} oynarsanız olasılık %${(prob * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} olabilir`;

@@ -361,6 +361,10 @@ export default function App() {
     const f = (e: Event) => { const tab = (e as CustomEvent).detail; if (typeof tab === 'string') { setActiveTab(tab); try { window.scrollTo({ top: 0 }); } catch { /* */ } } };
     window.addEventListener('gx-nav', f); return () => window.removeEventListener('gx-nav', f);
   }, []);
+  useEffect(() => {
+    const f = (e: Event) => { const id = (e as CustomEvent).detail; if (typeof id === 'string' && id) setSelectedRaceId(id); };
+    window.addEventListener('gx-select-race', f); return () => window.removeEventListener('gx-select-race', f);
+  }, []);
 
   useEffect(() => {
     if (isDarkMode) {

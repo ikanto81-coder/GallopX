@@ -18,8 +18,17 @@ export function navigateTab(tab: string) { try { window.dispatchEvent(new Custom
 export function requestWatch(c: Omit<StoredCoupon, 'savedAt'>) { saveCoupon(c); try { sessionStorage.setItem('gx_watch', c.raceIds[0]); } catch { /* */ } navigateTab('live'); }
 export function takeWatch(raceId?: string | null): boolean { try { if (raceId && sessionStorage.getItem('gx_watch') === raceId) { sessionStorage.removeItem('gx_watch'); return true; } } catch { /* */ } return false; }
 /** Collider → simulator: load this coupon into the simulator panel. */
-export function transferToSimulator(c: Omit<StoredCoupon, 'savedAt'>) { saveCoupon(c); try { sessionStorage.setItem('gx_transfer', '1'); } catch { /* */ } navigateTab('tickets'); }
-export function takeTransfer(): StoredCoupon | null { try { if (sessionStorage.getItem('gx_transfer')) { sessionStorage.removeItem('gx_transfer'); return JSON.parse(localStorage.getItem(KEY) || 'null'); } } catch { /* */ } return null; }
+export function transferToSimulator(c: Omit<StoredCoupon, 'savedAt'>) {
+  saveCoupon(c); try { sessionStorage.setItem('gx_transfer', '1'); } catch { /* */ }
+  // select the coupon's first race in the app so the simulator's legs match, then open the tab
+  try { window.dispatchEvent(new CustomEvent('gx-select-race', { detail: c.raceIds[0] })); } catch { /* */ }
+  navigateTab('tickets');
+}
+/** Consume a pending collider→simulator transfer only when it is for this race (else keep it for the next render). */
+export function takeTransfer(raceId?: string | null): StoredCoupon | null {
+  try { if (sessionStorage.getItem('gx_transfer')) { const c = JSON.parse(localStorage.getItem(KEY) || 'null'); if (!raceId || !c || c.raceIds?.[0] !== raceId) return null; sessionStorage.removeItem('gx_transfer'); return c; } } catch { /* */ }
+  return null;
+}
 /** Last collider (virtual race) finishing order per race, for the simulator's suggestion card. */
 const OKEY = 'gx_last_order';
 export function saveColliderOrder(raceId: string | undefined | null, order: string[]) {

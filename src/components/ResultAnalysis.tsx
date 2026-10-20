@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Calculator } from 'lucide-react';
 import { couponForRace, transferToSimulator, saveColliderOrder, type StoredCoupon } from '../lib/coupon-store';
-import { hitsSingle, BET_SPECS, couponFromOrder, SINGLE_RACE_BETS, type BetType } from '../lib/coupon-prob';
+import { hitsSingle, BET_SPECS, couponFromOrder, SINGLE_RACE_BETS, altBetCandidates, pickBestAlternative, betAvailable, altSuggestionText, type BetType } from '../lib/coupon-prob';
 import { requestCouponProb, errTr, pct, LABEL } from './CouponProbability';
 
 /** 'Sonuç analizi': after a race simulation, the user's coupon hit probability (MC, same engine, tier rules). */
@@ -20,6 +20,18 @@ export function ResultAnalysis({ raceId, simOrder }: { raceId?: string; simOrder
     const j = await requestCouponProb({ betType: bbt, raceIds: [raceId], selections: sel });
     setBuilt({ ...j, sel });
   };
+  // higher-probability alternative (real MC via the server; server enforces tier → 403 types are dropped)
+  const [alt, setAlt] = useState<any>(null);
+  useEffect(() => {
+    setAlt(null); if (!built?.ok || !raceId) return; let off = false;
+    (async () => {
+      const cands = altBetCandidates(bbt, true).filter((b) => betAvailable(b, simOrder.length, 1)).map((b) => ({ b, s: couponFromOrder(b, simOrder) })).filter((x) => x.s) as { b: BetType; s: string[][] }[];
+      const rs = await Promise.all(cands.map(async (c) => { const j = await requestCouponProb({ betType: c.b, raceIds: [raceId], selections: c.s }); return j?.ok ? { ...j, b: c.b, s: c.s } : null; }));
+      if (!off) setAlt(pickBestAlternative(built.prob, rs));
+    })();
+    return () => { off = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [built?.ok, built?.prob, bbt, raceId]);
   const spec = coupon ? BET_SPECS[coupon.betType as BetType] : null;
   const simHit = coupon && spec ? (spec.legs > 1 ? (coupon.selections[0] || []).includes(simOrder[0]) : hitsSingle(coupon.betType as BetType, coupon.selections, simOrder, simOrder.length)) : null;
   return (
@@ -52,6 +64,13 @@ export function ResultAnalysis({ raceId, simOrder }: { raceId?: string; simOrder
             <div>Sanal sıralama: <b>{built.sel.map((x: string[]) => x.length).join('-')}</b> · {BET_SPECS[bbt].tr} · {built.combinations} kombinasyon · <b>{Number(built.costTL).toLocaleString('tr-TR')} TL</b></div>
             <div>Tahmini isabet olasılığı: <b className="text-indigo-700 text-base">%{pct(built.prob)}</b> <span className="text-xs font-medium text-indigo-800">(%95 aralık %{pct(built.ciLow)}–%{pct(built.ciHigh)}, {built.sims.toLocaleString('tr-TR')} simülasyon)</span></div>
             <button data-testid="order-transfer" onClick={() => transferToSimulator({ betType: bbt, raceIds: [raceId!], selections: built.sel })} className="self-start px-3 py-1.5 rounded-lg border border-indigo-400 text-indigo-800 text-xs font-black bg-white dark:bg-slate-700 dark:text-slate-100">Kupon simülatörüne aktar →</button>
+            {alt && (
+              <div data-testid="collider-alt" className="mt-1 rounded-xl border border-emerald-300 bg-emerald-100 p-2 text-xs text-emerald-950 flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-2 flex-wrap"><b data-testid="collider-alt-text">{altSuggestionText(alt.b, alt.prob)}</b><span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5">{LABEL}</span></div>
+                <div>%95 aralık %{pct(alt.ciLow)}–%{pct(alt.ciHigh)} · {alt.combinations} kombinasyon · {Number(alt.costTL).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL</div>
+                <div><button data-testid="collider-alt-apply" onClick={() => transferToSimulator({ betType: alt.b, raceIds: [raceId!], selections: alt.s })} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-black">Uygula</button></div>
+              </div>
+            )}
           </div>
         )}
         {built && !built.loading && !built.ok && <div className="text-rose-700">{errTr(built.error)}</div>}

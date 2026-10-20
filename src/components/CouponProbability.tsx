@@ -4,8 +4,8 @@ import { auth } from '../lib/firebase';
 import type { Horse, Race } from '../types';
 import AnalysisModePicker from './AnalysisModePicker';
 import { getModePref, useModePref, modeQuery } from '../lib/mode-store';
-import { saveCoupon, requestWatch, takeTransfer, colliderOrderFor, dismissColliderOrder } from '../lib/coupon-store';
-import { couponFromOrder, altBetCandidates, pickBestAlternative, LOW_PROB_NOTE_TR, BET_SPECS, type BetType } from '../lib/coupon-prob';
+import { saveCoupon, requestWatch, takeTransfer, navigateTab, colliderOrderFor, dismissColliderOrder } from '../lib/coupon-store';
+import { couponFromOrder, altBetCandidates, pickBestAlternative, LOW_PROB_NOTE_TR, BET_SPECS, betAvailable, altSuggestionText, type BetType } from '../lib/coupon-prob';
 /** POST /api/coupon/probability; returns parsed json (ok false + error on refusal). */
 export async function requestCouponProb(body: { betType: string; raceIds: string[]; selections: string[][] }): Promise<any> {
   try { const r = await fetch('/api/coupon/probability', { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify({ ...getModePref(), engine: getModePref().motor || undefined, ...body }) }); return await r.json(); } catch { return { ok: false, error: 'network' }; }
@@ -35,6 +35,10 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
   const bet = bets.find((b) => b.id === bt);
   const slots = bet ? (bet.legs > 1 ? bet.legs : bet.positions) : 1;
   const premium = tier === 'premium' || tier === 'admin';
+  const fieldSize = legRaces[0]?.horses?.length || 0;
+  const legsAvail = legRaces.filter((l) => l.race).length;
+  const avail = (b: string) => betAvailable(b as BetType, fieldSize, legsAvail);
+  const shownBets = bets.filter((b) => avail(b.id));
   const [pref] = useModePref();
   useEffect(() => { setRes(null); setTgt(null); }, [pref.mode, pref.motor]);
   useEffect(() => { (async () => { try { const r = await fetch('/api/coupon/meta', { headers: await hdrs(), credentials: 'include' }); const j = await r.json(); setBets(j.bets || []); setTier(j.tier || 'guest'); } catch { /* */ } })(); }, []);
@@ -45,7 +49,7 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
   const [autoRun, setAutoRun] = useState(false);
   // collider → simulator transfer
   useEffect(() => {
-    if (!bets.length) return; const c = takeTransfer(); const rid = legRaces[0]?.race?.id;
+    if (!bets.length) return; const rid = legRaces[0]?.race?.id; const c = takeTransfer(rid);
     if (c && c.raceIds[0] === rid) { pending.current = { sel: c.selections, auto: true }; if (c.betType === bt) { setSel(c.selections); setAutoRun(true); pending.current = null; } else setBt(c.betType); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bets.length, legRaces[0]?.race?.id]);
@@ -77,7 +81,7 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
     (async () => {
       const cur = await requestCouponProb({ betType: bt, raceIds, selections: sugSel! });
       if (off) return; setSugP(cur?.ok ? cur : null);
-      const cands = altBetCandidates(bt, premium).map((b) => ({ b, s: couponFromOrder(b, ord.order) })).filter((x) => x.s) as { b: BetType; s: string[][] }[];
+      const cands = altBetCandidates(bt, premium).filter(avail).map((b) => ({ b, s: couponFromOrder(b, ord.order) })).filter((x) => x.s) as { b: BetType; s: string[][] }[];
       const rs = await Promise.all(cands.map(async (c) => { const j = await requestCouponProb({ betType: c.b, raceIds, selections: c.s }); return j?.ok ? { ...j, b: c.b, s: c.s } : null; }));
       if (!off) setAlt(pickBestAlternative(cur?.ok ? cur.prob : null, rs));
     })();
@@ -102,8 +106,8 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
       {premium && pref.motor && pref.motor !== 'harville' && <p className="text-[11px] text-amber-700">Kalibrasyon tablosu İstatistik motoruyla ölçüldü; seçili motor için ayrıca ölçülmedi.</p>}
       {premium && !pref.motor && pref.mode !== 'basit' && <p className="text-[11px] text-amber-700">Kalibrasyon tablosu İstatistik motoruyla ölçüldü; Karma için ayrıca ölçülmedi.</p>}
       <div className="flex flex-wrap gap-2" data-testid="bet-types">
-        {bets.map((b) => (
-          <button key={b.id} onClick={() => setBt(b.id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${bt === b.id ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-indigo-50 text-indigo-800 border-indigo-100'}`}>
+        {shownBets.map((b) => (
+          <button key={b.id} data-testid={`bt-${b.id}`} onClick={() => setBt(b.id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${bt === b.id ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-indigo-50 text-indigo-800 border-indigo-100'}`}>
             {b.tr} · {b.unitTL.toLocaleString('tr-TR')} TL{b.tier === 'premium' && !premium ? ' 🔒' : ''}
           </button>
         ))}
@@ -123,9 +127,9 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
           {sugP && sugP.prob < 0.25 && <div data-testid="order-suggestion-note" className="text-[11px] text-emerald-900/80 italic">{LOW_PROB_NOTE_TR}</div>}
           {alt && (
             <div data-testid="order-suggestion-alt" className="rounded-xl border border-emerald-300 bg-emerald-100 p-2 text-xs text-emerald-950 flex flex-col gap-1">
-              <div><b>Daha olası alternatif: {BET_SPECS[alt.b as BetType].tr}</b> — {altTxt(alt.b, alt.s)}</div>
+              <div data-testid="order-suggestion-alt-text"><b>{altSuggestionText(alt.b as BetType, alt.prob)}</b> — {altTxt(alt.b, alt.s)}</div>
               <div><b>%{pct(alt.prob)}</b> tahmini isabet (%95 aralık %{pct(alt.ciLow)}–%{pct(alt.ciHigh)}) · {Number(alt.costTL).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL</div>
-              <div><button data-testid="order-suggestion-alt-apply" disabled={busy} onClick={applyAlt} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-black disabled:opacity-50">Uygula ve simüle et</button></div>
+              <div><button data-testid="order-suggestion-alt-apply" disabled={busy} onClick={applyAlt} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-black disabled:opacity-50">Uygula</button></div>
             </div>
           )}
           <div className="flex gap-2">
@@ -134,6 +138,7 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
           </div>
         </div>
       )}
+      {bet && bet.tier === 'premium' && !premium && <div data-testid="bet-locked" className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 flex items-center gap-2"><Lock size={14} /> {bet.tr} Premium pakette. <button data-testid="bet-upgrade" onClick={() => navigateTab('subscription')} className="font-bold underline">Premium'a yükselt</button></div>}
       {bet && <div className="text-xs text-gray-500">{bet.desc}. Birim fiyat {bet.unitTL.toLocaleString('tr-TR')} TL (TJK tarifesi).</div>}
       {bet && !enoughLegs && <div className="text-sm text-rose-600">Bu bahis için seçili koşudan itibaren {bet.legs} ardışık koşu gerekiyor.</div>}
       {bet && enoughLegs && Array.from({ length: slots }).map((_, i) => (

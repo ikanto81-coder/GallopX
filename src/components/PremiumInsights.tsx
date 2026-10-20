@@ -189,15 +189,7 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
       )}
       {favErr && <p className="text-xs text-red-600 mt-1">{favErr}</p>}
       {showRest && <p data-testid="rest-note" className="mt-2 text-[11px] text-gray-500 break-words"><b>Dinlenme / yük göstergesi</b> (g = son koşudan gün, k = son 30 günde koşu, m = mesafe değişimi; idman verisi yok): {meta?.restVerdict}</p>}
-      {!showComm && <p data-testid="derin-hint" className="mt-2 text-[11px] text-gray-500">Dinlenme/yük bilgisi ve yapay zekâ yorumu <b>Derin araştırma</b> modunda gösterilir.</p>}
-      {showComm && <div data-testid="ai-commentary" className="mt-4 p-3 rounded-2xl bg-gray-50 border border-gray-100">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-black text-gray-800">Yapay zekâ yorumu</span>
-          {!comment && <button data-testid="ai-commentary-load" onClick={loadComment} disabled={commentLoading} className="px-3 py-1 rounded-lg bg-gray-800 text-white text-xs font-bold">{commentLoading ? '…' : 'Yorumu göster'}</button>}
-        </div>
-        {comment && <p data-testid="ai-commentary-text" className="mt-2 text-sm text-gray-700 break-words whitespace-pre-line">{comment.ok ? comment.text : comment.message}</p>}
-        <p className="mt-1 text-[10px] text-amber-700">{comment?.label || 'Yapay zekâ yorumu, tahmin garantisi değildir'}</p>
-      </div>}
+      {!showComm && <p data-testid="derin-hint" className="mt-2 text-[11px] text-gray-500">Dinlenme/yük bilgisi <b>Derin araştırma</b> modunda gösterilir.</p>}
       {foreign && (
         <p data-testid="foreign-note" className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 break-words">{t('premium.foreign.note')}</p>
       )}
