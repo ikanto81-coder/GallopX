@@ -32,7 +32,9 @@ export const LEGAL_NOTICE: Record<LegalLang, string> = {
 };
 
 /** Support e-mail — leave '' until the address exists; pages then fall back to phone + contact page. */
-export const SUPPORT_EMAIL = 'destek@cairakuzey.cloud';
+export const SUPPORT_EMAIL = 'destek@gallopxapp.com';
+/** General enquiries (non-support). */
+export const INFO_EMAIL = 'info@gallopxapp.com';
 
 export const SELLER = {
   nameTr: 'İsmail Kanto (gerçek kişi / şahıs)',
@@ -906,7 +908,7 @@ export const LEGAL_PAGES: LegalPage[] = [
     h1: { tr: 'İletişim', en: 'Contact' },
     sections: {
       tr: [
-        { h: 'İletişim bilgileri', ul: SELLER_BLOCK_TR.map((s) => s.replace('Satıcı / Veri Sorumlusu', 'Ad Soyad')) },
+        { h: 'İletişim bilgileri', ul: [...SELLER_BLOCK_TR.map((s) => s.replace('Satıcı / Veri Sorumlusu', 'Ad Soyad')), `Genel sorular: ${INFO_EMAIL}`] },
         {
           h: 'Hangi konularda yazabilirsiniz?',
           ul: [
@@ -919,7 +921,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         },
       ],
       en: [
-        { h: 'Contact details', ul: SELLER_BLOCK_EN.map((s) => s.replace('Seller / Data Controller', 'Name')) },
+        { h: 'Contact details', ul: [...SELLER_BLOCK_EN.map((s) => s.replace('Seller / Data Controller', 'Name')), `General enquiries: ${INFO_EMAIL}`] },
         {
           h: 'What can you contact us about?',
           ul: [
