@@ -5,7 +5,7 @@ import type { Horse, Race } from '../types';
 import AnalysisModePicker from './AnalysisModePicker';
 import { getModePref, useModePref, modeQuery } from '../lib/mode-store';
 import { saveCoupon, requestWatch, takeTransfer, navigateTab, colliderOrderFor, dismissColliderOrder } from '../lib/coupon-store';
-import { couponFromOrder, altBetCandidates, pickBestAlternative, LOW_PROB_NOTE_TR, BET_SPECS, betAvailable, altSuggestionText, type BetType } from '../lib/coupon-prob';
+import { couponFromOrder, altBetCandidates, pickBestAlternative, LOW_PROB_NOTE_TR, BET_SPECS, betAvailable, betUnavailableReason, altSuggestionText, type BetType } from '../lib/coupon-prob';
 /** POST /api/coupon/probability; returns parsed json (ok false + error on refusal). */
 export async function requestCouponProb(body: { betType: string; raceIds: string[]; selections: string[][] }): Promise<any> {
   try { const r = await fetch('/api/coupon/probability', { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify({ ...getModePref(), engine: getModePref().motor || undefined, ...body }) }); return await r.json(); } catch { return { ok: false, error: 'network' }; }
@@ -38,7 +38,7 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
   const fieldSize = legRaces[0]?.horses?.length || 0;
   const legsAvail = legRaces.filter((l) => l.race).length;
   const avail = (b: string) => betAvailable(b as BetType, fieldSize, legsAvail);
-  const shownBets = bets.filter((b) => avail(b.id));
+  const why = (b: string) => betUnavailableReason(b as BetType, fieldSize, legsAvail);
   const [pref] = useModePref();
   useEffect(() => { setRes(null); setTgt(null); }, [pref.mode, pref.motor]);
   useEffect(() => { (async () => { try { const r = await fetch('/api/coupon/meta', { headers: await hdrs(), credentials: 'include' }); const j = await r.json(); setBets(j.bets || []); setTier(j.tier || 'guest'); } catch { /* */ } })(); }, []);
@@ -47,10 +47,13 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
   const [top, setTop] = useState<any>(null);
   useEffect(() => { const s0 = pending.current; pending.current = null; setSel(s0 && s0.sel.length === slots ? s0.sel : Array.from({ length: slots }, () => [])); setRes(null); setTgt(null); setErr(null); if (s0?.auto) setAutoRun(true); }, [bt, slots, legRaces[0]?.race?.id]);
   const [autoRun, setAutoRun] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  // other panels (e.g. AI Kupon Simülatörü) can pick a bet type here
+  useEffect(() => { const f = (e: Event) => { const id = (e as CustomEvent).detail; if (typeof id === 'string') { setBt(id); try { rootRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* */ } } }; window.addEventListener('gx-bet', f); return () => window.removeEventListener('gx-bet', f); }, []);
   // collider → simulator transfer
   useEffect(() => {
     if (!bets.length) return; const rid = legRaces[0]?.race?.id; const c = takeTransfer(rid);
-    if (c && c.raceIds[0] === rid) { pending.current = { sel: c.selections, auto: true }; if (c.betType === bt) { setSel(c.selections); setAutoRun(true); pending.current = null; } else setBt(c.betType); }
+    if (c && c.raceIds[0] === rid) { pending.current = { sel: c.selections, auto: c.auto }; if (c.betType === bt) { setSel(c.selections); if (c.auto) setAutoRun(true); pending.current = null; } else setBt(c.betType); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bets.length, legRaces[0]?.race?.id]);
   useEffect(() => { (async () => { const rid = legRaces[0]?.race?.id; setTop(null); if (!rid) return; try { const r = await fetch(`/api/coupon/top/${encodeURIComponent(rid)}?k=5&mode=${pref.mode}${premium && pref.motor ? `&engine=${pref.motor}` : ''}`, { headers: await hdrs(), credentials: 'include' }); setTop(await r.json()); } catch { /* */ } })(); }, [legRaces[0]?.race?.id, tier, pref.mode, pref.motor]);
@@ -94,7 +97,7 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
   const posLabel = (i: number) => (bet && bet.legs > 1 ? `${i + 1}. ayak · ${legRaces[i]?.race?.name || ''}` : bet?.ordered ? `${i + 1}. sıra` : 'Atlar');
 
   return (
-    <div data-testid="coupon-prob" className="bg-white rounded-3xl border border-indigo-200 p-6 shadow-sm flex flex-col gap-4">
+    <div ref={rootRef} data-testid="coupon-prob" className="bg-white rounded-3xl border border-indigo-200 p-6 shadow-sm flex flex-col gap-4">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="font-black text-gray-900 text-xl flex items-center gap-2"><Calculator size={22} className="text-indigo-500" /> Kupon isabet olasılığı</h3>
@@ -106,12 +109,13 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
       {premium && pref.motor && pref.motor !== 'harville' && <p className="text-[11px] text-amber-700">Kalibrasyon tablosu İstatistik motoruyla ölçüldü; seçili motor için ayrıca ölçülmedi.</p>}
       {premium && !pref.motor && pref.mode !== 'basit' && <p className="text-[11px] text-amber-700">Kalibrasyon tablosu İstatistik motoruyla ölçüldü; Karma için ayrıca ölçülmedi.</p>}
       <div className="flex flex-wrap gap-2" data-testid="bet-types">
-        {shownBets.map((b) => (
-          <button key={b.id} data-testid={`bt-${b.id}`} onClick={() => setBt(b.id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${bt === b.id ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-indigo-50 text-indigo-800 border-indigo-100'}`}>
-            {b.tr} · {b.unitTL.toLocaleString('tr-TR')} TL{b.tier === 'premium' && !premium ? ' 🔒' : ''}
+        {bets.map((b) => { const reason = why(b.id); return (
+          <button key={b.id} data-testid={`bt-${b.id}`} disabled={!!reason} title={reason || b.desc} aria-disabled={!!reason} onClick={() => setBt(b.id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${reason ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed' : bt === b.id ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-indigo-50 text-indigo-800 border-indigo-100'}`}>
+            {b.tr} · {b.unitTL.toLocaleString('tr-TR')} TL{b.tier === 'premium' && !premium ? ' 🔒' : ''}{reason ? ' ⦸' : ''}
           </button>
-        ))}
+        ); })}
       </div>
+      {bets.some((b) => why(b.id)) && <div data-testid="bet-unavailable-list" className="text-[11px] text-gray-500">Bu koşuda kapalı: {bets.filter((b) => why(b.id)).map((b) => `${b.tr} (${why(b.id)})`).join(' · ')}</div>}
       {ord && (tier === 'standard' || premium) && (
         <div data-testid="order-suggestion" className="rounded-2xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950 flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">

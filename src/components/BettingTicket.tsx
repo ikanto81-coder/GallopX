@@ -1,3 +1,4 @@
+import { BET_SPECS, PREMIUM_ONLY_BETS } from '../lib/coupon-prob';
 import { useEffect, useMemo, useState } from 'react';
 import { Ticket, Coins, Check, AlertCircle, Bot, TrendingUp, RefreshCw, Trophy, Save } from 'lucide-react';
 import { Horse, Jockey, Race } from '../types';
@@ -309,6 +310,16 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         </button>
       </div>
 
+      <div data-testid="ticket-all-bets" className="mb-4 relative z-10 rounded-2xl border border-indigo-200 bg-white/70 p-3">
+        <div className="text-xs font-black text-indigo-900 mb-2">Tüm TJK bahis türleri: birini seçin, “Kupon isabet olasılığı” bölümünde kurup simüle edin</div>
+        <div className="flex flex-wrap gap-1.5">
+          {Object.values(BET_SPECS).map((b) => (
+            <button key={b.id} data-testid={`ticket-bt-${b.id}`} onClick={() => { try { window.dispatchEvent(new CustomEvent('gx-bet', { detail: b.id })); } catch { /* */ } }} className="px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-indigo-50 text-indigo-800 border-indigo-100 hover:bg-indigo-100">
+              {b.tr} · {b.unitTL.toLocaleString('tr-TR')} TL{PREMIUM_ONLY_BETS.includes(b.id) ? ' (Premium)' : ''}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="flex gap-2 mb-6 relative z-10 bg-white/50 p-1.5 rounded-2xl border border-amber-200">
         <button 
           onClick={() => handleFormatChange('pari-mutuel')}

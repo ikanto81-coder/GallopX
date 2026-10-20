@@ -3,7 +3,7 @@
 // Pure functions; shared by server, tests and the calibration backtest.
 
 export type BetType =
-  | 'ganyan' | 'plase' | 'ikili' | 'sirali_ikili' | 'plase_ikili' | 'uclu' | 'tabela'
+  | 'ganyan' | 'plase' | 'ikili' | 'sirali_ikili' | 'plase_ikili' | 'uclu' | 'tabela' | 'sirali_besli'
   | 'cifte' | 'g3' | 'g4' | 'g5' | 'g6' | 'g7';
 
 export interface BetSpec { id: BetType; tr: string; legs: number; positions: number; ordered: boolean; unitTL: number; desc: string }
@@ -15,7 +15,8 @@ export const BET_SPECS: Record<BetType, BetSpec> = {
   sirali_ikili: { id: 'sirali_ikili', tr: 'Sıralı İkili', legs: 1, positions: 2, ordered: true, unitTL: 1, desc: '1. ve 2. sırayı doğru sırayla bil' },
   plase_ikili: { id: 'plase_ikili', tr: 'Plase İkili', legs: 1, positions: 1, ordered: false, unitTL: 2, desc: 'Seçilen iki at sırasız ilk 3 içinde' },
   uclu: { id: 'uclu', tr: 'Sıralı Üçlü', legs: 1, positions: 3, ordered: true, unitTL: 2, desc: 'İlk üçü doğru sırayla bil' },
-  tabela: { id: 'tabela', tr: 'Tabela', legs: 1, positions: 4, ordered: true, unitTL: 1.5, desc: 'İlk dördü doğru sırayla bil' },
+  tabela: { id: 'tabela', tr: 'Tabela (Dörtlü)', legs: 1, positions: 4, ordered: true, unitTL: 1.5, desc: 'İlk dördü doğru sırayla bil' },
+  sirali_besli: { id: 'sirali_besli', tr: 'Sıralı Beşli', legs: 1, positions: 5, ordered: true, unitTL: 1.25, desc: 'İlk beşi doğru sırayla bil' },
   cifte: { id: 'cifte', tr: 'Çifte', legs: 2, positions: 1, ordered: false, unitTL: 1, desc: 'Ardışık 2 koşunun birincileri' },
   g3: { id: 'g3', tr: "3'lü Ganyan", legs: 3, positions: 1, ordered: false, unitTL: 2, desc: '3 koşunun birincileri' },
   g4: { id: 'g4', tr: "4'lü Ganyan", legs: 4, positions: 1, ordered: false, unitTL: 1.75, desc: '4 koşunun birincileri' },
@@ -28,7 +29,7 @@ export const unitPriceFor = (bt: BetType, hippodromeId?: string) =>
 
 /** Final tier split (approved 13.10.2026, server-enforced): Standard = single-race basics + çifte; Premium = rest + target mode + calibration details. */
 export const STANDARD_BETS: BetType[] = ['ganyan', 'plase', 'ikili', 'sirali_ikili', 'plase_ikili', 'uclu', 'cifte'];
-export const PREMIUM_ONLY_BETS: BetType[] = ['tabela', 'g3', 'g4', 'g5', 'g6', 'g7'];
+export const PREMIUM_ONLY_BETS: BetType[] = ['tabela', 'sirali_besli', 'g3', 'g4', 'g5', 'g6', 'g7'];
 export const PROB_LABEL_TR = 'Olasılık tahminidir, garanti değildir';
 
 export function createRng(seed: number): () => number {
@@ -165,10 +166,11 @@ export function couponFromOrder(bt: BetType, order: string[]): string[][] | null
     case 'sirali_ikili': return o.length >= 2 ? [[o[0]], [o[1]]] : null;
     case 'uclu': return o.length >= 3 ? [[o[0]], [o[1]], [o[2]]] : null;
     case 'tabela': return o.length >= 4 ? [[o[0]], [o[1]], [o[2]], [o[3]]] : null;
+    case 'sirali_besli': return o.length >= 5 ? o.slice(0, 5).map((x) => [x]) : null;
     default: return null;
   }
 }
-export const SINGLE_RACE_BETS: BetType[] = ['ganyan', 'plase', 'ikili', 'sirali_ikili', 'plase_ikili', 'uclu', 'tabela'];
+export const SINGLE_RACE_BETS: BetType[] = ['ganyan', 'plase', 'ikili', 'sirali_ikili', 'plase_ikili', 'uclu', 'tabela', 'sirali_besli'];
 
 /**
  * Most frequent single-combination coupons across `sims` virtual races (Plackett–Luce): top-k per bet type.
@@ -210,12 +212,14 @@ export const LOW_PROB_NOTE_TR = 'En olası sıralama bile tam bu sırayla gelme 
  * (Bahisler page): a single-race type needs at least as many runners as the positions it predicts
  * (Plase İkili needs ≥3, Tabela ≥4); a multi-leg type needs that many consecutive races at the same
  * hippodrome after (and including) the chosen one. */
-export function betAvailable(bt: BetType, fieldSize: number, legsAvailable: number): boolean {
-  const s = BET_SPECS[bt]; if (!s) return false;
-  if (s.legs > 1) return legsAvailable >= s.legs;
+export function betUnavailableReason(bt: BetType, fieldSize: number, legsAvailable: number): string | null {
+  const s = BET_SPECS[bt]; if (!s) return 'Bilinmeyen bahis türü';
+  if (s.legs > 1) return legsAvailable >= s.legs ? null : `Seçili koşudan itibaren ${s.legs} ardışık koşu gerekir (${legsAvailable} var)`;
+  if (fieldSize <= 0) return 'Önce bir koşu seçin';
   const need = bt === 'plase_ikili' ? 3 : bt === 'ikili' ? 2 : bt === 'plase' ? 2 : Math.max(1, s.positions);
-  return fieldSize >= need;
+  return fieldSize >= need ? null : `Bu koşuda en az ${need} at gerekir (${fieldSize} at var)`;
 }
+export function betAvailable(bt: BetType, fieldSize: number, legsAvailable: number): boolean { return betUnavailableReason(bt, fieldSize, legsAvailable) === null; }
 export const betAllowedForTier = (bt: BetType, premium: boolean) => premium || STANDARD_BETS.includes(bt);
 /** Suggestion text (no guarantee language). */
 export const altSuggestionText = (bt: BetType, prob: number) => `${BET_SPECS[bt].tr} oynarsanız olasılık %${(prob * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} olabilir`;

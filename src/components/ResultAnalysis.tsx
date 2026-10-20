@@ -57,7 +57,9 @@ export function ResultAnalysis({ raceId, simOrder }: { raceId?: string; simOrder
             {SINGLE_RACE_BETS.map((b) => <option key={b} value={b}>{BET_SPECS[b].tr} · {BET_SPECS[b].unitTL.toLocaleString('tr-TR')} TL</option>)}
           </select>
           <button data-testid="order-build" onClick={build} disabled={!raceId || simOrder.length < 2} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-black disabled:opacity-50">Bu sıralamayla kupon yap</button>
+          <button data-testid="order-to-coupon" onClick={() => { const sel = couponFromOrder(bbt, simOrder); if (sel && raceId) transferToSimulator({ betType: bbt, raceIds: [raceId], selections: sel }, { auto: false }); }} disabled={!raceId || !couponFromOrder(bbt, simOrder)} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-black disabled:opacity-50">Sıralamayı kupona aktar →</button>
         </div>
+        <div className="text-[11px] text-indigo-800/80">Sanal bitiş sırası seçtiğiniz bahis türüne göre kupona yazılır; Kupon Simülasyonu'nda kontrol edip “Olasılığı hesapla” ile onaylayın.</div>
         {built?.loading && <div>Hesaplanıyor…</div>}
         {built && !built.loading && built.ok && (
           <div data-testid="order-result" className="flex flex-col gap-1">
