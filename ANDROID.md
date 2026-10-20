@@ -1,14 +1,14 @@
 # GallopX Android (Capacitor 7)
 
 - appId `com.cairakuzey.gallopx`, name GallopX, versionCode 3 / 1.2, minSdk 23, target/compile 35.
-- Web assets bundled (`dist-app`, built with VITE_API_BASE=https://72-62-165-94.sslip.io, VITE_GROWTH_MODE=0).
+- Web assets bundled (`dist-app`, built with VITE_API_BASE=https://gallopxapp.com, VITE_GROWTH_MODE=0).
 - WebView origin = https://gallopx-auth-host.web.app (capacitor `server.hostname`) so the existing API CORS allowlist and Firebase authorized domains apply with no server change. Third-party cookies enabled in MainActivity (admin session cookie).
 - Ads: `@capacitor-community/admob` 7.2.0, `src/lib/native/admob.ts`. UMP consent → adaptive bottom banner. Only free + non-admin. AdSense web slots are disabled in the app.
 - Google sign-in is disabled in the app (Google blocks OAuth in WebViews); email/password + admin login work.
 
 ## Build
 ```
-VITE_API_BASE=https://72-62-165-94.sslip.io VITE_GROWTH_MODE=0 npx vite build --outDir dist-app
+VITE_API_BASE=https://gallopxapp.com VITE_GROWTH_MODE=0 npx vite build --outDir dist-app
 npx cap sync android
 cd android && ./gradlew assembleDebug bundleRelease   # release signing reads ~/secrets/gallopx/keystore.properties
 ```
