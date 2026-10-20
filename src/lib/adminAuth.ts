@@ -26,17 +26,28 @@ export function getAdminEmail(): string {
 }
 
 /** Google accounts treated as admin (comma-separated env ADMIN_GOOGLE_EMAILS). */
-export function getAdminGoogleEmails(): string[] {
-  const raw = envTrim('ADMIN_GOOGLE_EMAILS') || envTrim('GALLOPX_ADMIN_GOOGLE_EMAILS');
-  return raw
-    .split(',')
+/** Owner account: always admin + Premium (Ismail). Env lists are added on top. */
+export const OWNER_ADMIN_EMAILS = ['ikanto81@gmail.com'];
+
+export function getAdminGoogleEmails(env: Record<string, string | undefined> = process.env): string[] {
+  const raw = [env.ADMIN_GOOGLE_EMAILS, env.GALLOPX_ADMIN_GOOGLE_EMAILS, env.ADMIN_EMAILS, env.PREMIUM_EMAILS]
+    .filter(Boolean)
+    .join(',');
+  const list = [...OWNER_ADMIN_EMAILS, ...raw.split(',')]
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
+  return [...new Set(list)];
 }
 
-export function isAdminGoogleEmail(email?: string | null): boolean {
-  if (!email) return false;
-  return getAdminGoogleEmails().includes(email.trim().toLowerCase());
+/** Allowlisted Google admin. Requires a VERIFIED email from a verified Firebase ID token
+ * (emailVerified must be exactly true; undefined/false → not admin). */
+export function isAdminGoogleEmail(
+  email?: string | null,
+  emailVerified?: boolean,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (!email || emailVerified !== true) return false;
+  return getAdminGoogleEmails(env).includes(email.trim().toLowerCase());
 }
 
 /** Header carrying the admin token (cross-site SPA cannot rely on cookies). */
