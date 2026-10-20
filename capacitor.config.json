@@ -4,9 +4,12 @@
   "webDir": "dist-app",
   "server": {
     "androidScheme": "https",
-    "hostname": "gallopx-auth-host.web.app"
+    "hostname": "gallopx-auth-host.web.app",
+    "url": "https://gallopxapp.com"
   },
-  "android": { "allowMixedContent": false },
+  "android": {
+    "allowMixedContent": false
+  },
   "plugins": {
     "AdMob": {}
   }
