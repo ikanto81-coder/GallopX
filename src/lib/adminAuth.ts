@@ -170,6 +170,18 @@ export function isHttpsRequest(req: Request): boolean {
   return false;
 }
 
+/** SameSite for the admin cookie. Site and API are same-origin (gallopxapp.com), so Strict is the default.
+ * ADMIN_COOKIE_SAMESITE=lax|none reverts (none requires HTTPS). */
+export function adminCookieSameSite(env: Record<string, string | undefined> = process.env): 'Strict' | 'Lax' | 'None' {
+  const v = (env.ADMIN_COOKIE_SAMESITE || '').trim().toLowerCase();
+  return v === 'lax' ? 'Lax' : v === 'none' ? 'None' : 'Strict';
+}
+export function cookieAttrs(req: Request, env: Record<string, string | undefined> = process.env): string[] {
+  const https = isHttpsRequest(req); let ss = adminCookieSameSite(env);
+  if (ss === 'None' && !https) ss = 'Lax';
+  return https ? [`SameSite=${ss}`, 'Secure'] : [`SameSite=${ss}`];
+}
+
 export function setAdminCookie(res: Response, token: string, req: Request): void {
   const parts = [
     `${ADMIN_COOKIE}=${encodeURIComponent(token)}`,
@@ -177,9 +189,7 @@ export function setAdminCookie(res: Response, token: string, req: Request): void
     'HttpOnly',
     `Max-Age=${SESSION_MAX_AGE_SEC}`,
   ];
-  // web.app SPA → sslip.io API is cross-site: Lax cookies are never sent.
-  if (isHttpsRequest(req)) parts.push('SameSite=None', 'Secure');
-  else parts.push('SameSite=Lax');
+  parts.push(...cookieAttrs(req));
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
@@ -190,8 +200,7 @@ export function clearAdminCookie(res: Response, req: Request): void {
     'HttpOnly',
     'Max-Age=0',
   ];
-  if (isHttpsRequest(req)) parts.push('SameSite=None', 'Secure');
-  else parts.push('SameSite=Lax');
+  parts.push(...cookieAttrs(req));
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 

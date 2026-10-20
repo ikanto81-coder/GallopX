@@ -87,3 +87,7 @@ Do not commit real secrets; keep them only in Railway env / local `.env` (gitign
   3. Add `https://staging.gallopxapp.com/__/auth/handler` to the OAuth client's authorized redirect URIs (Google Cloud console).
 - **Prod is unchanged** while both flags are unset (that is the default).
 - **Rollback:** rebuild without the build arg (or redeploy the previous image tag `gallopx-staging-prev-<sha>`) and drop `FIREBASE_AUTH_PROXY_TARGET`. No data migration is involved, and the redirect URI can stay.
+
+### Admin cookie SameSite (2026-10-21)
+- The default is now `SameSite=Strict` (plus `Secure` on HTTPS). Override with env `ADMIN_COOKIE_SAMESITE=lax|none`.
+- **Include in the staging e2e login test; if it breaks, revert to Lax** (`-e ADMIN_COOKIE_SAMESITE=lax`, no rebuild needed).
