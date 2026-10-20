@@ -46,10 +46,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
       return t('auth.error.badCredentials');
     }
     if (code.includes('unauthorized-domain')) {
-      return (
-        e?.message ||
-        'Bu site adresi Firebase yetkili domain listesinde değil. Google girişi için 72.62.165.94 Firebase Console → Authentication → Settings → Authorized domains listesine eklenmeli.'
-      );
+      return t('auth.error.unauthorizedDomain');
     }
     if (code.includes('too-many-requests')) return t('auth.error.tooMany');
     if (code.includes('missing-password')) return t('auth.error.missingPassword');

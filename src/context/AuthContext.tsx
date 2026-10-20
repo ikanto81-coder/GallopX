@@ -62,7 +62,7 @@ const googleProvider = new GoogleAuthProvider();
 
 /** Clear TR message when Firebase authorizedDomains lacks this host. */
 const UNAUTHORIZED_DOMAIN_TR =
-  'Bu site adresi Firebase yetkili domain listesinde değil. Google girişi için Firebase Console → Authentication → Settings → Authorized domains altına 72.62.165.94 eklenmeli.';
+  'Google ile giriş şu an bu adresten yapılamıyor. Lütfen https://gallopxapp.com üzerinden tekrar deneyin veya e-posta ile giriş yapın.';
 
 function firebaseErrorCode(err: unknown): string {
   if (err && typeof err === 'object' && 'code' in err) {

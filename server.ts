@@ -105,11 +105,11 @@ const STATIC_HORSES = MVP_TURKEY_ONLY ? TURKEY_HORSES : INTERNATIONAL_HORSES;
 const STATIC_JOCKEYS = MVP_TURKEY_ONLY ? TURKEY_JOCKEYS : INTERNATIONAL_JOCKEYS;
 const STATIC_RACES = MVP_TURKEY_ONLY ? TURKEY_RACES : RACES;
 
-const DEFAULT_PUBLIC_APP_URL = "http://72.62.165.94:3000";
+const DEFAULT_PUBLIC_APP_URL = "https://gallopxapp.com";
 
 /**
  * Base URL for payment return / callback / notify URLs (Polar, iyzico, PayTR, Stripe).
- * BILLING_BASE_URL (e.g. https://72-62-165-94.sslip.io) → request Origin → APP_URL → localhost.
+ * BILLING_BASE_URL (e.g. https://gallopxapp.com) → request Origin → APP_URL → localhost.
  * Kept separate from APP_URL so SEO canonical/sitemap/og stay on the public site domain.
  */
 function billingBaseUrl(req: { headers: Record<string, any> }): string {
@@ -311,17 +311,27 @@ async function startServer() {
   const limitAuth = rateLimit({ name: "auth", windowMs: 15 * 60_000, max: 30 });
   const limitAi = rateLimit({ name: "ai", windowMs: 60_000, max: 30 });
   const limitUgc = rateLimit({ name: "ugc", windowMs: 60_000, max: 20 });
+  // Firebase Auth helper proxy: only when FIREBASE_AUTH_PROXY_TARGET is set (e.g. https://<project>.firebaseapp.com).
+  // Needed when the client is built with VITE_FIREBASE_AUTH_DOMAIN=<this host>. Unset = route not registered (prod unchanged).
+  const authProxyTarget = process.env.FIREBASE_AUTH_PROXY_TARGET?.trim().replace(/\/+$/, "");
+  if (authProxyTarget) {
+    app.get(["/__/auth/*", "/__/firebase/*"], async (req: any, res: any) => {
+      try {
+        const r = await fetch(authProxyTarget + req.originalUrl, { redirect: "manual" });
+        res.status(r.status);
+        for (const h of ["content-type", "cache-control", "location"]) { const v = r.headers.get(h); if (v) res.setHeader(h, v); }
+        res.send(Buffer.from(await r.arrayBuffer()));
+      } catch { res.status(502).send("auth proxy error"); }
+    });
+  }
   app.use("/api/billing/webhook", limitWebhook);
   app.use("/api/billing/polar/webhook", limitWebhook);
 
-  // CORS: Firebase Hosting SPA (authorized domains) → VPS API
+  // CORS: same-origin SPA on gallopxapp.com (VPS Docker behind nginx); APP_URL / CORS_EXTRA_ORIGIN add more
   const corsAllowlist = new Set(
     [
-      "https://gallopx-auth-host.web.app",
-      "https://gallopx-auth-host.firebaseapp.com",
-      "https://resolute-epoch-8sjh2.web.app",
-      "https://resolute-epoch-8sjh2.firebaseapp.com",
-      "https://72-62-165-94.sslip.io",
+      "https://gallopxapp.com",
+      "https://www.gallopxapp.com",
       "http://localhost:3000",
       "http://127.0.0.1:3000",
       "http://localhost:5173",

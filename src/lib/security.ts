@@ -19,7 +19,7 @@ const CSP_REPORT_ONLY = [
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
-  "connect-src 'self' https://72-62-165-94.sslip.io https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.cloudfunctions.net https://*.google.com https://*.googlesyndication.com https://*.doubleclick.net https://*.adtrafficquality.google https://api.open-meteo.com https://*.polar.sh https://*.iyzipay.com wss://*.firebaseio.com",
+  "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.cloudfunctions.net https://*.google.com https://*.googlesyndication.com https://*.doubleclick.net https://*.adtrafficquality.google https://api.open-meteo.com https://*.polar.sh https://*.iyzipay.com wss://*.firebaseio.com",
   "frame-src 'self' https://www.paytr.com https://*.firebaseapp.com https://accounts.google.com https://*.google.com https://*.googlesyndication.com https://*.doubleclick.net https://*.iyzipay.com https://*.polar.sh https://www.youtube.com https://www.youtube-nocookie.com",
   "worker-src 'self' blob:",
   'upgrade-insecure-requests',
@@ -45,7 +45,7 @@ export function securityHeaders(): RequestHandler {
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     res.setHeader('X-DNS-Prefetch-Control', 'off');
     if (isHttps(req)) {
-      // 180 days, no includeSubDomains/preload (host is a shared sslip.io name)
+      // 180 days, no includeSubDomains/preload (apex gallopxapp.com; subdomains like staging are separate)
       res.setHeader('Strict-Transport-Security', 'max-age=15552000');
     }
     if ((process.env.CSP_DISABLE || '').trim() !== '1') {
