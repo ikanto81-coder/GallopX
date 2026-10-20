@@ -65,10 +65,10 @@ export function evaluateAlerts(
   return out;
 }
 
-export function addFavorite(doc: AlertDoc, f: Favorite): AlertDoc | 'limit' {
+export function addFavorite(doc: AlertDoc, f: Favorite, max: number = MAX_FAVORITES): AlertDoc | 'limit' {
   const favorites = doc.favorites.filter((x) => x.date === f.date); // keep only today's
   if (favorites.some((x) => x.horseId === f.horseId && x.raceId === f.raceId)) return { ...doc, favorites };
-  if (favorites.length >= MAX_FAVORITES) return 'limit';
+  if (favorites.length >= max) return 'limit';
   return { ...doc, favorites: [...favorites, f] };
 }
 

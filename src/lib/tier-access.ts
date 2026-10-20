@@ -8,7 +8,7 @@
  * Country scope per tier: TIER_COUNTRIES_<FREE|STANDARD|PREMIUM> (default TR) ∩ ENABLED_COUNTRIES (default TR).
  */
 import type { Request } from 'express';
-import { readAdminSession } from './adminAuth.js';
+import { readAdminSession, isAdminGoogleEmail } from './adminAuth.js';
 import { verifyFirebaseIdToken, getFirebaseAdmin, loadFirebaseAdmin, resolveFirestore } from './stripe-billing.js';
 import { resolveEffectivePlan } from './subscription.js';
 import { countryForTrack } from './tjk-scraper.js';
@@ -56,6 +56,8 @@ export async function resolveTier(req: Request): Promise<TierInfo> {
   if (!idToken) return { tier: 'guest', plan: 'free' };
   const id = await verifyFirebaseIdToken(idToken).catch(() => null);
   if (!id?.uid) return { tier: 'guest', plan: 'free' };
+  // Allowlisted Google admin (verified email): full admin + Premium, keeps uid for per-user features.
+  if (isAdminGoogleEmail(id.email, id.emailVerified)) return { tier: 'admin', plan: 'premium', uid: id.uid };
   try {
     const app = await getFirebaseAdmin();
     if (!app) return { tier: 'free', plan: 'free', uid: id.uid };

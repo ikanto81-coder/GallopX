@@ -921,7 +921,7 @@ async function startServer() {
     if (!race || !(race.horseIds || []).includes(horseId)) return res.status(404).json({ ok: false, error: 'not_in_today_program' });
     const horse = cur.data.horses.find((h: any) => h.id === horseId);
     const date = istanbulParts().date;
-    const next = addFavorite(await readAlertDoc(req.tierInfo.uid), { horseId, raceId, horseName: horse?.name, date, addedAt: new Date().toISOString() });
+    const next = addFavorite(await readAlertDoc(req.tierInfo.uid), { horseId, raceId, horseName: horse?.name, date, addedAt: new Date().toISOString() }, req.tierInfo.tier === 'admin' ? Infinity : MAX_FAVORITES);
     if (next === 'limit') return res.status(429).json({ ok: false, error: 'favorites_limit', max: MAX_FAVORITES });
     await writeAlertDoc(req.tierInfo.uid, next);
     res.json({ ok: true, favorites: next.favorites });
@@ -2303,7 +2303,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     if (idToken) {
       try {
         const identity = await verifyFirebaseIdToken(idToken);
-        if (identity?.uid && isAdminGoogleEmail(identity.email)) {
+        if (identity?.uid && isAdminGoogleEmail(identity.email, identity.emailVerified)) {
           const token = createAdminToken(String(identity.email).toLowerCase());
           return res.json({ ok: true, admin: true, email: identity.email, token, via: "google" });
         }

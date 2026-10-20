@@ -112,13 +112,13 @@ export async function getFirebaseAdmin(): Promise<import('firebase-admin').app.A
 
 export async function verifyFirebaseIdToken(
   idToken: string,
-): Promise<{ uid: string; email?: string } | null> {
+): Promise<{ uid: string; email?: string; emailVerified?: boolean } | null> {
   const app = await getFirebaseAdmin();
   if (app) {
     try {
       const admin = await loadFirebaseAdmin();
       const decoded = await admin.auth(app).verifyIdToken(idToken);
-      return { uid: decoded.uid, email: decoded.email };
+      return { uid: decoded.uid, email: decoded.email, emailVerified: decoded.email_verified === true };
     } catch (e) {
       console.warn('[billing] ID token verify failed:', (e as Error).message);
       return null;
@@ -137,7 +137,7 @@ export async function verifyFirebaseIdToken(
       Buffer.from(parts[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'),
     );
     if (payload?.user_id || payload?.sub) {
-      return { uid: String(payload.user_id || payload.sub), email: payload.email };
+      return { uid: String(payload.user_id || payload.sub), email: payload.email, emailVerified: false };
     }
   } catch {
     return null;
