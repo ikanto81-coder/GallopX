@@ -14,6 +14,10 @@ import {
   type SimContext,
 } from '../utils/simulationEngine';
 
+import { ResultAnalysis } from './ResultAnalysis';
+import { silkHex } from './GallopHorse';
+import { RealHorse, REAL_HORSE_CSS } from './RealHorse';
+import { takeWatch, couponForRace } from '../lib/coupon-store';
 interface Props {
   horses: Horse[];
   jockeys: Jockey[];
@@ -27,6 +31,7 @@ interface Props {
 // ... rest of imports and Runner/COLORS ...
 interface Runner {
   id: string;
+  programNo?: number;
   name: string;
   jockeyName: string;
   speed: number;
@@ -53,6 +58,16 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
   const [isFinished, setIsFinished] = useState(false);
   const [runners, setRunners] = useState<Runner[]>([]);
   const animationRef = useRef<number | null>(null);
+  /** Kupon simülatöründen 'Çarpıştırıcıda izle' ile gelen kuponun atları (vurgulanır) */
+  const [couponIds, setCouponIds] = useState<Set<string>>(new Set());
+  const [watchPending, setWatchPending] = useState(false);
+  useEffect(() => {
+    const c = couponForRace(selectedRace?.id);
+    setCouponIds(new Set(c ? c.selections.flat() : []));
+    if (takeWatch(selectedRace?.id)) setWatchPending(true);
+    const f = () => { const c2 = couponForRace(selectedRace?.id); setCouponIds(new Set(c2 ? c2.selections.flat() : [])); };
+    window.addEventListener('gx-coupon', f); return () => window.removeEventListener('gx-coupon', f);
+  }, [selectedRace?.id]);
   const startTimeRef = useRef<number | null>(null);
 
   // Countdown States
@@ -126,6 +141,7 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
     setRunners(
       ordered.map(({ horse: h, score }, i) => ({
         id: h.id,
+        programNo: (h as any).programNo,
         name: h.name,
         jockeyName: h.jockey,
         speed: speedFromScores(visual(score.winProb), minScore, maxScore, seed, h.id),
@@ -136,6 +152,13 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
       })),
     );
   };
+
+  useEffect(() => {
+    if (!watchPending || runners.length === 0 || isRunning) return;
+    const id = window.setTimeout(() => { setWatchPending(false); startRace(); }, 1200);
+    return () => window.clearTimeout(id);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchPending, runners.length, isRunning]);
 
   const startRace = () => {
     if (runners.length === 0) return;
@@ -342,6 +365,7 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
         <div className="flex-1 flex flex-col relative bg-sky-200 overflow-hidden isolate">
           <style>
             {`
+              ${REAL_HORSE_CSS}
               @keyframes runBg {
                 0% { background-position: 0 0; }
                 100% { background-position: -240px 0; }
@@ -419,47 +443,32 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
                           style={{ left: `${leftPos}%` }}
                         >
                           {/* Forma/Etiket */}
-                          <div className={`px-2 py-0.5 rounded shadow flex flex-col items-center gap-0.5 text-[10px] font-black absolute -top-12 whitespace-nowrap opacity-100 ${idx === 0 ? 'bg-amber-400 text-amber-900 border border-amber-300' : 'bg-white text-gray-800 border border-gray-200'}`}>
+                          <div className={`px-2 py-0.5 rounded shadow flex flex-col items-center gap-0.5 text-[10px] font-black absolute ${leftPos < 45 ? 'left-full ml-1' : 'right-full mr-1'} top-1/2 -translate-y-1/2 z-0 whitespace-nowrap max-w-[46vw] sm:max-w-none overflow-hidden opacity-100 ${idx === 0 ? 'bg-amber-400 text-amber-900 border border-amber-300' : 'bg-white text-gray-800 border border-gray-200'}`}>
                             <div className="flex items-center gap-1.5">
                               <span className={`w-3.5 h-3.5 rounded flex items-center justify-center text-[9px] text-white ${runner.color.split(' ')[0]}`}>{idx + 1}</span>
                               <span>{runner.name}</span>
+                              {couponIds.has(runner.id) && <span data-testid="coupon-runner" title="Kuponunuzdaki at">🎫</span>}
                               {typeof runner.winPercent === 'number' && <span className="opacity-60 font-mono">%{runner.winPercent.toFixed(1)}</span>}
                             </div>
                             {isRunning && (
-                              <div className="flex items-center gap-2 mt-0.5 pt-0.5 border-t border-black/10 w-full justify-between text-[8px] opacity-80 uppercase tracking-widest font-mono">
+                              <div data-testid="speed-line" className="hidden sm:flex items-center gap-2 mt-0.5 pt-0.5 border-t border-black/10 w-full justify-between text-[8px] opacity-80 uppercase tracking-widest font-mono">
                                 <span>{runner.liveSpeed ? runner.liveSpeed.toFixed(1) : '0.0'} km/h</span>
                                 <span>{runner.stridesSec ? runner.stridesSec.toFixed(2) : '0.00'} str/s</span>
                               </div>
                             )}
                           </div>
 
-                          {/* At belirteci */}
-                          <div 
-                             className="relative"
-                             style={{ 
-                                animationName: isRunning ? 'bounceHorse' : 'none',
-                                animationDuration: '0.3s',
-                                animationTimingFunction: 'ease-in-out',
-                                animationIterationCount: 'infinite',
-                                animationDelay: `${idx * 0.05}s`,
-                                transform: 'scaleX(-1)' // Sağa bakması için
-                             }}
-                          >
-                             {/* At İkonu */}
-                             <div className="relative text-[44px] drop-shadow-2xl saturate-[1.2] leading-none select-none">
-                                🏇
-                                {/* Jokey Forma Rengi (Emoji üzerine position fixed gibi denk gelir) */}
-                                <div className={`absolute top-[4px] right-[18px] w-4 h-4 rounded-full border-[1.5px] border-white/60 ${runner.color.split(' ')[0]} z-20 shadow-sm opacity-95`}></div>
-                             </div>
-                             
+                          {/* At belirteci (gerçekçi sprite, Muybridge 1878 PD; sağa = koşu yönü) */}
+                          <div className="relative z-10" data-testid="runner-horse">
+                             <RealHorse id={runner.id} silk={silkHex(runner.color)} number={runner.programNo ?? idx + 1} running={isRunning} size={runners.length > 10 ? 44 : 52} />
                              {/* Gölge */}
-                             <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-10 h-2 bg-black/40 blur-[3px] rounded-[100%] z-0"></div>
+                             <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-16 h-2 bg-black/40 blur-[3px] rounded-[100%] z-0"></div>
 
                             {/* Toz Efekti (koşarken) */}
                             {isRunning && (
                                <>
-                                 <div className="absolute -bottom-2 -right-4 w-6 h-6 bg-white/20 rounded-full blur-md animate-ping" style={{ animationDelay: '0.1s' }}></div>
-                                 <div className="absolute -bottom-1 -right-2 w-4 h-4 bg-white/30 rounded-full blur-sm animate-ping"></div>
+                                 <div className="absolute -bottom-2 -left-2 w-6 h-6 bg-white/20 rounded-full blur-md animate-ping" style={{ animationDelay: '0.1s' }}></div>
+                                 <div className="absolute -bottom-1 left-0 w-4 h-4 bg-white/30 rounded-full blur-sm animate-ping"></div>
                                </>
                             )}
                           </div>
@@ -504,7 +513,7 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
                       style={{ left: `${percent}%` }}
                     >
                       <div className="relative transition-transform transform group-hover:scale-125 drop-shadow-md">
-                        <div className="text-3xl scale-x-[-1]">🏇</div>
+                        <RealHorse id={res.id} silk={silkHex(res.color)} number={res.programNo ?? i + 1} running={false} size={40} />
                         <div className={`absolute -top-1 -right-2 w-4 h-4 rounded-full border border-white flex items-center justify-center font-black text-[9px] shadow-sm ${i===0 ? 'bg-amber-400 text-amber-900 scale-110' : i===1 ? 'bg-slate-200 text-slate-800' : i===2 ? 'bg-orange-400 text-orange-900' : 'bg-gray-600 text-white'}`}>
                           {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}
                         </div>
@@ -532,6 +541,7 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
             </div>
           </div>
 
+          <ResultAnalysis raceId={selectedRace?.id} simOrder={results.map((r) => r.id)} />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-8">
             <h4 className="text-sm font-bold text-gray-500 mb-2 uppercase tracking-wider col-span-full">{t('live.allHorses')}</h4>
             {results.map((res, i) => (

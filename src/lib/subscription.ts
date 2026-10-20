@@ -1,25 +1,26 @@
 /**
  * Shared subscription expiry helpers (client + server safe).
- * One-shot access: monthly = 30d, annual = 365d, lifetime = never expires.
+ * One-shot access: monthly = 30d, annual = 365d.
+ * 'lifetime' is a LEGACY stored value only (not sold): existing holders map to
+ * premium with no expiry via resolveEffectivePlan.
  */
 
 import type { SubscriptionPlan } from '../types.js';
 
-export type PaidPlan = Exclude<SubscriptionPlan, 'free'>;
+export type PaidPlan = Exclude<SubscriptionPlan, 'free' | 'lifetime'>;
 
 const PAID: PaidPlan[] = [
   'standard',
   'standard_annual',
   'premium',
   'premium_annual',
-  'lifetime',
 ];
 
 export function isPaidPlan(plan: string): plan is PaidPlan {
   return (PAID as string[]).includes(plan);
 }
 
-/** Days of access for a paid plan; null = never expires (lifetime). */
+/** Days of access for a paid plan; null = never expires (legacy lifetime). */
 export function planDurationDays(plan: SubscriptionPlan): number | null {
   switch (plan) {
     case 'standard':
@@ -90,8 +91,9 @@ export function resolveEffectivePlan(
   now: Date = new Date(),
 ): SubscriptionPlan {
   const p = (plan || 'free') as SubscriptionPlan;
+  // Legacy lifetime holders (admin grants) → premium, never expires.
+  if (p === 'lifetime') return 'premium';
   if (p === 'free' || !isPaidPlan(p)) return 'free';
-  if (p === 'lifetime') return 'lifetime';
   const expires = parseExpiresAt(expiresAtRaw);
   if (!expires) return p; // legacy / no expiry stored yet
   if (expires.getTime() <= now.getTime()) return 'free';
@@ -116,7 +118,6 @@ export const DEFAULT_TRY_AMOUNTS: Record<PaidPlan, number> = {
   standard_annual: 2990,
   premium: 599,
   premium_annual: 5990,
-  lifetime: 14990,
 };
 
 export function formatTryAmount(tl: number): string {

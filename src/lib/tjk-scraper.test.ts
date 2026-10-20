@@ -52,3 +52,41 @@ describe('withRetry', () => {
     expect(n).toBe(3);
   });
 });
+
+import { countryForTrack, trackEnabled } from './tjk-scraper';
+describe('country config filter', () => {
+  const tabs = discoverTracks(fx('tjk-main-20261013.html'));
+  const withCc = tabs.map((t) => ({ ...t, country: countryForTrack(t.name) }));
+  it('assigns countries to all real 13.10 tabs (scraping keeps foreign tracks)', () => {
+    const cc = Object.fromEntries(withCc.map((t) => [t.sehirId, t.country]));
+    expect(cc).toMatchObject({ '1': 'TR', '9': 'TR', '107': 'CL', '104': 'FR', '45': 'GB', '74': 'US', '17': 'MIXED' });
+    expect(withCc.length).toBeGreaterThan(2);
+  });
+  it('default / TR-only → Adana + Kocaeli', () => {
+    expect(withCc.filter((t) => trackEnabled(t, {})).map((t) => t.sehirId).sort()).toEqual(['1', '9']);
+    expect(withCc.filter((t) => trackEnabled(t, { ENABLED_COUNTRIES: 'TR' })).map((t) => t.sehirId).sort()).toEqual(['1', '9']);
+  });
+  it('ALL → every country except MIXED/Karma', () => {
+    const on = withCc.filter((t) => trackEnabled(t, { ENABLED_COUNTRIES: 'ALL' }));
+    expect(on.length).toBe(withCc.length - 1);
+    expect(on.some((t) => t.country === 'MIXED')).toBe(false);
+    expect(on.some((t) => t.sehirId === '107')).toBe(true);
+  });
+  it('TR,CL list and ENABLED_TRACKS override', () => {
+    expect(withCc.filter((t) => trackEnabled(t, { ENABLED_COUNTRIES: 'tr, cl' })).map((t) => t.country).sort()).toEqual(['CL', 'TR', 'TR']);
+    expect(withCc.filter((t) => trackEnabled(t, { ENABLED_COUNTRIES: 'TR', ENABLED_TRACKS: '104' })).map((t) => t.sehirId).sort()).toEqual(['1', '104', '9']);
+  });
+});
+
+describe('horse name: equipment tooltip anchors are not names', () => {
+  it('uses the AtId link and strips "… ifade eder." text', async () => {
+    const { parseCityHtml } = await import('./tjk-scraper');
+    const html = fx('tjk-adana-r1.html');
+    const base = parseCityHtml(html, 'Adana', '1');
+    const first = base[0].horses[0].horseName;
+    const injected = html.replace(/(<td[^>]*-AtAdi[^>]*>)/, '$1<a title="Kulaklık takılacağını ifade eder." class="x"><img/></a>Dilinin bağlanacağını ifade eder.');
+    const out = parseCityHtml(injected, 'Adana', '1');
+    expect(out[0].horses[0].horseName).toBe(first);
+    expect(out.flatMap((r) => r.horses).some((h) => /ifade eder/.test(h.horseName))).toBe(false);
+  });
+});

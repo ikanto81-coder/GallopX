@@ -18,7 +18,6 @@ const PAID_PLANS: PaidPlan[] = [
   'standard_annual',
   'premium',
   'premium_annual',
-  'lifetime',
 ];
 
 export function isPaidPlan(plan: string): plan is PaidPlan {
@@ -40,7 +39,6 @@ export function priceIdForPlan(plan: PaidPlan): string | null {
     standard_annual: process.env.STRIPE_PRICE_STANDARD_ANNUAL,
     premium: process.env.STRIPE_PRICE_PREMIUM,
     premium_annual: process.env.STRIPE_PRICE_PREMIUM_ANNUAL,
-    lifetime: process.env.STRIPE_PRICE_LIFETIME,
   };
   const id = map[plan]?.trim();
   return id || null;
@@ -55,7 +53,6 @@ export function getStripeStatus() {
       standard_annual: Boolean(process.env.STRIPE_PRICE_STANDARD_ANNUAL?.trim()),
       premium: Boolean(process.env.STRIPE_PRICE_PREMIUM?.trim()),
       premium_annual: Boolean(process.env.STRIPE_PRICE_PREMIUM_ANNUAL?.trim()),
-      lifetime: Boolean(process.env.STRIPE_PRICE_LIFETIME?.trim()),
     },
   };
 }

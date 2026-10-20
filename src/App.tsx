@@ -32,6 +32,7 @@ import {
   AlertTriangle,
   X,
   LogIn,
+  LogOut,
 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { Horse, Jockey, Race } from "./types";
@@ -154,6 +155,7 @@ export default function App() {
   const [apiJockeys, setApiJockeys] = useState<Jockey[]>([]);
   const [apiTracks, setApiTracks] = useState<any[]>([]);
   const [apiNews, setApiNews] = useState<any[]>([]);
+  const [newsLoaded, setNewsLoaded] = useState(false);
   const [newsCountry, setNewsCountry] = useState<string>("tr");
   const [apiRaces, setApiRaces] = useState<Race[]>([]);
   const [selectedRaceId, setSelectedRaceId] = useState<string | null>(null);
@@ -185,15 +187,19 @@ export default function App() {
     }
   }, [selectedRaceId, apiRaces, apiTracks]);
 
+  // AdSense Auto ads intentionally NOT loaded (fixed slots will come with slot IDs).
+
   // Fetch contextual news
   useEffect(() => {
     async function loadNews() {
       setApiNewsError(null);
+      setNewsLoaded(false);
       try {
         const newsRes = await axios.get(
           `/api/data/news?country=${newsCountry}`,
         );
-        setApiNews(newsRes.data || []);
+        setApiNews(Array.isArray(newsRes.data) ? newsRes.data : []);
+        setNewsLoaded(true);
       } catch (e: any) {
         console.error("Failed to load news", e);
         setApiNewsError(
@@ -201,6 +207,7 @@ export default function App() {
             "Gerçek haber servisi (RSS/API) engellendi veya 503 hatası.",
         );
         setApiNews([]);
+        setNewsLoaded(true);
         setSystemErrors((prev) => [
           ...prev,
           {
@@ -229,6 +236,32 @@ export default function App() {
       read: false,
     },
   ]);
+
+  // Premium AGF-drop alerts → in-app notification center (server decides eligibility).
+  useEffect(() => {
+    if (!user?.uid) return;
+    let off = false;
+    const load = async () => {
+      try {
+        const tok = await user.getIdToken();
+        const r = await fetch("/api/alerts", { headers: { Authorization: `Bearer ${tok}` } });
+        if (!r.ok || off) return;
+        const j = await r.json();
+        setNotifications((prev: any[]) => {
+          const ids = new Set(prev.map((n) => n.id));
+          const fresh = (j.alerts || []).filter((a: any) => !ids.has(a.id)).map((a: any) => ({
+            id: a.id, title: a.kind === "scratched" ? `${a.horseName}: koşmaz` : t("alerts.title"), message: a.message,
+            time: new Date(a.at).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit" }),
+            type: "race", read: !!a.read,
+          }));
+          return fresh.length ? [...fresh, ...prev] : prev;
+        });
+      } catch { /* ignore */ }
+    };
+    load();
+    const iv = setInterval(load, 3 * 60_000);
+    return () => { off = true; clearInterval(iv); };
+  }, [user?.uid, subscriptionPlan]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -284,7 +317,8 @@ export default function App() {
         }
 
         if (rData.length > 0) {
-          setSelectedRaceId(rData[0].id);
+          const firstOpen = rData.find((r: any) => !r.locked) || rData[0];
+          setSelectedRaceId(firstOpen.id);
         }
       } catch (e) {
         console.error("Error loading data", e);
@@ -293,7 +327,8 @@ export default function App() {
       }
     }
     loadData();
-  }, []);
+    // Re-fetch when identity/plan changes: the server returns tier-limited data.
+  }, [user?.uid, subscriptionPlan, isAdmin]);
 
   // Native interstitial: only on a main-tab switch after a completed action (see admob.ts).
   // Never into/out of pricing/checkout/settings, never with auth modal or menus open.
@@ -348,6 +383,15 @@ export default function App() {
   }, [currentHorses, statFilterModal, t]);
 
   useEffect(() => {
+    const f = (e: Event) => { const tab = (e as CustomEvent).detail; if (typeof tab === 'string') { setActiveTab(tab); try { window.scrollTo({ top: 0 }); } catch { /* */ } } };
+    window.addEventListener('gx-nav', f); return () => window.removeEventListener('gx-nav', f);
+  }, []);
+  useEffect(() => {
+    const f = (e: Event) => { const id = (e as CustomEvent).detail; if (typeof id === 'string' && id) setSelectedRaceId(id); };
+    window.addEventListener('gx-select-race', f); return () => window.removeEventListener('gx-select-race', f);
+  }, []);
+
+  useEffect(() => {
     if (isDarkMode) {
       document.documentElement.classList.add("dark");
     } else {
@@ -396,6 +440,11 @@ export default function App() {
       if (!selectedRaceId || apiRaces.length === 0) return;
       const race = apiRaces.find((r) => r.id === selectedRaceId);
       if (!race) return;
+      if ((race as any).locked) {
+        // Tier-locked on the server: no horse data, never generate demo horses.
+        setCurrentHorses([]);
+        return;
+      }
 
       const programHorses = (race.horseIds || [])
         .map((id) => apiHorses.find((h) => h.id === id))
@@ -588,6 +637,7 @@ export default function App() {
               >
                 <Menu size={20} />
               </button>
+              <img src="/brand/gallopx-mark.svg" alt="GallopX" data-testid="header-logo" className="block h-7 w-[42px] min-w-[42px] sm:h-12 sm:w-auto sm:min-w-0 object-contain shrink-0" />
               <h1 className="hidden sm:flex shrink-0 flex-col leading-none">
                 <span className="text-xl font-black tracking-tight text-gray-900">
                   Gallop<span className="text-blue-500">X</span>
@@ -596,24 +646,25 @@ export default function App() {
                   Intelligence
                 </span>
               </h1>
-              <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 max-w-xl bg-[#1E293B] border-2 border-slate-600 px-2.5 sm:px-4 py-2.5 rounded-xl ml-0 sm:ml-4 text-white shadow-lg shadow-indigo-500/20">
-                <Trophy size={20} className="text-amber-400 shrink-0" />
+              <div className="flex items-center gap-1 sm:gap-3 min-w-0 flex-1 max-w-xl bg-[#1E293B] border-2 border-slate-600 px-1.5 sm:px-4 py-2 sm:py-2.5 rounded-xl ml-0 sm:ml-4 text-white shadow-lg shadow-indigo-500/20">
+                <Trophy size={20} className="hidden sm:block text-amber-400 shrink-0" />
                 <select
                   value={selectedRaceId || ""}
                   onChange={(e) => {
                     setSelectedRaceId(e.target.value);
                     setSelectedHorseId(null);
                   }}
-                  className="bg-transparent border-none text-sm sm:text-lg font-black text-white focus:ring-0 cursor-pointer outline-none w-full min-w-0 truncate tracking-wide"
+                  className="bg-transparent border-none text-xs sm:text-lg font-bold sm:font-black text-white focus:ring-0 cursor-pointer outline-none w-full min-w-0 truncate tracking-wide"
                 >
                   {apiRaces.map((race) => (
                     <option key={race.id} value={race.id} className="bg-[#1E293B] text-white font-bold py-2 text-base">
-                      {new Date(race.datetime).toLocaleTimeString([], {
+                      {new Date(race.datetime).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", 
                         hour: "2-digit",
                         minute: "2-digit",
                       })}{" "}
                       - {race.name} (
                       {apiTracks.find((t) => t.id === race.hippodromeId)?.name})
+                      {(race as any).locked ? " 🔒" : ""}
                     </option>
                   ))}
                 </select>
@@ -710,11 +761,13 @@ export default function App() {
                       // Land on public door so Google/Firebase login is available
                       setShowAuthModal(true);
                     }}
-                    className="flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-black transition-all shadow-sm whitespace-nowrap"
+                    data-testid="header-logout"
+                    className="flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-black transition-all shadow-sm whitespace-nowrap shrink-0"
                     aria-label={t("app.logout")}
                     title={t("app.logout")}
                   >
-                    {t("app.logout")}
+                    <LogOut size={14} className="sm:hidden" aria-hidden="true" />
+                    <span className="hidden sm:inline">{t("app.logout")}</span>
                   </button>
                 )}
                 {isAuthenticated ? (
@@ -903,10 +956,10 @@ export default function App() {
                             <span>
                               {new Date(
                                 selectedRace.datetime,
-                              ).toLocaleDateString()}{" "}
+                              ).toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul" })}{" "}
                               {new Date(
                                 selectedRace.datetime,
-                              ).toLocaleTimeString([], {
+                              ).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", 
                                 hour: "2-digit",
                                 minute: "2-digit",
                               })}
@@ -930,6 +983,7 @@ export default function App() {
                       <PremiumInsights
                         raceId={selectedRace.id}
                         hippodromeId={selectedRace.hippodromeId}
+                        country={(selectedRace as any).country || "TR"}
                         onOpenSubscription={() => setActiveTab("subscription")}
                       />
                     )}
@@ -1197,7 +1251,9 @@ export default function App() {
                             ) : (
                               <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 text-center">
                                 <p className="text-xs text-gray-400">
-                                  Canlı kaynak aranıyor...
+                                  {newsLoaded
+                                    ? "Şu anda gösterilecek güncel haber yok."
+                                    : "Haberler yükleniyor..."}
                                 </p>
                               </div>
                             )}
@@ -1248,6 +1304,31 @@ export default function App() {
                           variant="inline"
                           onUpgrade={() => setActiveTab("subscription")}
                         />
+                      </div>
+                    )}
+
+                    {selectedRace && (selectedRace as any).country && (selectedRace as any).country !== "TR" && (
+                      <div data-testid="foreign-race-note" className="rounded-2xl border border-sky-200 bg-sky-50 p-3 text-sky-900 text-sm">
+                        {t("premium.foreign.note")}
+                      </div>
+                    )}
+                    {(selectedRace as any)?.locked && (
+                      <div data-testid="race-locked" className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-900">
+                        <h3 className="font-black text-lg">🔒 Bu koşunun detayları kilitli</h3>
+                        <p className="text-sm mt-1">
+                          {selectedRace?.name} · {selectedRace?.distance}m {selectedRace?.trackType} ·{" "}
+                          {(selectedRace as any).horseCount ?? 0} at
+                        </p>
+                        <p className="text-sm mt-2">
+                          Ücretsiz planda her hipodromun günün ilk koşusu tam detaylıdır. Diğer koşuların at listesi,
+                          AGF, jokey/kilo ve analizleri Standart veya Premium üyelikte açılır.
+                        </p>
+                        <button
+                          onClick={() => setActiveTab("subscription")}
+                          className="mt-3 px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-sm"
+                        >
+                          Paketleri gör
+                        </button>
                       </div>
                     )}
 
@@ -1523,7 +1604,7 @@ export default function App() {
                                       <span>
                                         {new Date(
                                           race.datetime,
-                                        ).toLocaleTimeString([], {
+                                        ).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", 
                                           hour: "2-digit",
                                           minute: "2-digit",
                                         })}

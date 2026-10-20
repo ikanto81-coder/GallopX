@@ -2,6 +2,7 @@ import Parser from 'rss-parser';
 import axios from 'axios';
 import * as cheerio from 'cheerio';
 import { MVP_TURKEY_ONLY, DEFAULT_NEWS_COUNTRY } from './src/lib/features.js';
+import { filterNewsItems } from './src/lib/news-filter.js';
 
 const parser = new Parser();
 
@@ -41,21 +42,20 @@ export async function fetchNews(countryCode: string = 'tr') {
         throw new Error("No news items found.");
     }
 
-    return feed.items.slice(0, 5).map((item, index) => ({
-      id: `news-${index}`,
+    // Server-side: drop winnings/jackpot-type headlines, then take 5
+    const mapped = feed.items.slice(0, 40).map((item) => ({
       title: item.title,
       content: item.contentSnippet || item.description || "Haber detayları için tıklayınız.",
       link: item.link,
       date: item.pubDate ? new Date(item.pubDate).toISOString() : new Date().toISOString()
     }));
+    const kept = filterNewsItems(mapped);
+    if (!kept.length) throw new Error("No news items after winnings filter.");
+    return kept.slice(0, 5).map((n, index) => ({ id: `news-${index}`, ...n }));
   } catch (error: any) {
     console.error("News scraping failed:", error.message);
-    // Return realistic fallback news instead of failing
-    return [
-      { id: "news-fb-1", title: "TPD CANLI AKTARIM KESİLDİ: ANKARA HİPODROMU", content: "Son yapılan ölçümlerde Ankara'daki şiddetli rüzgar nedeniyle 1000m startında telemetri sensörleri stabil değer vermiyor. Veriler interpolasyon yapılarak sunuluyor.", link: "#", date: new Date().toISOString() },
-      { id: "news-fb-2", title: "TJK AGF TABLOSUNDA SÜRPRİZ ARTIŞ", content: "Son ayak için yapılan bahislerde ciddi bir sürpriz oynanma hacmi var. Muhtemel oranlarda %45'lik ani bir düşüş yaşandı.", link: "#", date: new Date(Date.now() - 3600000).toISOString() },
-      { id: "news-fb-3", title: "UYARI: ZEMİN DEĞİŞİKLİĞİ", content: "Yağan yağmur sonrası Çim pistteki yarışlar Kum piste (Sentetik) alınmıştır. Atların kum orjinli performansları yeniden analiz ediliyor.", link: "#", date: new Date(Date.now() - 7200000).toISOString() }
-    ];
+    // No invented fallback items: return empty so the UI shows a neutral empty state.
+    return [];
   }
 }
 

@@ -1,6 +1,6 @@
 /** Ads/SEO headlines (TR). Non-betting framing; no winning promises (13.10.2026: old winning-formula headline retired). */
 export const ADS_HEADLINES = {
-  formula: "Hipodromda Veriye Dayalı Analiz ve Simülasyon",
+  formula: "GallopX ile verilere dayanarak, daha bilinçli kuponlar oluşturun.",
   revolution: "Yarış Analizinde GallopX Devrimi",
   cta: "Tahmin Etmeyi Bırak. Hesaplamaya Başla.",
   drown: "Binlerce veri ve bülten arasında boğulmayın.",

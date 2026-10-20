@@ -19,7 +19,6 @@ const PLAN_CODES: Record<PaidPlan, string> = {
   standard_annual: 'STDA',
   premium: 'PRM',
   premium_annual: 'PRMA',
-  lifetime: 'LIFE',
 };
 
 const CODE_TO_PLAN: Record<string, PaidPlan> = {
@@ -27,7 +26,6 @@ const CODE_TO_PLAN: Record<string, PaidPlan> = {
   STDA: 'standard_annual',
   PRM: 'premium',
   PRMA: 'premium_annual',
-  LIFE: 'lifetime',
 };
 
 /** Default plan amounts in kuruş (1 TL = 100 kuruş). Overridable via env. */
@@ -36,7 +34,6 @@ const DEFAULT_AMOUNTS: Record<PaidPlan, number> = {
   standard_annual: 299000,
   premium: 59900,
   premium_annual: 599000,
-  lifetime: 1499000,
 };
 
 export function paytrConfigured(): boolean {
@@ -58,7 +55,6 @@ export function amountKurusForPlan(plan: PaidPlan): number {
     standard_annual: process.env.PAYTR_AMOUNT_STANDARD_ANNUAL,
     premium: process.env.PAYTR_AMOUNT_PREMIUM,
     premium_annual: process.env.PAYTR_AMOUNT_PREMIUM_ANNUAL,
-    lifetime: process.env.PAYTR_AMOUNT_LIFETIME,
   };
   const raw = map[plan]?.trim();
   if (raw && /^\d+$/.test(raw)) {
@@ -77,7 +73,6 @@ export function getPaytrStatus() {
       standard_annual: amountKurusForPlan('standard_annual'),
       premium: amountKurusForPlan('premium'),
       premium_annual: amountKurusForPlan('premium_annual'),
-      lifetime: amountKurusForPlan('lifetime'),
     },
   };
 }
@@ -205,7 +200,6 @@ export function planLabelTr(plan: PaidPlan): string {
     standard_annual: 'Standart Yıllık',
     premium: 'Premium (30 gün)',
     premium_annual: 'Premium Yıllık',
-    lifetime: 'Ömür Boyu',
   };
   return labels[plan];
 }

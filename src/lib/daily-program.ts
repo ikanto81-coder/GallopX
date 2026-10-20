@@ -6,6 +6,7 @@ import {
   scrapeDailyProgram,
   scrapeResults,
   agfFromProgram,
+  trackEnabled,
   hasUsableProgram,
   type DailyProgramResult,
   type ScrapedTrack,
@@ -74,6 +75,7 @@ export interface NormalizedRace {
   trackType: 'Çim' | 'Kum' | 'Sentetik';
   prize: number;
   horseIds: string[];
+  country?: string;
 }
 
 export interface DailyProgramPayload {
@@ -151,8 +153,8 @@ function datetimeForRace(dateStr: string | undefined, time?: string): string {
       min = parseInt(tm[2], 10);
     }
   }
-  const dt = new Date(y, m, d, hh, min, 0);
-  return dt.toISOString();
+  // TJK times are Türkiye local time (UTC+3, no DST since 2016) — incl. foreign tracks shown on TJK.
+  return new Date(Date.UTC(y, m, d, hh - 3, min, 0)).toISOString();
 }
 
 export function normalizeFromHtml(program: DailyProgramResult): {
@@ -163,8 +165,8 @@ export function normalizeFromHtml(program: DailyProgramResult): {
   const races: NormalizedRace[] = [];
   const horses: NormalizedHorse[] = [];
 
-  // Defence in depth: only Turkish hippodromes (tr_*) survive normalization
-  program = { ...program, tracks: program.tracks.filter((t) => /^tr_/.test(t.hippodromeId)) };
+  // Country/track filter at API layer (ENABLED_COUNTRIES default 'TR'; ENABLED_TRACKS override)
+  program = { ...program, tracks: program.tracks.filter((t) => trackEnabled(t)) };
   for (const track of program.tracks) {
     for (const race of track.races) {
       const raceId = race.raceCode
@@ -219,6 +221,7 @@ export function normalizeFromHtml(program: DailyProgramResult): {
         trackType: race.trackType || 'Çim',
         prize: 0,
         horseIds,
+        country: track.country,
       });
     }
   }
@@ -506,7 +509,7 @@ async function resolveDailyProgramUncached(): Promise<DailyProgramPayload> {
     if (hasUsableProgram(htmlProgram)) {
       const normalized = normalizeFromHtml(htmlProgram);
       const calibratedHorses = softCalibrateFromResults(normalized.horses, results);
-      const agf = agfFromProgram(htmlProgram);
+      const agf = agfFromProgram({ ...htmlProgram, tracks: normalized.tracks });
       return {
         success: true,
         source: 'tjk-html',

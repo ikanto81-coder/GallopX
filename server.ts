@@ -64,10 +64,18 @@ import {
   TURKEY_RACES,
 } from './src/data/internationalData.js';
 import { resolveDailyProgram, startDailyProgramPrewarm } from './src/lib/daily-program.js';
-import { checkPremiumAccess } from './src/lib/premium-access.js';
-import { raceInsights, optimizeAltili, altiliUnitPrice } from './src/utils/premiumInsights.js';
+import { resolveTier, applyTierLimits, hasPremiumTools, hasFullRaceDetail, isAdFree, tierCountries, raceLockedForTier } from './src/lib/tier-access.js';
+import { raceInsights, optimizeAltili, altiliUnitPrice, harvilleTop3 } from './src/utils/premiumInsights.js';
 import premiumBacktestStats from './src/data/premium-backtest-stats.json';
-import { startAgfSnapshotScheduler, listSnapshots, readSnapshot, snapshotDir } from './src/lib/agf-snapshot.js';
+import engineBacktest from './src/data/engine-backtest.json';
+import { restLoad, marketProbs, formScore, parseLastSix, features, softmax, FORM_WEIGHTS, ENGINE_LABELS, type EngineId, type HistRun } from './src/lib/engines.js';
+import { BET_SPECS, STANDARD_BETS, PREMIUM_ONLY_BETS, PROB_LABEL_TR, simulateCoupon, optimizeForTarget, topVirtualCoupons, SINGLE_RACE_BETS, combinations as couponCombos, couponCost, unitPriceFor, type BetType, type Leg as CouponLeg } from './src/lib/coupon-prob.js';
+import { resolveMode, blendProbs, MODES, MOTORS, type MotorId } from './src/lib/analysis-modes.js';
+import couponCalibration from './src/data/coupon-calibration.json';
+import { BudgetStore, canCall, record as budgetRecord, LLM_MODEL, PRICE_PER_M, MONTHLY_LIMIT_USD, DAILY_CALL_CAP, COMMENTARY_LABEL_TR, COMMENTARY_UNAVAILABLE_TR, sanitizeCommentary, commentaryPrompt } from './src/lib/llm-budget.js';
+import { startAgfSnapshotScheduler, listSnapshots, readSnapshot, snapshotDir, istanbulParts } from './src/lib/agf-snapshot.js';
+import { evaluateAlerts, addFavorite, mergeAlerts, alertMessageTr, ALERT_MIN_MORNING_AGF, ALERT_MIN_ABS_DROP, ALERT_MIN_REL_DROP, ALERT_DISCLAIMER_TR, MAX_FAVORITES, type AlertDoc } from './src/lib/agf-alerts.js';
+import { getFirebaseAdmin as fbAdminApp, loadFirebaseAdmin as fbLoadAdmin, resolveFirestore as fbResolveFirestore } from './src/lib/stripe-billing.js';
 import { geminiFallbackAnalysis } from './src/utils/simulationEngine.js';
 import {
   MVP_TURKEY_ONLY,
@@ -97,11 +105,11 @@ const STATIC_HORSES = MVP_TURKEY_ONLY ? TURKEY_HORSES : INTERNATIONAL_HORSES;
 const STATIC_JOCKEYS = MVP_TURKEY_ONLY ? TURKEY_JOCKEYS : INTERNATIONAL_JOCKEYS;
 const STATIC_RACES = MVP_TURKEY_ONLY ? TURKEY_RACES : RACES;
 
-const DEFAULT_PUBLIC_APP_URL = "http://72.62.165.94:3000";
+const DEFAULT_PUBLIC_APP_URL = "https://gallopxapp.com";
 
 /**
  * Base URL for payment return / callback / notify URLs (Polar, iyzico, PayTR, Stripe).
- * BILLING_BASE_URL (e.g. https://72-62-165-94.sslip.io) → request Origin → APP_URL → localhost.
+ * BILLING_BASE_URL (e.g. https://gallopxapp.com) → request Origin → APP_URL → localhost.
  * Kept separate from APP_URL so SEO canonical/sitemap/og stay on the public site domain.
  */
 function billingBaseUrl(req: { headers: Record<string, any> }): string {
@@ -303,17 +311,27 @@ async function startServer() {
   const limitAuth = rateLimit({ name: "auth", windowMs: 15 * 60_000, max: 30 });
   const limitAi = rateLimit({ name: "ai", windowMs: 60_000, max: 30 });
   const limitUgc = rateLimit({ name: "ugc", windowMs: 60_000, max: 20 });
+  // Firebase Auth helper proxy: only when FIREBASE_AUTH_PROXY_TARGET is set (e.g. https://<project>.firebaseapp.com).
+  // Needed when the client is built with VITE_FIREBASE_AUTH_DOMAIN=<this host>. Unset = route not registered (prod unchanged).
+  const authProxyTarget = process.env.FIREBASE_AUTH_PROXY_TARGET?.trim().replace(/\/+$/, "");
+  if (authProxyTarget) {
+    app.get(["/__/auth/*", "/__/firebase/*"], async (req: any, res: any) => {
+      try {
+        const r = await fetch(authProxyTarget + req.originalUrl, { redirect: "manual" });
+        res.status(r.status);
+        for (const h of ["content-type", "cache-control", "location"]) { const v = r.headers.get(h); if (v) res.setHeader(h, v); }
+        res.send(Buffer.from(await r.arrayBuffer()));
+      } catch { res.status(502).send("auth proxy error"); }
+    });
+  }
   app.use("/api/billing/webhook", limitWebhook);
   app.use("/api/billing/polar/webhook", limitWebhook);
 
-  // CORS: Firebase Hosting SPA (authorized domains) → VPS API
+  // CORS: same-origin SPA on gallopxapp.com (VPS Docker behind nginx); APP_URL / CORS_EXTRA_ORIGIN add more
   const corsAllowlist = new Set(
     [
-      "https://gallopx-auth-host.web.app",
-      "https://gallopx-auth-host.firebaseapp.com",
-      "https://resolute-epoch-8sjh2.web.app",
-      "https://resolute-epoch-8sjh2.firebaseapp.com",
-      "https://72-62-165-94.sslip.io",
+      "https://gallopxapp.com",
+      "https://www.gallopxapp.com",
       "http://localhost:3000",
       "http://127.0.0.1:3000",
       "http://localhost:5173",
@@ -498,7 +516,7 @@ async function startServer() {
         }
         // Prefer Polar's billing period end; fall back to plan duration (+30d / +365d).
         const periodEnd =
-          grant.plan === "lifetime" ? null : futureIsoOrNull(sub.currentPeriodEnd);
+          futureIsoOrNull(sub.currentPeriodEnd);
         result = await updateUserPlanInFirestore(grant.uid, grant.plan, {
           ...(periodEnd ? { expiresAt: periodEnd } : {}),
           extra: {
@@ -574,13 +592,20 @@ async function startServer() {
 
   // API routing prefix
   const apiRouter = express.Router();
+  // Tier-limited program payload (server-side enforcement; see src/lib/tier-access.ts)
+  const tieredProgram = async (req: any, res: any) => {
+    const [payload, t] = await Promise.all([resolveDailyProgram(), resolveTier(req)]);
+    res.setHeader('Vary', 'Authorization, Cookie');
+    if (t.tier !== 'guest') res.setHeader('Cache-Control', 'private, no-store');
+    return { payload: applyTierLimits(payload, t.tier), tier: t };
+  };
   
   // TJK_AUTH_KEY is optional — never block UX waiting for it.
   // Priority for live/daily program: tjk-api (if key) → tjk-html scraper → demo.
 
-  apiRouter.get("/tjk/live", async (_req, res) => {
+  apiRouter.get("/tjk/live", async (req, res) => {
     try {
-      const payload = await resolveDailyProgram();
+      const { payload } = await tieredProgram(req, res);
       return res.json({
         success: payload.success,
         source: payload.source,
@@ -594,6 +619,7 @@ async function startServer() {
           results: payload.data.results,
           hippodromes: payload.data.hippodromes,
         },
+        access: payload.access,
       });
     } catch (error: any) {
       res.status(500).json({
@@ -605,9 +631,9 @@ async function startServer() {
     }
   });
 
-  apiRouter.get("/data/daily-program", async (_req, res) => {
+  apiRouter.get("/data/daily-program", async (req, res) => {
     try {
-      const payload = await resolveDailyProgram();
+      const { payload } = await tieredProgram(req, res);
       return res.json(payload);
     } catch (error: any) {
       res.status(500).json({
@@ -621,33 +647,63 @@ async function startServer() {
 
   // ---------- Premium analytics (server-gated; admin or premium/lifetime plan) ----------
   const premiumGate = async (req: any, res: any, next: any) => {
-    const a = await checkPremiumAccess(req);
-    if (!a.allowed) {
-      return res.status(a.reason === 'login_required' ? 401 : 403).json({ ok: false, error: 'premium_required', reason: a.reason, plan: a.plan || 'free' });
+    const t = await resolveTier(req);
+    if (!hasPremiumTools(t.tier)) {
+      return res.status(t.tier === 'guest' ? 401 : 403).json({ ok: false, error: 'premium_required', reason: t.tier === 'guest' ? 'login_required' : 'not_premium', plan: t.plan, tier: t.tier });
     }
+    (req as any).tierInfo = t;
+    const a = { allowed: true, reason: t.tier === 'admin' ? 'admin' : 'premium', plan: t.plan };
     res.setHeader('Cache-Control', 'private, no-store');
     (req as any).premiumAccess = a;
     next();
   };
   const safe = (fn: any) => (req: any, res: any, next: any) => Promise.resolve(fn(req, res, next)).catch((e: any) => { if (!res.headersSent) res.status(500).json({ ok: false, error: e?.message || 'error' }); });
+  // Rest/load history (TJK results backfill on volume: <data>/history/runs.json, keyed by TJK AtId)
+  const histFile = process.env.HISTORY_FILE || (process.env.AGF_SNAPSHOT_DIR ? path.join(path.dirname(process.env.AGF_SNAPSHOT_DIR), 'history', 'runs.json') : '');
+  let histRuns: Record<string, HistRun[]> = {};
+  try { if (histFile) histRuns = JSON.parse(fs.readFileSync(histFile, 'utf8')).runs || {}; } catch {}
+  const horseHistory = (horseId: string): HistRun[] => histRuns[String(horseId).replace(/^tjk_h_/, '')] || [];
   const raceFieldInputs = (payload: any, race: any) => {
     const byId = new Map(payload.data.horses.map((h: any) => [h.id, h]));
     return (race.horseIds || []).map((id: string) => byId.get(id)).filter(Boolean);
   };
   apiRouter.get("/premium/access", safe(async (req: any, res: any) => {
-    const a = await checkPremiumAccess(req);
+    const t = await resolveTier(req);
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json(a);
+    res.json({
+      allowed: hasPremiumTools(t.tier),
+      reason: t.tier === 'admin' ? 'admin' : hasPremiumTools(t.tier) ? 'premium' : t.tier === 'guest' ? 'login_required' : 'not_premium',
+      plan: t.plan, tier: t.tier, fullRaceDetail: hasFullRaceDetail(t.tier), premiumTools: hasPremiumTools(t.tier), adFree: isAdFree(t.tier),
+      countries: (() => { const c = tierCountries(t.tier); return c === 'ALL' ? ['ALL'] : [...c]; })(),
+    });
   }));
-  apiRouter.get("/premium/race/:raceId", safe(premiumGate), safe(async (req, res) => {
-    const payload = await resolveDailyProgram();
+  apiRouter.get("/premium/race/:raceId", safe(premiumGate), safe(async (req: any, res) => {
+    const payload = applyTierLimits(await resolveDailyProgram(), req.tierInfo.tier);
     const race = payload.data.races.find((r: any) => r.id === req.params.raceId);
     if (!race) return res.status(404).json({ ok: false, error: 'race_not_found' });
-    const rows = raceInsights(raceFieldInputs(payload, race), { trackType: race.trackType, distance: race.distance });
-    res.json({ ok: true, raceId: race.id, source: payload.source, model: 'engine winProb (AGF+ganyan market-first) + Harville top-3', horses: rows });
+    const rm = resolveMode(true, req.query.mode ?? (req.query.engine ? 'basit' : undefined), req.query.engine === 'harville' && !req.query.mode ? undefined : req.query.engine);
+    const engine = rm.motor as any;
+    const field = raceFieldInputs(payload, race);
+    let rows: any[] = raceInsights(field, { trackType: race.trackType, distance: race.distance });
+    const date = String(race.datetime || '').slice(0, 10).replace(/-/g, '');
+    const live = field.filter((h: any) => !h.scratched);
+    const mkt = marketProbs(live.map((h: any) => ({ agf: h.agf, gny: h.liveOdds })));
+    const rest = new Map(live.map((h: any) => [h.id, restLoad(horseHistory(h.id), date, race.distance || null)]));
+    if (engine !== 'harville') {
+      const fp = softmax(live.map((h: any, i: number) => features('form', mkt[i], formScore(parseLastSix(h.lastSix)), null)), FORM_WEIGHTS);
+      const hv = new Map(rows.map((r) => [r.horseId, Number(r.winProb) || 0]));
+      const p = engine === 'agf' ? mkt : engine === 'form' ? fp : blendProbs(live.map((h: any) => hv.get(h.id) ?? 0), mkt, fp);
+      const pm = new Map(live.map((h: any, i: number) => [h.id, p[i]]));
+      const t3 = harvilleTop3(rows.map((r) => Number(pm.get(r.horseId) ?? 0)));
+      rows = rows.map((r, i) => ({ ...r, winProb: pm.get(r.horseId) ?? 0, top3Prob: t3[i] })).sort((a, b) => b.winProb - a.winProb).map((r, i) => ({ ...r, rank: i + 1 }));
+    }
+    rows = rows.map((r) => ({ ...r, restLoad: rest.get(r.horseId) || null }));
+    res.json({ ok: true, raceId: race.id, source: payload.source, engine, engineLabel: MOTORS[engine as MotorId].tr, measured: (engineBacktest as any).engines[engine] ?? null,
+      mode: { id: rm.mode, label: rm.tr, desc: rm.desc, sims: rm.sims, showRest: rm.showRest, showCommentary: rm.showCommentary, motor: rm.motor, motorLabel: MOTORS[rm.motor].tr, motorOverridden: rm.motorOverridden },
+      restVerdict: (engineBacktest as any).rest.verdictTr, caveat: (engineBacktest as any).caveatTr, horses: rows });
   }));
-  apiRouter.get("/premium/altili", safe(premiumGate), safe(async (req, res) => {
-    const payload = await resolveDailyProgram();
+  apiRouter.get("/premium/altili", safe(premiumGate), safe(async (req: any, res) => {
+    const payload = applyTierLimits(await resolveDailyProgram(), req.tierInfo.tier);
     const hip = String(req.query.hippodromeId || '');
     const budget = Math.max(0, Math.min(12000, Number(req.query.budget) || 100));
     const dayRaces = payload.data.races.filter((r: any) => r.hippodromeId === hip).sort((a: any, b: any) => a.datetime.localeCompare(b.datetime));
@@ -670,9 +726,240 @@ async function startServer() {
       source: 'TJK Bahisler sayfası (5 Ocak 2026 tarifesi): 6\'lı ganyan 1,25 TL; Diyarbakır/Elazığ/Şanlıurfa 1 TL',
     }, coupon });
   }));
+  // ---------- Coupon hit probability (Monte Carlo, Plackett–Luce/Harville) — tier split approved by Ismail 13.10.2026 ----------
+  const modeLevel = (tier: any): 'free' | 'standard' | 'premium' => hasPremiumTools(tier) ? 'premium' : hasFullRaceDetail(tier) ? 'standard' : 'free';
+  const couponEngineLeg = (payload: any, race: any, engine: MotorId): CouponLeg & { names: Record<string, string> } => {
+    const field = raceFieldInputs(payload, race);
+    const rows: any[] = raceInsights(field, { trackType: race.trackType, distance: race.distance }).filter((x: any) => !x.scratched);
+    let probs = rows.map((r) => Number(r.winProb) || 0);
+    if (engine !== 'harville') {
+      const byId = new Map(field.map((h: any) => [h.id, h]));
+      const live = rows.map((r) => byId.get(r.horseId) as any);
+      const mkt = marketProbs(live.map((h: any) => ({ agf: h?.agf, gny: h?.liveOdds })));
+      const fp = softmax(live.map((h: any, i: number) => features('form', mkt[i], formScore(parseLastSix(h?.lastSix)), null)), FORM_WEIGHTS);
+      probs = engine === 'agf' ? mkt : engine === 'form' ? fp : blendProbs(probs, mkt, fp);
+    }
+    return { ids: rows.map((r) => r.horseId), probs, names: Object.fromEntries(rows.map((r) => [r.horseId, `${r.programNo ?? ''} ${r.horseName}`.trim()])) };
+  };
+  const couponTierProposal = { final: true, standard: STANDARD_BETS, premiumOnly: PREMIUM_ONLY_BETS, premiumExtras: ['target_mode', 'calibration_details'], note: 'Free: yok · Standart: temel bahis türleri · Premium: tabela, 3–7\'li ganyan, hedef modu, detaylı kalibrasyon' };
+  const couponGate = async (req: any, res: any, bt: BetType | null, premiumFeature: boolean) => {
+    const t = await resolveTier(req);
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (!hasFullRaceDetail(t.tier)) { res.status(t.tier === 'guest' ? 401 : 403).json({ ok: false, error: 'standard_required', tier: t.tier, tiers: couponTierProposal }); return null; }
+    if ((premiumFeature || (bt && PREMIUM_ONLY_BETS.includes(bt))) && !hasPremiumTools(t.tier)) { res.status(403).json({ ok: false, error: 'premium_required', tier: t.tier, tiers: couponTierProposal }); return null; }
+    return t;
+  };
+  const parseCouponReq = async (req: any, res: any, t: any) => {
+    const bt = String(req.body?.betType || '') as BetType; const spec = (BET_SPECS as any)[bt];
+    if (!spec) { res.status(400).json({ ok: false, error: 'bad_bet_type' }); return null; }
+    const raceIds: string[] = Array.isArray(req.body?.raceIds) ? req.body.raceIds.map(String).slice(0, 7) : [];
+    if (raceIds.length !== spec.legs) { res.status(400).json({ ok: false, error: 'bad_leg_count', need: spec.legs }); return null; }
+    const rm = resolveMode(modeLevel(t.tier), req.body?.mode, req.body?.engine);
+    if (rm.denied) { res.status(403).json({ ok: false, error: 'premium_required', message: 'Bu analiz modu / motor seçimi paketinizde yok', mode: rm.mode }); return null; }
+    const engine = rm.motor;
+    const payload = applyTierLimits(await resolveDailyProgram(), t.tier);
+    const races: any[] = raceIds.map((id) => payload.data.races.find((r: any) => r.id === id));
+    if (races.some((r) => !r || r.locked)) { res.status(404).json({ ok: false, error: 'race_not_found' }); return null; }
+    const legs = races.map((r: any) => couponEngineLeg(payload, r, engine));
+    return { bt, spec, engine, rm, races, legs, hip: races[0].hippodromeId };
+  };
+  apiRouter.get("/analysis/modes", safe(async (req: any, res: any) => {
+    const t = await resolveTier(req); const premium = hasPremiumTools(t.tier);
+    if (req.query.mode || req.query.engine) { const r = resolveMode(modeLevel(t.tier), req.query.mode, req.query.engine); if (r.denied) return res.status(403).json({ ok: false, error: 'mode_not_allowed', tier: t.tier }); return res.json({ ok: true, tier: t.tier, mode: r.mode, motor: r.motor }); }
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ ok: true, tier: t.tier, premium, level: modeLevel(t.tier), modes: Object.values(MODES), motors: Object.entries(MOTORS).map(([id, m]) => ({ id, ...m })),
+      caveatTr: (engineBacktest as any).caveatTr, karmaNote: 'Karma motor ayrı olarak geriye dönük test edilmedi; bileşenlerinin ölçümleri tabloda.' });
+  }));
+  apiRouter.get("/coupon/meta", safe(async (req: any, res: any) => {
+    const t = await resolveTier(req);
+    res.json({ ok: true, label: PROB_LABEL_TR, tier: t.tier, bets: Object.values(BET_SPECS).map((b) => ({ ...b, tier: PREMIUM_ONLY_BETS.includes(b.id) ? 'premium' : 'standard' })), tiers: couponTierProposal,
+      priceSource: 'TJK Bahisler sayfası (tjk.org/TR/Yarissever/Static/Page/Bahisler), 13.10.2026' });
+  }));
+  apiRouter.post("/coupon/probability", safe(async (req: any, res: any) => {
+    const t = await couponGate(req, res, String(req.body?.betType || '') as BetType, false); if (!t) return;
+    const q = await parseCouponReq(req, res, t); if (!q) return;
+    const sel: string[][] = (Array.isArray(req.body?.selections) ? req.body.selections : []).slice(0, 7).map((x: any) => (Array.isArray(x) ? x.map(String).slice(0, 30) : []));
+    const slots = q.spec.legs > 1 ? q.spec.legs : q.spec.positions;
+    if (sel.length !== slots || sel.some((x) => !x.length)) return res.status(400).json({ ok: false, error: 'bad_selections', need: slots });
+    const c = { betType: q.bt, sel };
+    const r = simulateCoupon(c, q.legs, q.rm.sims, 20261013);
+    res.json({ ok: true, label: PROB_LABEL_TR, betType: q.bt, betLabel: q.spec.tr, engine: q.engine, mode: { id: q.rm.mode, label: q.rm.tr, motorLabel: MOTORS[q.rm.motor].tr, locked: q.rm.locked }, ...r, combinations: couponCombos(c), unitTL: unitPriceFor(q.bt, q.hip), costTL: couponCost(c, q.hip),
+      assumptions: { sampling: 'Plackett–Luce (Harville) tam bitiş sırası örneklemesi; motor kazanma olasılıklarından', independence: q.spec.legs > 1 ? 'Ayaklar bağımsız varsayılır' : undefined, plase: q.bt === 'plase' ? '≤7 koşan: ilk 2, ≥8 koşan: ilk 3 (varsayım)' : undefined, ci: 'Wilson %95 (yalnız simülasyon hatası; model hatası dahil değil)' } });
+  }));
+  apiRouter.post("/coupon/target", safe(async (req: any, res: any) => {
+    const t = await couponGate(req, res, String(req.body?.betType || '') as BetType, true); if (!t) return;
+    const q = await parseCouponReq(req, res, t); if (!q) return;
+    const target = Number(req.body?.target);
+    if (![0.4, 0.5, 0.6].includes(target)) return res.status(400).json({ ok: false, error: 'bad_target' });
+    const o = optimizeForTarget(q.bt, q.legs, target, { hippodromeId: q.hip, maxCostTL: 20000 });
+    res.json({ ok: true, label: PROB_LABEL_TR, betLabel: q.spec.tr, engine: q.engine, mode: { id: q.rm.mode, label: q.rm.tr, motorLabel: MOTORS[q.rm.motor].tr, locked: q.rm.locked }, ...o, names: Object.assign({}, ...q.legs.map((l) => l.names)) });
+  }));
+  apiRouter.get("/coupon/top/:raceId", safe(async (req: any, res: any) => {
+    const t = await couponGate(req, res, null, false); if (!t) return;
+    const rm = resolveMode(modeLevel(t.tier), req.query.mode, req.query.engine);
+    if (rm.denied) return res.status(403).json({ ok: false, error: 'premium_required', message: 'Bu analiz modu / motor seçimi paketinizde yok', mode: rm.mode });
+    const engine = rm.motor;
+    const k = Math.max(3, Math.min(5, Number(req.query.k) || 5));
+    const payload = applyTierLimits(await resolveDailyProgram(), t.tier);
+    const race: any = payload.data.races.find((r: any) => r.id === req.params.raceId);
+    if (!race || race.locked) return res.status(404).json({ ok: false, error: 'race_not_found' });
+    const leg = couponEngineLeg(payload, race, engine);
+    const allowed = SINGLE_RACE_BETS.filter((b) => hasPremiumTools(t.tier) || !PREMIUM_ONLY_BETS.includes(b));
+    const lists = allowed.map((b) => ({ betType: b, betLabel: BET_SPECS[b].tr, coupons: topVirtualCoupons(leg, b, k, rm.sims, 20261013).map((c) => ({ ...c, costTL: unitPriceFor(b, race.hippodromeId), names: c.sel.map((x) => x.map((id) => leg.names[id] || id)) })) }));
+    res.json({ ok: true, label: PROB_LABEL_TR, raceId: race.id, engine, mode: { id: rm.mode, label: rm.tr, motorLabel: MOTORS[rm.motor].tr, locked: rm.locked }, sims: rm.sims, lockedBets: SINGLE_RACE_BETS.filter((b) => !allowed.includes(b)), note: 'Sanal yarışlarda en sık tutan tek kombinasyonlu kuponlar (Monte Carlo).', lists });
+  }));
+  apiRouter.get("/coupon/calibration", safe(async (req: any, res: any) => {
+    const t = await couponGate(req, res, null, false); if (!t) return;
+    const c: any = couponCalibration;
+    if (!hasPremiumTools(t.tier)) return res.json({ ok: true, detail: false, label: PROB_LABEL_TR, caveatTr: c.caveatTr, period: c.period, races: c.races, overall: { n: c.overall.n, brier: c.overall.brier, brierBaseline: c.overall.brierBaseline, meanPred: c.overall.meanPred, actual: c.overall.actual } });
+    res.json({ ok: true, detail: true, label: PROB_LABEL_TR, ...c });
+  }));
   apiRouter.get("/premium/stats", safe(premiumGate), (_req, res) => {
-    res.json({ ok: true, stats: premiumBacktestStats });
+    res.json({ ok: true, scope: 'TR', scopeNote: 'Yalnızca Türkiye koşuları (yabancı sonuçlar toplanmıyor).', stats: premiumBacktestStats });
   });
+
+  apiRouter.get("/premium/engines", safe(premiumGate), (_req, res) => {
+    res.json({ ok: true, engines: (Object.keys(ENGINE_LABELS) as EngineId[]).map((id) => ({ id, ...ENGINE_LABELS[id], measured: (engineBacktest as any).engines[id] })), backtest: engineBacktest });
+  });
+
+  // ---------- Premium LLM race commentary (Gemini, cached per race, HARD monthly $ limit) ----------
+  const llmDir = process.env.LLM_DATA_DIR || (process.env.AGF_SNAPSHOT_DIR ? path.join(path.dirname(process.env.AGF_SNAPSHOT_DIR), 'llm') : path.join(process.cwd(), '.llm'));
+  const budget = new BudgetStore(path.join(llmDir, 'budget.json'));
+  let llmChain: Promise<any> = Promise.resolve();
+  const serial = <T,>(fn: () => Promise<T>): Promise<T> => { const p = llmChain.then(fn, fn); llmChain = p.catch(() => {}); return p; };
+  apiRouter.get("/premium/commentary/:raceId", safe(premiumGate), safe(async (req: any, res: any) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (!resolveMode(true, req.query.mode).showCommentary) return res.status(403).json({ ok: false, error: 'mode_required', mode: 'derin', label: COMMENTARY_LABEL_TR, message: 'Yapay zekâ yorumu Derin araştırma modunda gösterilir' });
+    const id = String(req.params.raceId).replace(/[^\w.-]/g, '_').slice(0, 120);
+    const cacheFile = path.join(llmDir, 'commentary', id + '.json');
+    const base = { label: COMMENTARY_LABEL_TR, model: LLM_MODEL };
+    try { const c = JSON.parse(fs.readFileSync(cacheFile, 'utf8')); return res.json({ ok: true, cached: true, ...base, text: c.text, createdAt: c.createdAt }); } catch {}
+    const payload = applyTierLimits(await resolveDailyProgram(), req.tierInfo.tier);
+    const race = payload.data.races.find((r: any) => r.id === req.params.raceId);
+    if (!race) return res.status(404).json({ ok: false, error: 'race_not_found' });
+    const key = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+    const out = await serial(async () => {
+      try { const c = JSON.parse(fs.readFileSync(cacheFile, 'utf8')); return { ok: true, cached: true, text: c.text }; } catch {}
+      if (!key) return { ok: false, reason: 'no_key' };
+      const st = budget.load();
+      const g = canCall(st);
+      if (!g.ok) return { ok: false, reason: (g as any).reason };
+      const date = String(race.datetime || '').slice(0, 10).replace(/-/g, '');
+      const field = raceFieldInputs(payload, race).filter((h: any) => !h.scratched);
+      const prompt = commentaryPrompt(race, field.map((h: any) => { const r = restLoad(horseHistory(h.id), date, race.distance || null); return { name: h.name, jockey: h.jockey, weight: h.weight, agf: h.agf, lastSix: h.lastSix, rest: r.daysSinceLast != null ? `son koşudan ${r.daysSinceLast} gün` : '' }; }));
+      const { GoogleGenAI } = await import('@google/genai');
+      const ai = new GoogleGenAI({ apiKey: key });
+      let resp: any;
+      try { resp = await ai.models.generateContent({ model: LLM_MODEL, contents: prompt, config: { maxOutputTokens: 400, temperature: 0.4 } }); }
+      catch (e: any) { budget.save(budgetRecord(st, undefined)); return { ok: false, reason: 'llm_error' }; } // failed call charged worst-case
+      budget.save(budgetRecord(st, resp?.usageMetadata));
+      const text = sanitizeCommentary(resp?.text || '');
+      if (!text) return { ok: false, reason: 'rejected_by_guard' };
+      fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+      fs.writeFileSync(cacheFile, JSON.stringify({ text, createdAt: new Date().toISOString(), model: LLM_MODEL }));
+      return { ok: true, cached: false, text };
+    });
+    if (!out.ok) return res.json({ ok: false, ...base, reason: out.reason, message: out.reason === 'monthly_limit' ? COMMENTARY_UNAVAILABLE_TR : out.reason === 'daily_cap' ? 'Yorum bugün için kullanılamıyor' : 'Yorum şu an kullanılamıyor' });
+    res.json({ ...base, ...out });
+  }));
+  apiRouter.get("/premium/commentary-budget", safe(premiumGate), (req: any, res) => {
+    if (req.tierInfo.tier !== 'admin') return res.status(403).json({ ok: false });
+    const s = budget.load();
+    res.json({ ok: true, ...s, limitUsd: MONTHLY_LIMIT_USD, dailyCap: DAILY_CALL_CAP, model: LLM_MODEL, pricePerM: PRICE_PER_M, priceSource: 'https://ai.google.dev/gemini-api/docs/pricing', keyConfigured: !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) });
+  });
+
+  // ---------- Premium AGF-drop alerts (market signal; in-app notification center) ----------
+  const limitAlerts = rateLimit({ name: "alerts", windowMs: 60_000, max: 30 });
+  apiRouter.use("/alerts", limitAlerts);
+  const alertsCol = async () => {
+    const app = await fbAdminApp();
+    if (!app) return null;
+    return fbResolveFirestore(await fbLoadAdmin(), app).collection('agfAlerts');
+  };
+  const readAlertDoc = async (uid: string): Promise<AlertDoc> => {
+    const col = await alertsCol();
+    if (!col) return { favorites: [], alerts: [] };
+    const snap = await col.doc(uid).get();
+    const d: any = snap.exists ? snap.data() : {};
+    return { favorites: d.favorites || [], alerts: d.alerts || [] };
+  };
+  const writeAlertDoc = async (uid: string, doc: AlertDoc) => {
+    const col = await alertsCol();
+    if (col) await col.doc(uid).set({ ...doc, updatedAt: new Date().toISOString() });
+  };
+  const evaluateForUid = async (uid: string, doc: AlertDoc, tier: any) => {
+    const date = istanbulParts().date;
+    const snap = readSnapshot(date);
+    const cur = applyTierLimits(await resolveDailyProgram(), tier);
+    const fresh = evaluateAlerts(doc, snap as any, { races: cur.data.races, horses: cur.data.horses });
+    if (fresh.length) { doc = mergeAlerts(doc, fresh); await writeAlertDoc(uid, doc); }
+    return { doc, snapshotTaken: Boolean(snap), date };
+  };
+  const alertsGate = async (req: any, res: any, next: any) => {
+    const t = await resolveTier(req);
+    if (!t.uid || !hasPremiumTools(t.tier)) {
+      return res.status(t.tier === 'guest' ? 401 : 403).json({ ok: false, error: 'premium_required', tier: t.tier, note: t.tier === 'admin' ? 'admin session has no user id; sign in with a premium user' : undefined });
+    }
+    res.setHeader('Cache-Control', 'private, no-store');
+    req.tierInfo = t;
+    next();
+  };
+  const alertRules = {
+    minMorningAgf: ALERT_MIN_MORNING_AGF, minAbsDropPts: ALERT_MIN_ABS_DROP, minRelDrop: ALERT_MIN_REL_DROP, maxFavorites: MAX_FAVORITES,
+    morningSnapshot: '09:30 TR sonrası ilk ölçüm', disclaimer: ALERT_DISCLAIMER_TR,
+  };
+  apiRouter.get("/alerts", safe(alertsGate), safe(async (req: any, res: any) => {
+    const r = await evaluateForUid(req.tierInfo.uid, await readAlertDoc(req.tierInfo.uid), req.tierInfo.tier);
+    res.json({ ok: true, date: r.date, snapshotTaken: r.snapshotTaken, rules: alertRules, favorites: r.doc.favorites.filter((f) => f.date === r.date),
+      alerts: r.doc.alerts.map((a) => ({ ...a, message: alertMessageTr(a) })) });
+  }));
+  apiRouter.post("/alerts/favorites", safe(alertsGate), safe(async (req: any, res: any) => {
+    const horseId = String(req.body?.horseId || ''); const raceId = String(req.body?.raceId || '');
+    if (!horseId || !raceId || horseId.length > 64 || raceId.length > 64) return res.status(400).json({ ok: false, error: 'bad_input' });
+    const cur = applyTierLimits(await resolveDailyProgram(), req.tierInfo.tier);
+    const race = cur.data.races.find((r: any) => r.id === raceId);
+    if (!race || !(race.horseIds || []).includes(horseId)) return res.status(404).json({ ok: false, error: 'not_in_today_program' });
+    const horse = cur.data.horses.find((h: any) => h.id === horseId);
+    const date = istanbulParts().date;
+    const next = addFavorite(await readAlertDoc(req.tierInfo.uid), { horseId, raceId, horseName: horse?.name, date, addedAt: new Date().toISOString() });
+    if (next === 'limit') return res.status(429).json({ ok: false, error: 'favorites_limit', max: MAX_FAVORITES });
+    await writeAlertDoc(req.tierInfo.uid, next);
+    res.json({ ok: true, favorites: next.favorites });
+  }));
+  apiRouter.delete("/alerts/favorites", safe(alertsGate), safe(async (req: any, res: any) => {
+    const horseId = String(req.query.horseId || ''); const raceId = String(req.query.raceId || '');
+    const doc = await readAlertDoc(req.tierInfo.uid);
+    doc.favorites = doc.favorites.filter((f) => !(f.horseId === horseId && f.raceId === raceId));
+    await writeAlertDoc(req.tierInfo.uid, doc);
+    res.json({ ok: true, favorites: doc.favorites });
+  }));
+  apiRouter.post("/alerts/read", safe(alertsGate), safe(async (req: any, res: any) => {
+    const doc = await readAlertDoc(req.tierInfo.uid);
+    doc.alerts = doc.alerts.map((a) => ({ ...a, read: true }));
+    await writeAlertDoc(req.tierInfo.uid, doc);
+    res.json({ ok: true });
+  }));
+  // Background evaluation every 10 min (premium users with today's favourites) so alerts exist even when offline.
+  if (process.env.NODE_ENV !== "test") {
+    const tick = async () => {
+      try {
+        const col = await alertsCol(); if (!col) return;
+        const date = istanbulParts().date; if (!readSnapshot(date)) return;
+        const docs = await col.limit(500).get();
+        for (const d of docs.docs) {
+          const data: any = d.data() || {};
+          if (!(data.favorites || []).some((f: any) => f.date === date)) continue;
+          const users = fbResolveFirestore(await fbLoadAdmin(), (await fbAdminApp())!).collection('users');
+          const u = await users.doc(d.id).get();
+          const { resolveEffectivePlan } = await import('./src/lib/subscription.js');
+          const plan = resolveEffectivePlan(u.data()?.subscriptionPlan, u.data()?.subscriptionExpiresAt);
+          if (plan !== 'premium' && plan !== 'premium_annual') continue;
+          await evaluateForUid(d.id, { favorites: data.favorites || [], alerts: data.alerts || [] }, 'premium');
+        }
+      } catch (e: any) { console.warn('[agf-alerts] tick failed:', e?.message || e); }
+    };
+    const iv = setInterval(tick, 10 * 60_000); (iv as any).unref?.();
+  }
 
   // Morning AGF/ganyan snapshots (read-only; written by in-server scheduler when AGF_SNAPSHOT_DIR set)
   apiRouter.get("/data/agf-snapshots", (_req, res) => {
@@ -713,7 +1000,13 @@ async function startServer() {
 
   // Public AdSense config (publisher id + slot ids are semi-public; appear in page HTML).
   // Allows Docker runtime -e without Vite rebuild. Empty => client renders no ad slots.
-  apiRouter.get("/adsense-config", (_req, res) => {
+  apiRouter.get("/adsense-config", async (req, res) => {
+    const t = await resolveTier(req).catch(() => ({ tier: 'guest' as const }));
+    res.setHeader('Vary', 'Authorization, Cookie');
+    if (isAdFree(t.tier)) {
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.json({ clientId: null, slotBanner: null, slotInline: null, slotTop: null, slotBottom: null, adsDisabled: true, reason: 'paid_tier', tier: t.tier });
+    }
     const clientId = (
       process.env.VITE_ADSENSE_CLIENT_ID?.trim() ||
       process.env.ADSENSE_CLIENT_ID?.trim() ||
@@ -738,6 +1031,8 @@ async function startServer() {
       slotInline: slotInline || null,
       slotTop: slotTop || null,
       slotBottom: slotBottom || null,
+      adsDisabled: false,
+      tier: t.tier,
     });
   });
 
@@ -748,6 +1043,12 @@ async function startServer() {
   apiRouter.post("/analyze-weather-horse", async (req, res) => {
     try {
       const { horse, race, weather } = req.body;
+      if (race?.id && typeof race.id === 'string') {
+        const t = await resolveTier(req);
+        if (!hasFullRaceDetail(t.tier) && raceLockedForTier(await resolveDailyProgram(), race.id, t.tier)) {
+          return res.status(403).json({ error: 'race_locked', tier: t.tier, message: 'Bu koşunun detayları Standart veya Premium üyelikte açılır.' });
+        }
+      }
       const { GoogleGenAI } = await import("@google/genai");
       
       const apiKey = process.env.GEMINI_API_KEY;
@@ -814,6 +1115,13 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     if (!raceId) return res.status(400).json({ error: "Missing raceId" });
     if (typeof raceId !== "string" || raceId.length > 128) {
       return res.status(400).json({ error: "Invalid raceId" });
+    }
+    {
+      const t = await resolveTier(req);
+      const dp = await resolveDailyProgram().catch(() => null);
+      if (dp && (dp.data.races || []).some((r: any) => r.id === raceId) && raceLockedForTier(dp, raceId, t.tier)) {
+        return res.status(403).json({ error: 'race_locked', tier: t.tier });
+      }
     }
 
     try {
@@ -911,9 +1219,9 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
   apiRouter.use(["/data/horses", "/data/races", "/data/tracks"], programCacheHeaders);
 
   // Endpoints
-  apiRouter.get("/data/horses", async (_req, res) => {
+  apiRouter.get("/data/horses", async (req, res) => {
     try {
-      const payload = await resolveDailyProgram();
+      const { payload } = await tieredProgram(req, res);
       res.json({
         data: payload.data.horses,
         meta: {
@@ -921,6 +1229,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
           liveApiConfigured: payload.source !== 'demo',
           warning: payload.warning || null,
           results: payload.data.results || [],
+          access: payload.access,
         },
       });
     } catch (e: any) {
@@ -951,9 +1260,9 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     }
   });
 
-  apiRouter.get("/data/races", async (_req, res) => {
+  apiRouter.get("/data/races", async (req, res) => {
     try {
-      const payload = await resolveDailyProgram();
+      const { payload } = await tieredProgram(req, res);
       res.json({
         data: payload.data.races,
         meta: {
@@ -961,6 +1270,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
           liveApiConfigured: payload.source !== 'demo',
           warning: payload.warning || null,
           date: payload.date,
+          access: payload.access,
         },
       });
     } catch (e: any) {
@@ -979,9 +1289,13 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     // MVP #9: Turkey-only — do not call TheRacingAPI / TPD international courses.
     // TR daily program remains the primary path via resolveDailyProgram.
     if (MVP_TURKEY_ONLY) {
-      const daily = await resolveDailyProgram().catch(() => null);
+      const daily = await tieredProgram(_req, res).then((x) => x.payload).catch(() => null);
+      const known = new Set(STATIC_HIPPODROMES.map((h: any) => h.id));
+      const extra = (Array.isArray(daily?.data?.program) ? daily!.data.program : [])
+        .filter((t: any) => !known.has(t.hippodromeId))
+        .map((t: any) => ({ id: t.hippodromeId, name: t.name, country: t.country, city: t.name }));
       return res.json({
-        data: STATIC_HIPPODROMES,
+        data: [...STATIC_HIPPODROMES, ...extra],
         meta: {
           source: daily?.source || 'demo',
           liveApiConfigured: daily ? daily.source !== 'demo' : false,
@@ -1302,7 +1616,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       const origin = billingBaseUrl(req);
 
       const session = await stripe.checkout.sessions.create({
-        mode: planRaw === "lifetime" ? "payment" : "subscription",
+        mode: "subscription",
         line_items: [{ price: priceId, quantity: 1 }],
         success_url: `${origin}/?billing=success&plan=${encodeURIComponent(planRaw)}`,
         cancel_url: `${origin}/?billing=cancel`,
@@ -1313,7 +1627,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
           subscriptionPlan: planRaw,
           firebaseUid: identity.uid,
         },
-        ...(planRaw !== "lifetime"
+        ...(true
           ? {
               subscription_data: {
                 metadata: {

@@ -32,7 +32,9 @@ export const LEGAL_NOTICE: Record<LegalLang, string> = {
 };
 
 /** Support e-mail — leave '' until the address exists; pages then fall back to phone + contact page. */
-export const SUPPORT_EMAIL = 'destek@cairakuzey.cloud';
+export const SUPPORT_EMAIL = 'destek@gallopxapp.com';
+/** General enquiries (non-support). */
+export const INFO_EMAIL = 'info@gallopxapp.com';
 
 export const SELLER = {
   nameTr: 'İsmail Kanto (gerçek kişi / şahıs)',
@@ -576,7 +578,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: '1. Abonelik iptali',
           p: [
-            'Aylık ve yıllık abonelikler, siz iptal edene kadar her dönem sonunda otomatik olarak yenilenir ve her yenilemede dönem ücreti aynı ödeme aracından tahsil edilir. Aboneliğinizi dilediğiniz zaman iptal edebilirsiniz: iptal bir sonraki yenilemeyi durdurur, içinde bulunulan dönemin sonuna kadar erişiminiz devam eder ve sonraki dönem için ücret alınmaz. Ömür boyu plan tek seferlik ödemedir ve yenilenmez.',
+            'Aylık ve yıllık abonelikler, siz iptal edene kadar her dönem sonunda otomatik olarak yenilenir ve her yenilemede dönem ücreti aynı ödeme aracından tahsil edilir. Aboneliğinizi dilediğiniz zaman iptal edebilirsiniz: iptal bir sonraki yenilemeyi durdurur, içinde bulunulan dönemin sonuna kadar erişiminiz devam eder ve sonraki dönem için ücret alınmaz.',
             `İptal için ödeme onayı e-postasındaki müşteri portalı bağlantısını (Polar ile ödemelerde) kullanabilir veya ${CONTACT_TR} üzerinden bize ulaşabilirsiniz.`,
           ],
         },
@@ -610,7 +612,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: '1. Cancelling a subscription',
           p: [
-            'Monthly and annual subscriptions renew automatically at the end of each period until you cancel, and the period fee is charged to the same payment method at each renewal. You can cancel at any time: cancellation stops the next renewal, your access continues until the end of the current period and you are not charged for the next period. The lifetime plan is a one-time payment and does not renew.',
+            'Monthly and annual subscriptions renew automatically at the end of each period until you cancel, and the period fee is charged to the same payment method at each renewal. You can cancel at any time: cancellation stops the next renewal, your access continues until the end of the current period and you are not charged for the next period.',
             `To cancel, use the customer portal link in your payment confirmation e-mail (for payments via Polar) or contact us via ${CONTACT_EN}.`,
           ],
         },
@@ -678,7 +680,7 @@ export const LEGAL_PAGES: LegalPage[] = [
           ul: [
             'Toplam fiyat (vergiler dahil) ve para birimi (TL) ödeme adımında sipariş onayından önce gösterilir.',
             'Ödeme, kredi/banka kartı ile Polar (satıcı kaydı / merchant of record), iyzico veya PayTR aracılığıyla alınır. Polar ile yapılan ödemelerde fatura Polar tarafından düzenlenir.',
-            'Abonelikler (aylık/yıllık) ALICI iptal edene kadar her dönem sonunda otomatik olarak yenilenir; her yeni dönemin başında dönem ücreti aynı ödeme aracından tahsil edilir. İptal bir sonraki yenilemeyi durdurur, erişim içinde bulunulan dönemin sonuna kadar devam eder. Ömür boyu plan tek seferlik ödemedir ve yenilenmez.',
+            'Abonelikler (aylık/yıllık) ALICI iptal edene kadar her dönem sonunda otomatik olarak yenilenir; her yeni dönemin başında dönem ücreti aynı ödeme aracından tahsil edilir. İptal bir sonraki yenilemeyi durdurur, erişim içinde bulunulan dönemin sonuna kadar devam eder.',
           ],
         },
         {
@@ -762,7 +764,7 @@ export const LEGAL_PAGES: LegalPage[] = [
           ul: [
             'The total price (including taxes) and currency (TRY) are shown at checkout before you confirm the order.',
             'Payment is taken by credit/debit card via Polar (merchant of record), iyzico or PayTR. For payments via Polar, the invoice is issued by Polar.',
-            'Subscriptions (monthly/annual) renew automatically at the end of each period until the BUYER cancels; the period fee is charged to the same payment method at the start of each new period. Cancellation stops the next renewal and access continues until the end of the current period. The lifetime plan is a one-time payment and does not renew.',
+            'Subscriptions (monthly/annual) renew automatically at the end of each period until the BUYER cancels; the period fee is charged to the same payment method at the start of each new period. Cancellation stops the next renewal and access continues until the end of the current period.',
           ],
         },
         {
@@ -906,7 +908,7 @@ export const LEGAL_PAGES: LegalPage[] = [
     h1: { tr: 'İletişim', en: 'Contact' },
     sections: {
       tr: [
-        { h: 'İletişim bilgileri', ul: SELLER_BLOCK_TR.map((s) => s.replace('Satıcı / Veri Sorumlusu', 'Ad Soyad')) },
+        { h: 'İletişim bilgileri', ul: [...SELLER_BLOCK_TR.map((s) => s.replace('Satıcı / Veri Sorumlusu', 'Ad Soyad')), `Genel sorular: ${INFO_EMAIL}`] },
         {
           h: 'Hangi konularda yazabilirsiniz?',
           ul: [
@@ -919,7 +921,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         },
       ],
       en: [
-        { h: 'Contact details', ul: SELLER_BLOCK_EN.map((s) => s.replace('Seller / Data Controller', 'Name')) },
+        { h: 'Contact details', ul: [...SELLER_BLOCK_EN.map((s) => s.replace('Seller / Data Controller', 'Name')), `General enquiries: ${INFO_EMAIL}`] },
         {
           h: 'What can you contact us about?',
           ul: [

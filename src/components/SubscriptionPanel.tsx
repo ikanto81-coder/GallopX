@@ -88,7 +88,6 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
               standard_annual: tryAmt.standard_annual ?? DEFAULT_TRY_AMOUNTS.standard_annual,
               premium: tryAmt.premium ?? DEFAULT_TRY_AMOUNTS.premium,
               premium_annual: tryAmt.premium_annual ?? DEFAULT_TRY_AMOUNTS.premium_annual,
-              lifetime: tryAmt.lifetime ?? DEFAULT_TRY_AMOUNTS.lifetime,
             });
           } else if (amounts) {
             setTryAmounts({
@@ -102,7 +101,6 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
                 amounts.premium_annual,
                 DEFAULT_TRY_AMOUNTS.premium_annual,
               ),
-              lifetime: tryFromKurus(amounts.lifetime, DEFAULT_TRY_AMOUNTS.lifetime),
             });
           }
           setStatusLoaded(true);
@@ -129,7 +127,6 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
       standard_annual: formatTryAmount(tryAmounts.standard_annual),
       premium: formatTryAmount(tryAmounts.premium),
       premium_annual: formatTryAmount(tryAmounts.premium_annual),
-      lifetime: formatTryAmount(tryAmounts.lifetime),
     }),
     [tryAmounts],
   );
@@ -447,7 +444,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
   const busy = (plan: SubscriptionPlan) => checkoutBusy === plan;
 
   const expiresHint =
-    subscriptionExpiresAt && currentPlan !== 'free' && currentPlan !== 'lifetime'
+    subscriptionExpiresAt && currentPlan !== 'free'
       ? new Date(subscriptionExpiresAt).toLocaleDateString('tr-TR', {
           year: 'numeric',
           month: 'long',
@@ -484,7 +481,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
         <p className="mt-4 max-w-2xl mx-auto text-sm font-semibold text-slate-700 bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl leading-relaxed">
           <strong>{t('sub.autoRenew')}</strong>{' '}
           Aylık paketler <strong>30 günde</strong>, yıllık paketler <strong>365 günde</strong> bir yenilenir;
-          iptal bir sonraki yenilemeyi durdurur, erişim dönem sonuna kadar sürer. Ömür boyu plan tek çekimdir ve süresizdir.
+          iptal bir sonraki yenilemeyi durdurur, erişim dönem sonuna kadar sürer.
         </p>
 
         {!GROWTH_MODE && primary !== 'none' && (
@@ -740,53 +737,6 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
               {paidLabel(currentPlan === 'premium_annual', false, priceLabel.premium_annual)}
             </button>
           </div>
-        </div>
-      </div>
-
-      <div className="mt-8 bg-gradient-to-r from-indigo-900 to-purple-900 rounded-3xl p-8 lg:p-10 text-white flex flex-col md:flex-row items-center justify-between gap-8 shadow-2xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 p-8 opacity-10">
-          <Infinity size={120} />
-        </div>
-        <div className="relative z-10">
-          <span className="text-indigo-300 font-bold uppercase tracking-widest text-xs mb-2 block">{t('sub.lifetime.badge')}</span>
-          <h3 className="text-2xl font-black mb-2 flex items-center gap-2">
-            {t('sub.lifetime.title')}
-          </h3>
-          <p className="text-indigo-200 font-medium max-w-lg mb-5">
-            {t('sub.lifetime.desc')} Tek çekim · süre bitmez · otomatik yenileme yok.
-          </p>
-          <div className="inline-flex items-center gap-2 bg-indigo-800/50 px-4 py-2 rounded-lg border border-indigo-700/50 text-indigo-100 font-bold text-sm shadow-inner">
-            <span className="text-amber-400">{t('sub.gift.api')}</span> {t('sub.gift.6months')}
-          </div>
-        </div>
-        <div className="flex flex-col items-center md:items-end gap-4 relative z-10 shrink-0">
-          {GROWTH_MODE ? (
-            <div className="text-right">
-              <span className="inline-flex items-center rounded-full bg-white/15 text-indigo-100 text-[10px] font-black uppercase tracking-widest px-3 py-1 mb-2">
-                {t('growth.comingSoonBadge')}
-              </span>
-              <div className="text-3xl font-black text-indigo-200">{t('growth.priceHidden')}</div>
-            </div>
-          ) : (
-            <div className="text-4xl font-black">
-              {priceLabel.lifetime}{' '}
-              <span className="text-lg text-indigo-300 font-bold">{t('sub.lifetime.price')}</span>
-            </div>
-          )}
-          <button 
-            disabled={GROWTH_MODE || currentPlan === 'lifetime' || busy('lifetime')}
-            onClick={() => handlePaidPlan('lifetime')}
-            className={`px-8 py-4 rounded-xl font-black transition shadow-lg w-full md:w-auto flex items-center justify-center gap-2 ${currentPlan === 'lifetime' ? 'bg-indigo-800 text-white cursor-default' : GROWTH_MODE ? 'bg-white/40 text-indigo-900/70 cursor-not-allowed' : 'bg-white text-indigo-900 hover:bg-indigo-50'}`}
-          >
-            {busy('lifetime') && <Loader2 size={16} className="animate-spin" />}
-            {currentPlan === 'lifetime'
-              ? t('sub.current')
-              : GROWTH_MODE
-                ? t('growth.comingSoonBtn')
-                : primary !== 'none'
-                  ? providerPayLabel(priceLabel.lifetime, false)
-                  : 'Demo yükseltme (yapılandırma bekleniyor)'}
-          </button>
         </div>
       </div>
 

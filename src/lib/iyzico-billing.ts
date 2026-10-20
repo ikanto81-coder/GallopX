@@ -3,7 +3,7 @@
  * Leave IYZICO_API_KEY / IYZICO_SECRET_KEY empty → stub mode (never invent live keys).
  *
  * First ship: initialize checkout form + callback that grants one-shot expiry
- * (same as PayTR notify: monthly +30d, annual +365d, lifetime never) via
+ * (same as PayTR notify: monthly +30d, annual +365d) via
  * updateUserPlanInFirestore — even if the iyzico pricing plan is RECURRING.
  *
  * TODO (full recurring renewals):
@@ -49,7 +49,6 @@ export function pricingPlanRefForPlan(plan: PaidPlan): string | null {
     standard_annual: process.env.IYZICO_PLAN_STANDARD_ANNUAL,
     premium: process.env.IYZICO_PLAN_PREMIUM,
     premium_annual: process.env.IYZICO_PLAN_PREMIUM_ANNUAL,
-    lifetime: process.env.IYZICO_PLAN_LIFETIME,
   };
   const id = map[plan]?.trim();
   return id || null;
@@ -61,7 +60,6 @@ export function amountTryForPlan(plan: PaidPlan): number {
     standard_annual: process.env.IYZICO_AMOUNT_STANDARD_ANNUAL,
     premium: process.env.IYZICO_AMOUNT_PREMIUM,
     premium_annual: process.env.IYZICO_AMOUNT_PREMIUM_ANNUAL,
-    lifetime: process.env.IYZICO_AMOUNT_LIFETIME,
   };
   const raw = map[plan]?.trim();
   if (raw && /^\d+(\.\d+)?$/.test(raw)) {
@@ -81,14 +79,12 @@ export function getIyzicoStatus() {
       standard_annual: Boolean(process.env.IYZICO_PLAN_STANDARD_ANNUAL?.trim()),
       premium: Boolean(process.env.IYZICO_PLAN_PREMIUM?.trim()),
       premium_annual: Boolean(process.env.IYZICO_PLAN_PREMIUM_ANNUAL?.trim()),
-      lifetime: Boolean(process.env.IYZICO_PLAN_LIFETIME?.trim()),
     },
     amountsTry: {
       standard: amountTryForPlan('standard'),
       standard_annual: amountTryForPlan('standard_annual'),
       premium: amountTryForPlan('premium'),
       premium_annual: amountTryForPlan('premium_annual'),
-      lifetime: amountTryForPlan('lifetime'),
     },
   };
 }
@@ -102,14 +98,12 @@ const PLAN_CODES: Record<PaidPlan, string> = {
   standard_annual: 'STDA',
   premium: 'PRM',
   premium_annual: 'PRMA',
-  lifetime: 'LIFE',
 };
 const CODE_TO_PLAN: Record<string, PaidPlan> = {
   STD: 'standard',
   STDA: 'standard_annual',
   PRM: 'premium',
   PRMA: 'premium_annual',
-  LIFE: 'lifetime',
 };
 
 export function encodeConversationId(uid: string, plan: PaidPlan): string {
