@@ -6,7 +6,7 @@ describe('affiliate ad slots (no AdSense/AdMob)', () => {
   it('only real tag, only amazon.com, no gambling', () => {
     expect(AMAZON_US_TAG).toBe('cairakuzey-20');
     for (const o of AFFILIATE_OFFERS) { expect(o.url).toMatch(/^https:\/\/www\.amazon\.com\/.*tag=cairakuzey-20$/); expect(isSafeOffer(o)).toBe(true); }
-    expect(isSafeOffer({ id: 'x', network: 'cj', countries: ['*'], url: 'https://casino.example', label: 'Bahis', active: true })).toBe(false);
+    expect(isSafeOffer({ url: 'https://casino.example', label: 'Bahis' })).toBe(false);
   });
   it('geo: TR and worldwide get Amazon filler; partners hidden until URL set; TR partner wins in TR', () => {
     for (const c of ['US', 'DE', 'JP', 'XX', 'TR']) expect(pickAd(SAFE_OFFERS, c, 'web').kind).toBe('affiliate');

@@ -21,7 +21,7 @@ interface Props {
 let geoP: Promise<string | null> | null = null;
 let cfgP: Promise<Record<string, string>> | null = null;
 function partnerUrls(): Promise<Record<string, string>> {
-  if (!cfgP) cfgP = fetch(apiUrl('/api/affiliate-config')).then((r) => (r.ok ? r.json() : {})).then((j) => j?.partners || {}).catch(() => ({}));
+  if (!cfgP) cfgP = fetch(apiUrl('/api/affiliate-config')).then((r) => (r.ok ? r.json() : {})).then((j: any) => j?.partners || {}).catch(() => ({}));
   return cfgP;
 }
 function ipCountry(): Promise<string | null> {
