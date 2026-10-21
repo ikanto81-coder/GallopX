@@ -13,6 +13,9 @@ if grep -q '^ADMIN_GOOGLE_EMAILS=' "$DST"; then
   grep '^ADMIN_GOOGLE_EMAILS=' "$DST" | grep -qi 'ikanto81@gmail.com' || sed -i '/^ADMIN_GOOGLE_EMAILS=/ s/$/,ikanto81@gmail.com/' "$DST"
 else echo 'ADMIN_GOOGLE_EMAILS=ikanto81@gmail.com' >> "$DST"; fi
 echo "ADMIN_GOOGLE_EMAILS sat-r say-s-: $(grep -c '^ADMIN_GOOGLE_EMAILS=' "$DST") / ikanto81 iceriyor: $(grep '^ADMIN_GOOGLE_EMAILS=' "$DST" | grep -ci 'ikanto81@gmail.com')"
+# Password admin removed: drop ADMIN_PASSWORD/ADMIN_EMAIL (+GALLOPX_ aliases) from the NEW env copy only; $SRC stays as backup
+sed -i -E '/^(GALLOPX_)?ADMIN_(PASSWORD|EMAIL)=/d' "$DST"
+echo "ADMIN_PASSWORD/ADMIN_EMAIL satir sayisi (0 beklenir): $(grep -cE '^(GALLOPX_)?ADMIN_(PASSWORD|EMAIL)=' "$DST" || true)"
 # ENABLED_COUNTRIES=TR,GB,US idempotent
 if grep -q '^ENABLED_COUNTRIES=' "$DST"; then sed -i 's/^ENABLED_COUNTRIES=.*/ENABLED_COUNTRIES=TR,GB,US/' "$DST"; else echo 'ENABLED_COUNTRIES=TR,GB,US' >> "$DST"; fi
 echo "ENABLED_COUNTRIES: $(grep '^ENABLED_COUNTRIES=' "$DST")"
@@ -27,6 +30,7 @@ sleep 20
 docker ps --filter name=gallopx --format '{{.Names}} {{.Image}} {{.Status}}'
 docker logs --tail 15 gallopx-staging 2>&1 | grep -viE 'key|secret|token|password' || true
 for p in / /api/health /api/coupon/meta /api/geo /api/adsense-config /ads.txt /app-ads.txt /api/auth/admin-session; do echo "$p $(curl -s -o /dev/null -w '%{http_code}' https://staging.gallopxapp.com$p)"; done
+echo "POST /api/auth/admin-login (404 beklenir): $(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' https://staging.gallopxapp.com/api/auth/admin-login)"
 echo "anonim admin-session (ok:false beklenir): $(curl -s https://staging.gallopxapp.com/api/auth/admin-session)"
 JS=$(curl -s https://staging.gallopxapp.com/ | grep -oE '/assets/index-[A-Za-z0-9_-]+\.js' | head -1 || true); echo "JS $JS"
 echo "(beklenen: /ads.txt 404 - AdSense kald-r-ld-; /app-ads.txt 200 b-rak-ld-)"
