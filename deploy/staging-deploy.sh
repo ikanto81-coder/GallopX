@@ -36,7 +36,7 @@ echo "CSP googlesyndication: $(curl -sI https://staging.gallopxapp.com/ | grep -
 echo "disclaimer JS: $(curl -s https://staging.gallopxapp.com$JS | grep -c 'bahis sirketi degildir' || true) - affiliate-config: $(curl -s -o /dev/null -w '%{http_code}' https://staging.gallopxapp.com/api/affiliate-config)"
 echo "tracks ulkeler: $(curl -s https://staging.gallopxapp.com/api/data/tracks | grep -oE '"countryCode":"[A-Z]+"' | sort | uniq -c | tr '\n' ' ')"
 echo "races ulkeler: $(curl -s https://staging.gallopxapp.com/api/data/races | grep -oE '"country":"[A-Z]+"' | sort | uniq -c | tr '\n' ' ')"
-echo "YD notu JS: $(curl -s https://staging.gallopxapp.com$JS | grep -cP 'Yurt d(\xc4\xb1|\\u0131)' || true)"
+echo "YD notu JS: $(docker exec gallopx-staging sh -c 'grep -l "Yurt d" /app/dist/assets/*.js 2>/dev/null | wc -l')"
 echo "NOTE: anonymous curl = free tier; tracks/races limited to TIER_COUNTRIES_FREE (default TR)"
 echo "S-ral- Besli: $(curl -s https://staging.gallopxapp.com$JS | grep -c 'S-ral- Besli' || true)"
 echo "meta id say-s- (14): $(curl -s https://staging.gallopxapp.com/api/coupon/meta | grep -o '"id":"[a-z0-9_]*"' | wc -l)"

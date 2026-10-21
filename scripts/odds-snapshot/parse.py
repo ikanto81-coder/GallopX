@@ -19,11 +19,12 @@ def country(name):
     if name.strip().lower().startswith('karma'): return 'MIXED'
     return 'TR' if name.strip() in TR_CITIES else 'XX'
 TR_CITIES = {'Adana', 'Ankara', 'Antalya', 'Bursa', 'Diyarbak\u0131r', 'Elaz\u0131\u011f', '\u0130stanbul', '\u0130zmir', 'Kocaeli', '\u015eanl\u0131urfa'}
+import urllib.parse as Q
 def tabs(t):
     out, seen = [], set()
     for m in re.finditer(r'<a[^>]*data-sehir-id="(\d+)"[^>]*href="([^"]+)"[^>]*>([^<]*)', t):
         if m.group(1) in seen: continue
-        seen.add(m.group(1)); out.append((m.group(1), re.sub(r'\s*\(.*$', '', H.unescape(m.group(3))).strip(), H.unescape(m.group(2))))
+        seen.add(m.group(1)); out.append((m.group(1), re.sub(r'\s*\(.*$', '', H.unescape(m.group(3))).strip(), Q.quote(H.unescape(m.group(2)), safe='/?&=%:+;,')))
     return out
 def cell(row, k):
     m = re.search(r'<td class="' + P + k + r'"[^>]*>(.*?)</td>', row, re.S); return m.group(1) if m else ''
