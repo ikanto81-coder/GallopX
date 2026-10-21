@@ -17,6 +17,7 @@ import {
   signInWithRedirect,
   getRedirectResult,
   GoogleAuthProvider,
+  signInWithCredential,
   signOut as firebaseSignOut,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -413,6 +414,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginWithGoogle = useCallback(async () => {
     setAuthError(null);
+    // Android app (Capacitor WebView): Google blocks OAuth in embedded WebViews, so use the
+    // native @capacitor-firebase/authentication plugin and hand the Google ID token to Firebase JS.
+    const cap = (window as any).Capacitor;
+    const nativeAuth = cap?.isNativePlatform?.() ? cap?.Plugins?.FirebaseAuthentication : null;
+    if (nativeAuth?.signInWithGoogle) {
+      try {
+        const r = await nativeAuth.signInWithGoogle();
+        const idToken = r?.credential?.idToken;
+        if (!idToken) throw Object.assign(new Error('Google sign-in cancelled'), { code: 'auth/popup-closed-by-user' });
+        await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+        return;
+      } catch (err) {
+        const mapped = mapGoogleAuthError(err);
+        setAuthError(mapped.message);
+        throw mapped;
+      }
+    }
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
