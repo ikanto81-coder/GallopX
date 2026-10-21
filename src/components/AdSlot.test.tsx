@@ -24,7 +24,7 @@ describe('affiliate ad slots (no AdSense/AdMob)', () => {
     const s = fs.readFileSync('src/components/AdSlot.tsx', 'utf8');
     expect(s).toContain('rel="sponsored nofollow noopener"'); expect(s).toContain('target="_blank"'); expect(s).toContain('Reklam / Affiliate');
     expect(s).not.toMatch(/adsbygoogle|pushAdSense/);
-    expect(s).toMatch(/!isAdmin && subscriptionPlan === 'free'/);
+    expect(s).toMatch(/const eligible = true;/);
   });
   it('disclaimer + 18+ + affiliate disclosure in all footers', () => {
     const d = fs.readFileSync('src/components/SiteDisclaimer.tsx', 'utf8');

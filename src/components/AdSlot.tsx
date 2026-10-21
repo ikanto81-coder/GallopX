@@ -6,7 +6,7 @@ import { apiUrl } from '../lib/api';
 
 export type AdSlotVariant = 'banner' | 'inline' | 'top' | 'bottom';
 interface Props {
-  /** Free-tier only; paid plans (Standart/Premium) and admins never see it. */
+  /** Fixed banner/affiliate slot: shown to every plan incl. Standart/Premium and admins (Ismail rule 2026-10-21). Only interstitial/rewarded formats are hidden for paid plans; GallopX has none. */
   subscriptionPlan: SubscriptionPlan;
   isAdmin?: boolean;
   variant?: AdSlotVariant;
@@ -30,7 +30,8 @@ function ipCountry(): Promise<string | null> {
 }
 /** Ad slot → geo-targeted affiliate (product/service) link. No AdSense/AdMob. Hidden when no real affiliate offer fits the region. */
 export function AdSlot({ subscriptionPlan, isAdmin = false, variant = 'banner', className = '', theme = 'light', countryOverride, category }: Props) {
-  const eligible = !isAdmin && subscriptionPlan === 'free';
+  void subscriptionPlan; void isAdmin;
+  const eligible = true;
   const [d, setD] = useState<AdDecision | null>(null);
   useEffect(() => {
     if (!eligible) return; let off = false;
