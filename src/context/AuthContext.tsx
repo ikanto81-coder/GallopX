@@ -52,7 +52,6 @@ interface AuthContextValue {
   register: (email: string, password: string) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
-  loginAdmin: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -362,7 +361,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => unsub();
   }, [user]);
 
-  // Keep premium while admin (e.g. after loginAdmin with no Firebase user)
+  // Keep premium while admin (Google owner admin)
   useEffect(() => {
     if (isAdmin && !user) {
       setSubscriptionPlanState('premium');
@@ -441,33 +440,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const loginAdmin = useCallback(async (email: string, password: string) => {
-    const res = await fetch(apiUrl('/api/auth/admin-login'), {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      ok?: boolean;
-      email?: string;
-      error?: string;
-      token?: string;
-    };
-    if (!res.ok || !data?.ok) {
-      const err = new Error(data?.error || 'Admin login failed') as Error & {
-        code?: string;
-      };
-      err.code = 'admin/invalid-credential';
-      throw err;
-    }
-    if (typeof data.token === 'string') setAdminToken(data.token);
-    setIsAdmin(true);
-    setAdminEmail(typeof data.email === 'string' ? data.email : email.trim());
-    setSubscriptionPlanState('premium');
-    setSubscriptionExpiresAt(null);
-  }, []);
-
   const logout = useCallback(async () => {
     // Clear admin first so UI drops isAdmin even if network/cookie clear is slow
     setIsAdmin(false);
@@ -531,7 +503,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         register,
         resetPassword,
         loginWithGoogle,
-        loginAdmin,
         logout,
       }}
     >

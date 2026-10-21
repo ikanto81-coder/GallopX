@@ -13,9 +13,9 @@ interface Props {
 }
 
 export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }: Props) {
-  const { login, register, resetPassword, loginWithGoogle, loginAdmin, authError } = useAuth();
+  const { login, register, resetPassword, loginWithGoogle, authError } = useAuth();
   const { t } = useLanguage();
-  const [mode, setMode] = useState<'login' | 'register' | 'admin'>(initialMode);
+  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -42,7 +42,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
     if (code.includes('email-already-in-use')) return t('auth.error.emailInUse');
     if (code.includes('invalid-email')) return t('auth.error.invalidEmail');
     if (code.includes('weak-password')) return t('auth.error.weakPassword');
-    if (code.includes('user-not-found') || code.includes('wrong-password') || code.includes('invalid-credential') || code.includes('admin/invalid-credential')) {
+    if (code.includes('user-not-found') || code.includes('wrong-password') || code.includes('invalid-credential')) {
       return t('auth.error.badCredentials');
     }
     if (code.includes('unauthorized-domain')) {
@@ -82,22 +82,14 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
     setError(null);
     setBusy(true);
     try {
-      if (mode === 'admin') {
-        await loginAdmin(email.trim(), password);
-      } else if (mode === 'login') {
+      if (mode === 'login') {
         await login(email.trim(), password);
       } else {
         await register(email.trim(), password);
       }
       finishSuccess();
     } catch (e: any) {
-      if (mode === 'admin') {
-        // Never leak whether email or password was wrong
-        setError('Geçersiz giriş');
-        setPassword('');
-      } else {
-        setError(mapError(e));
-      }
+      setError(mapError(e));
     } finally {
       setBusy(false);
     }
@@ -139,9 +131,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
   };
 
   const title =
-    mode === 'admin'
-      ? 'Admin girişi'
-      : mode === 'login'
+    mode === 'login'
         ? t('auth.loginTitle')
         : t('auth.registerTitle');
 
@@ -153,7 +143,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
           <div>
             <h2 className="text-lg font-black text-white">{title}</h2>
             <p className="text-xs text-indigo-100/90 font-medium mt-0.5">
-              {mode === 'admin' ? 'Yönetici oturumu' : t('auth.modalHint')}
+              {t('auth.modalHint')}
             </p>
           </div>
           <button
@@ -166,7 +156,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
         </div>
 
         <div className="p-6 space-y-4">
-          {mode !== 'admin' && (
+          {(
             <>
               {/* Google first — primary path */}
               <button
@@ -201,7 +191,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
             </>
           )}
 
-          {mode === 'admin' || showEmailForm ? (
+          {showEmailForm ? (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">
@@ -217,7 +207,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
                     disabled={busy}
                     className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-60"
                     placeholder="you@example.com"
-                    autoComplete={mode === 'admin' ? 'off' : 'email'}
+                    autoComplete="email"
                     autoFocus
                   />
                 </div>
@@ -232,13 +222,13 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
                   <input
                     type="password"
                     required
-                    minLength={mode === 'admin' ? 4 : 6}
+                    minLength={6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     disabled={busy}
                     className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-60"
                     placeholder="••••••••"
-                    autoComplete={mode === 'admin' ? 'off' : mode === 'register' ? 'new-password' : 'current-password'}
+                    autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                   />
                 </div>
               </div>
@@ -249,9 +239,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
                 className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm transition disabled:opacity-60 flex items-center justify-center gap-2"
               >
                 {busy && <Loader2 size={16} className="animate-spin" />}
-                {mode === 'admin'
-                  ? 'Admin olarak giriş'
-                  : mode === 'login'
+                {mode === 'login'
                     ? t('auth.login')
                     : t('auth.register')}
               </button>
@@ -289,21 +277,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
             </div>
           )}
 
-          {mode === 'admin' ? (
-            <p className="text-center text-sm text-gray-500 pt-1">
-              <button
-                type="button"
-                className="font-bold text-indigo-600 hover:text-indigo-700"
-                onClick={() => {
-                  setMode('login');
-                  setShowEmailForm(true);
-                  setError(null);
-                }}
-              >
-                ← {t('auth.login')}
-              </button>
-            </p>
-          ) : (
+          {(
             <>
               <p className="text-center text-sm text-gray-500 pt-1">
                 {mode === 'login' ? t('auth.noAccount') : t('auth.hasAccount')}{' '}
@@ -318,22 +292,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
                   {mode === 'login' ? t('auth.register') : t('auth.login')}
                 </button>
               </p>
-              <p className="text-center pt-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setMode('admin');
-                    setShowEmailForm(true);
-                    setError(null);
-                    setEmail('');
-                    setPassword('');
-                  }}
-                  className="text-[11px] font-medium text-gray-300 dark:text-gray-600 hover:text-gray-500 dark:hover:text-gray-400 transition underline-offset-2 hover:underline"
-                >
-                  Admin girişi
-                </button>
-              </p>
+
             </>
           )}
         </div>

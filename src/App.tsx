@@ -386,6 +386,9 @@ export default function App() {
       pendingEnterAfterAuth.current = false;
       wasAuthenticated.current = true;
       enterApp({ welcome: false, upsell: false });
+      // Google owner admin sign-in lands directly on the admin panel
+      setShowAuthModal(false);
+      setShowAdminDashboard(true);
       return;
     }
     // Auth completed while the auth modal was open (e.g. opened from landing

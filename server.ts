@@ -83,20 +83,11 @@ import {
   isTurkeyCountry,
 } from './src/lib/features.js';
 import {
-  adminCredentialsConfigured,
-  getAdminEmail,
-  getAdminPassword,
-  timingSafeEqualStr,
   createAdminToken,
-  setAdminCookie,
   clearAdminCookie,
   readAdminSession,
   isAdminGoogleEmail,
   getClientIp,
-  checkAdminLoginRateLimit,
-  recordAdminLoginFailure,
-  clearAdminLoginRateLimit,
-  ADMIN_LOGIN_GENERIC_401,
 } from './src/lib/adminAuth.js';
 import axios from 'axios';
 
@@ -571,7 +562,6 @@ async function startServer() {
     ["/api/billing/checkout", "/api/billing/polar/checkout", "/api/billing/iyzico/checkout", "/api/billing/paytr/token"],
     limitCheckout,
   );
-  app.use("/api/auth/admin-login", limitAuth);
   app.use(["/api/analyze-weather-horse", "/api/generate-race-horses"], limitAi);
   app.use("/api/crowdsource", (req, res, next) => (req.method === "POST" ? limitUgc(req, res, next) : next()));
   app.use("/api", (req, res, next) => {
@@ -2228,54 +2218,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
   });
 
 
-  // --- Env-based admin session (email/password; Google remains for normal users) ---
-  apiRouter.post("/auth/admin-login", (req, res) => {
-    try {
-      const ip = getClientIp(req);
-      const limited = checkAdminLoginRateLimit(ip);
-      if (limited) {
-        res.setHeader("Retry-After", String(limited.retryAfterSec));
-        return res.status(429).json({
-          ok: false,
-          error: "Too many attempts. Try again later.",
-        });
-      }
-
-      if (!adminCredentialsConfigured()) {
-        return res.status(503).json({
-          ok: false,
-          error: "Admin login is not configured on this server.",
-        });
-      }
-
-      const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
-      const password = typeof req.body?.password === "string" ? req.body.password.trim() : "";
-      // Reject empty/short bodies early with the same generic 401 (no enumeration)
-      if (!email || email.length < 3 || !password || password.length < 4) {
-        recordAdminLoginFailure(ip);
-        return res.status(401).json({ ok: false, error: ADMIN_LOGIN_GENERIC_401 });
-      }
-
-      const expectedEmail = getAdminEmail();
-      const expectedPassword = getAdminPassword();
-      const emailOk = timingSafeEqualStr(email.toLowerCase(), expectedEmail.toLowerCase());
-      // Mobile keyboards often auto-capitalize / add trailing space; compare trimmed, case-insensitive
-      const passOk = timingSafeEqualStr(password.toLowerCase(), expectedPassword.toLowerCase());
-      if (!emailOk || !passOk) {
-        recordAdminLoginFailure(ip);
-        return res.status(401).json({ ok: false, error: ADMIN_LOGIN_GENERIC_401 });
-      }
-
-      clearAdminLoginRateLimit(ip);
-      const token = createAdminToken(expectedEmail);
-      setAdminCookie(res, token, req);
-      return res.json({ ok: true, admin: true, email: expectedEmail, token });
-    } catch (e: any) {
-      console.error("[auth/admin-login] error:", e);
-      return res.status(500).json({ ok: false, error: "Admin login failed" });
-    }
-  });
-
+  // Admin = Google sign-in only (owner email, verified Firebase ID token). Password admin login removed.
   apiRouter.post("/auth/admin-logout", (req, res) => {
     clearAdminCookie(res, req);
     return res.json({ ok: true });
