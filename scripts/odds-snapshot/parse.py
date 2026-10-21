@@ -14,11 +14,11 @@ def num(s):
     try: return float(v.replace('.', '').replace(',', '.')) if ',' in v else float(v)
     except ValueError: return None
 def country(name):
-    if re.search(r'Birleşik\s*Krallık|İngiltere', name): return 'GB'
+    if re.search(r'Birle\u015fik\s*Krall\u0131k|\u0130ngiltere', name): return 'GB'
     if re.search(r'\bABD\b', name): return 'US'
     if name.strip().lower().startswith('karma'): return 'MIXED'
     return 'TR' if name.strip() in TR_CITIES else 'XX'
-TR_CITIES = {'Adana', 'Ankara', 'Antalya', 'Bursa', 'Diyarbakır', 'Elazığ', 'İstanbul', 'İzmir', 'Kocaeli', 'Şanlıurfa'}
+TR_CITIES = {'Adana', 'Ankara', 'Antalya', 'Bursa', 'Diyarbak\u0131r', 'Elaz\u0131\u011f', '\u0130stanbul', '\u0130zmir', 'Kocaeli', '\u015eanl\u0131urfa'}
 def tabs(t):
     out, seen = [], set()
     for m in re.finditer(r'<a[^>]*data-sehir-id="(\d+)"[^>]*href="([^"]+)"[^>]*>([^<]*)', t):
@@ -31,7 +31,7 @@ def program(t, sehir, name, cc=None):
     races = []; parts = re.split(r'class="race-details"', t)
     for seg in parts[1:]:
         det = txt(seg[:seg.find('<table')] if '<table' in seg else seg[:3000])[:200]
-        rm = re.search(r'(\d+)\.\s*Koşu\s*(\d{1,2}[.:]\d{2})?', det)
+        rm = re.search(r'(\d+)\.\s*Ko\u015fu\s*(\d{1,2}[.:]\d{2})?', det)
         if not rm: continue
         horses = []
         for row in re.split(r'<tr', seg)[1:]:
