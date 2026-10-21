@@ -3,6 +3,7 @@ import { Calculator, Target, Loader2, Lock } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import type { Horse, Race } from '../types';
 import AnalysisModePicker from './AnalysisModePicker';
+import { ValueAnalysis } from './ValueAnalysis';
 import { getModePref, useModePref, modeQuery } from '../lib/mode-store';
 import { saveCoupon, requestWatch, takeTransfer, navigateTab, colliderOrderFor, dismissColliderOrder } from '../lib/coupon-store';
 import { couponFromOrder, altBetCandidates, pickBestAlternative, LOW_PROB_NOTE_TR, BET_SPECS, betAvailable, betUnavailableReason, altSuggestionText, type BetType } from '../lib/coupon-prob';
@@ -177,6 +178,7 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
           <div className="col-span-full text-[10px] text-gray-500">Aralık yalnız simülasyon hatasını gösterir; modelin kendi hatası dahil değildir. {LABEL}.</div>
         </div>
       )}
+      {(tier === 'standard' || premium) && bet && bet.legs === 1 && legRaces[0]?.race && <ValueAnalysis raceId={legRaces[0].race.id} horses={legRaces[0].horses} betType={bt} res={res} sel={sel} />}
       {top?.ok && (
         <div data-testid="cp-top" className="flex flex-col gap-2">
           <div className="font-black text-indigo-900 text-sm">Sanal yarışlarda en olası kuponlar <span className="font-medium text-xs text-gray-500">({top.sims.toLocaleString('tr-TR')} sanal yarış, tek kombinasyon · {LABEL})</span></div>
