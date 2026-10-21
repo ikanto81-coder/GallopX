@@ -9,6 +9,7 @@ import {
   type LegalPage as LegalPageData,
 } from '../../lib/legal/content';
 import { LegalFooterLinks } from './LegalFooterLinks';
+import { SiteDisclaimer } from '../SiteDisclaimer';
 
 /** Render text; highlight [PLACEHOLDER] tokens so missing seller data is obvious. */
 function withPlaceholders(text: string): ReactNode {
@@ -130,6 +131,7 @@ export function LegalPage({ page }: { page: LegalPageData }) {
       </main>
 
       <footer className="py-8 border-t border-white/5 bg-black/50 text-center text-sm text-gray-500 px-6">
+        <SiteDisclaimer className="mb-4" />
         <LegalFooterLinks className="mb-4" />
         <p className="text-xs text-slate-600 max-w-xl mx-auto">{LEGAL_NOTICE[lang]}</p>
         <p className="mt-2">&copy; {new Date().getFullYear()} GallopX Intelligence</p>

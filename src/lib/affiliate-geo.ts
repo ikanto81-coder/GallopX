@@ -72,7 +72,7 @@ export function pickAd(
 ): AdDecision {
   const live = offers.filter((o) => o.active);
   const local = live.filter((o) => o.countries.includes(country));
-  const pool = local.length ? local : country === 'TR' ? [] : live.filter((o) => o.countries.includes('*'));
+  const pool = local.length ? local : live.filter((o) => o.countries.includes('*'));
   void platform; if (!pool.length) return { kind: 'none', country };
   const total = pool.reduce((s, o) => s + (o.weight ?? 1), 0);
   let r = rand() * total;

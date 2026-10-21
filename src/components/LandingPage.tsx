@@ -8,6 +8,7 @@ import { APP_IMAGES } from '../assets/images';
 import { GROWTH_MODE } from '../lib/features';
 import { AdSlot } from './AdSlot';
 import { LegalFooterLinks } from './legal/LegalFooterLinks';
+import { SiteDisclaimer } from './SiteDisclaimer';
 
 interface Props {
   onEnterApp: () => void;
@@ -421,6 +422,7 @@ export function LandingPage({ onEnterApp }: Props) {
       </section>
       
       <footer className="footer py-10 border-t border-white/5 bg-black/50 text-center text-sm text-gray-500 px-6">
+        <SiteDisclaimer className="mb-6" />
         <nav aria-label="Rehber" className="flex flex-wrap justify-center gap-4 mb-4 text-slate-400 font-semibold">
           <a href="/analiz" className="hover:text-blue-400 transition">At Yarışı Analiz</a>
           <a href="/agf-analizi" className="hover:text-blue-400 transition">AGF Analizi</a>

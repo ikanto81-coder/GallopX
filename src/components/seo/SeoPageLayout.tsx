@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from "react";
+import { SiteDisclaimer } from '../SiteDisclaimer';
 import { ArrowRight, BookOpen, Globe } from "lucide-react";
 import { SimulationLegalNotice } from "../SimulationLegalNotice";
 import { LegalFooterLinks } from "../legal/LegalFooterLinks";
@@ -189,6 +190,7 @@ export function SeoPageLayout({
         </main>
 
         <footer className="py-8 border-t border-white/5 bg-black/50 text-center text-sm text-gray-500 px-6">
+          <SiteDisclaimer className="mb-4" />
           <p className="mb-2">
             &copy; {new Date().getFullYear()} GallopX Intelligence. Analiz · eğitim ·
             simülasyon.

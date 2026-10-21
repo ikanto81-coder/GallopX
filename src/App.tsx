@@ -43,6 +43,7 @@ import { PremiumUpsellBanner } from "./components/PremiumUpsellBanner";
 import { SimulationLegalNotice } from "./components/SimulationLegalNotice";
 import { AdSlot } from "./components/AdSlot";
 import { MVP_TURKEY_ONLY, DEFAULT_NEWS_COUNTRY } from "./lib/features";
+import { SiteDisclaimer } from "./components/SiteDisclaimer";
 
 /** Retry transient gateway errors (502/503/504) and network failures with backoff. */
 async function getWithRetry(url: string, attempts = 3) {
@@ -1680,6 +1681,7 @@ export default function App() {
                   variant="bottom"
                   className="mt-8"
                 />
+                <SiteDisclaimer className="mt-8 pb-4" dark={false} />
               </div>
             </div>
           </main>

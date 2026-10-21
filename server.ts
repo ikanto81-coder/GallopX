@@ -1002,6 +1002,12 @@ async function startServer() {
   // Public AdSense config (publisher id + slot ids are semi-public; appear in page HTML).
   // Allows Docker runtime -e without Vite rebuild. Empty => client renders no ad slots.
   // Country for geo-targeted affiliate slots (CDN/proxy headers only; null when absent → client uses locale).
+  // Affiliate partner links (placeholders from AFFILIATE-PARTNERS.md): env AFF_<KEY>_URL; empty => hidden. Public tracked links only.
+  apiRouter.get("/affiliate-config", (_req, res) => {
+    const partners: Record<string, string> = {};
+    for (const [k, v] of Object.entries(process.env)) { const m = k.match(/^AFF_([A-Z0-9_]+)_URL$/); if (m && v && /^https:\/\//.test(v.trim())) partners[m[1]] = v.trim(); }
+    res.setHeader('Cache-Control', 'public, max-age=300'); res.json({ partners });
+  });
   apiRouter.get("/geo", (req, res) => { res.setHeader('Cache-Control', 'private, no-store'); res.json({ country: countryFromHeaders(req.headers as any) }); });
   apiRouter.get("/adsense-config", async (req, res) => {
     // AdSense removed (Ismail 2026-10-21): ad slots show affiliate links instead. Always disabled.
