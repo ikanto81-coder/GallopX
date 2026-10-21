@@ -9,8 +9,8 @@ log(){ echo "$(date '+%F %T') $*" >> $LOG; }
 [ -f $LOG ] && [ $(stat -c%s $LOG) -gt 5242880 ] && tail -c 1048576 $LOG > $LOG.tmp && mv $LOG.tmp $LOG
 FREE=$(df -Pk $B | awk 'NR==2{print $4}'); if [ "${FREE:-0}" -lt 2097152 ]; then log "STOP: disk <2G free"; exit 0; fi
 find $B/data -mindepth 1 -maxdepth 1 -type d -mtime +120 -exec rm -rf {} + 2>/dev/null
-get(){ # url out ; timeout 25s, retry once, polite sleep
-  for a in 1 2; do curl -sS -m 25 -A "$UA" -H 'Accept-Language: tr-TR' -o "$2" -w '%{http_code}' "$1" 2>>$LOG | grep -q '^200$' && [ -s "$2" ] && { sleep $((2 + RANDOM % 2)); return 0; }; log "retry $a $1"; sleep 3; done; return 1; }
+get(){ # url out ; 3 tries, connect 10s / total 30s, backoff 5s,15s, polite sleep
+  for a in 1 2 3; do curl -sS --connect-timeout 10 -m 30 -A "$UA" -H 'Accept-Language: tr-TR' -o "$2" -w '%{http_code}' "$1" 2>>$LOG | grep -q '^200$' && [ -s "$2" ] && { sleep $((2 + RANDOM % 2)); return 0; }; log "retry $a $1"; [ $a -lt 3 ] && sleep $((a == 1 ? 5 : 15)); done; return 1; }
 TMP=$(mktemp -d); trap 'rm -rf $TMP' EXIT
 MODE=${1:-snapshot}
 if [ "$MODE" = snapshot ]; then
