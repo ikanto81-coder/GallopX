@@ -1,7 +1,7 @@
 /**
  * HTTP hardening helpers (server-side only, no extra deps).
  * - Security headers (HSTS, nosniff, frame, referrer, permissions, COOP)
- * - CSP in *Report-Only* mode (Firebase / Google / AdSense / PayTR / Polar / iyzico friendly)
+ * - CSP in *Report-Only* mode (Firebase / Google / PayTR / Polar / iyzico friendly)
  * - Tiny in-memory fixed-window rate limiter (per client IP)
  * - Block server bundle / source maps from the static dir
  */
@@ -14,13 +14,13 @@ const CSP_REPORT_ONLY = [
   "object-src 'none'",
   "frame-ancestors 'self'",
   "form-action 'self' https://www.paytr.com https://*.polar.sh https://*.iyzipay.com",
-  "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com https://*.firebaseapp.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.google.com https://*.doubleclick.net https://www.googletagmanager.com https://*.adtrafficquality.google https://*.iyzipay.com",
+  "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com https://*.firebaseapp.com https://*.google.com https://www.googletagmanager.com https://*.iyzipay.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
-  "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.cloudfunctions.net https://*.google.com https://*.googlesyndication.com https://*.doubleclick.net https://*.adtrafficquality.google https://api.open-meteo.com https://*.polar.sh https://*.iyzipay.com wss://*.firebaseio.com",
-  "frame-src 'self' https://www.paytr.com https://*.firebaseapp.com https://accounts.google.com https://*.google.com https://*.googlesyndication.com https://*.doubleclick.net https://*.iyzipay.com https://*.polar.sh https://www.youtube.com https://www.youtube-nocookie.com",
+  "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.cloudfunctions.net https://*.google.com https://api.open-meteo.com https://*.polar.sh https://*.iyzipay.com wss://*.firebaseio.com",
+  "frame-src 'self' https://www.paytr.com https://*.firebaseapp.com https://accounts.google.com https://*.google.com https://*.iyzipay.com https://*.polar.sh https://www.youtube.com https://www.youtube-nocookie.com",
   "worker-src 'self' blob:",
   'upgrade-insecure-requests',
 ].join('; ');

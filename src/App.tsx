@@ -181,7 +181,7 @@ export default function App() {
     }
   }, [selectedRaceId, apiRaces, apiTracks]);
 
-  // AdSense Auto ads intentionally NOT loaded (fixed slots will come with slot IDs).
+  // No AdSense/AdMob: every AdSlot renders an affiliate (product/service) link — see components/AdSlot.tsx.
 
   // Fetch contextual news
   useEffect(() => {

@@ -1,93 +1,45 @@
 import { useEffect, useState } from 'react';
 import { SubscriptionPlan } from '../types';
-import {
-  getAdSenseConfig,
-  pushAdSense,
-  slotForVariant,
-  resolveAdRender,
-  isAdPreviewMode,
-  type AdSenseConfig,
-  type AdSenseVariant,
-} from '../lib/adsense';
+import { pickAd, resolveCountry, type AdDecision } from '../lib/affiliate-geo';
+import { SAFE_OFFERS } from '../lib/affiliate-offers';
+import { apiUrl } from '../lib/api';
 
+export type AdSlotVariant = 'banner' | 'inline' | 'top' | 'bottom';
 interface Props {
-  /** Free-tier only; paid plans hide ads. Landing guests: pass 'free'. */
+  /** Free-tier only; paid plans (Standart/Premium) and admins never see it. */
   subscriptionPlan: SubscriptionPlan;
-  /** Admins never see ads. */
   isAdmin?: boolean;
-  variant?: AdSenseVariant;
+  variant?: AdSlotVariant;
   className?: string;
-  /** Kept for API compatibility (no upsell chrome is rendered any more). */
   onUpgrade?: () => void;
   theme?: 'light' | 'dark';
+  /** test hook */
+  countryOverride?: string;
 }
-
-/**
- * AdSense slot. Renders NOTHING (no placeholder, no reserved space) unless:
- * free/guest user, not admin, and client id + slot id configured.
- */
-export function AdSlot({
-  subscriptionPlan,
-  isAdmin = false,
-  variant = 'banner',
-  className = '',
-  theme = 'light',
-}: Props) {
+let geoP: Promise<string | null> | null = null;
+function ipCountry(): Promise<string | null> {
+  if (!geoP) geoP = fetch(apiUrl('/api/geo')).then((r) => (r.ok ? r.json() : null)).then((j) => j?.country || null).catch(() => null);
+  return geoP;
+}
+/** Ad slot → geo-targeted affiliate (product/service) link. No AdSense/AdMob. Hidden when no real affiliate offer fits the region. */
+export function AdSlot({ subscriptionPlan, isAdmin = false, variant = 'banner', className = '', theme = 'light', countryOverride }: Props) {
   const eligible = !isAdmin && subscriptionPlan === 'free';
-  const [cfg, setCfg] = useState<AdSenseConfig | null>(null);
-
+  const [d, setD] = useState<AdDecision | null>(null);
   useEffect(() => {
-    if (!eligible) return;
-    let cancelled = false;
-    getAdSenseConfig().then((c) => {
-      if (!cancelled) setCfg(c);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [eligible]);
-
-  const preview = isAdPreviewMode();
-  const mode = resolveAdRender({ plan: subscriptionPlan, isAdmin, cfg, variant, preview });
-  const slot = cfg ? slotForVariant(cfg, variant) : '';
-
-  useEffect(() => {
-    if (mode !== 'real' || !cfg?.clientId) return;
-    void pushAdSense(cfg.clientId);
-  }, [mode, cfg?.clientId, slot, variant]);
-
-  if (mode === 'none' || !cfg) return null;
-
-  const isDark = theme === 'dark';
-  const wrap = `w-full max-w-full min-w-0 overflow-hidden ${className}`;
-
-  if (mode === 'preview') {
-    return (
-      <aside
-        role="complementary"
-        aria-label="Reklam"
-        data-ad-variant={variant}
-        className={`${wrap} rounded-xl border border-dashed ${
-          isDark ? 'border-white/20 text-slate-300' : 'border-amber-400 text-amber-800 bg-amber-50'
-        } flex items-center justify-center text-xs font-bold ${
-          variant === 'inline' ? 'h-[100px]' : 'h-[90px] sm:h-[90px]'
-        }`}
-      >
-        AD PREVIEW · {variant} · slot {slot}
-      </aside>
-    );
-  }
-
+    if (!eligible) return; let off = false;
+    const loc = typeof navigator !== 'undefined' ? navigator.language : null;
+    (countryOverride ? Promise.resolve(countryOverride) : ipCountry()).then((ip) => { if (!off) setD(pickAd(SAFE_OFFERS, resolveCountry({ ipCountry: ip, locale: loc }), 'web')); });
+    return () => { off = true; };
+  }, [eligible, countryOverride]);
+  if (!eligible || !d || d.kind !== 'affiliate') return null;
+  const dark = theme === 'dark';
   return (
-    <aside role="complementary" aria-label="Reklam" data-ad-variant={variant} className={wrap}>
-      <ins
-        className="adsbygoogle"
-        style={{ display: 'block' }}
-        data-ad-client={cfg.clientId}
-        data-ad-slot={slot}
-        data-ad-format="auto"
-        data-full-width-responsive="true"
-      />
+    <aside role="complementary" aria-label="Reklam / Affiliate" data-ad-variant={variant} data-testid="affiliate-slot" className={`w-full max-w-full min-w-0 overflow-hidden ${className}`}>
+      <a href={d.offer.url} target="_blank" rel="sponsored nofollow noopener" data-offer={d.offer.id}
+        className={`flex items-center justify-between gap-3 rounded-xl border px-4 ${variant === 'inline' ? 'py-4' : 'py-3'} text-sm font-bold ${dark ? 'border-white/20 text-slate-100 hover:bg-white/5' : 'border-gray-200 bg-white text-gray-800 hover:bg-gray-50'}`}>
+        <span className="truncate">{d.offer.label}</span>
+        <span className={`shrink-0 text-[10px] font-black uppercase tracking-wide ${dark ? 'text-slate-400' : 'text-gray-500'}`}>Reklam / Affiliate · Amazon</span>
+      </a>
     </aside>
   );
 }

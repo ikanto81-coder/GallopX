@@ -6,6 +6,7 @@ import { createServer as createViteServer } from "vite";
 import { fetchNews } from './scraper.js';
 import { LEGAL_PAGES, getLegalPageByPath } from './src/lib/legal/content.js';
 import { securityHeaders, blockServerArtifacts, rateLimit, capMap } from './src/lib/security.js';
+import { countryFromHeaders } from './src/lib/affiliate-geo.js';
 import Stripe from 'stripe';
 import {
   getStripeStatus,
@@ -993,14 +994,18 @@ async function startServer() {
         appUrl: Boolean(process.env.APP_URL?.trim()),
         port: Number(process.env.PORT) || 3000,
         growth,
-        adsense: Boolean(process.env.ADSENSE_CLIENT_ID?.trim() || process.env.VITE_ADSENSE_CLIENT_ID?.trim()),
+        adsense: false,
       },
     });
   });
 
   // Public AdSense config (publisher id + slot ids are semi-public; appear in page HTML).
   // Allows Docker runtime -e without Vite rebuild. Empty => client renders no ad slots.
+  // Country for geo-targeted affiliate slots (CDN/proxy headers only; null when absent → client uses locale).
+  apiRouter.get("/geo", (req, res) => { res.setHeader('Cache-Control', 'private, no-store'); res.json({ country: countryFromHeaders(req.headers as any) }); });
   apiRouter.get("/adsense-config", async (req, res) => {
+    // AdSense removed (Ismail 2026-10-21): ad slots show affiliate links instead. Always disabled.
+    if (true) { res.setHeader('Cache-Control', 'no-store'); return res.json({ clientId: null, slotBanner: null, slotInline: null, slotTop: null, slotBottom: null, adsDisabled: true, reason: 'adsense_removed' }); }
     const t = await resolveTier(req).catch(() => ({ tier: 'guest' as const }));
     res.setHeader('Vary', 'Authorization, Cookie');
     if (isAdFree(t.tier)) {
