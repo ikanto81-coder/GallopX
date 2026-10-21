@@ -233,6 +233,10 @@ const COUNTRY_MARKERS: [RegExp, string][] = [
 ];
 
 /** Country for a TJK program tab name. TR via hippodrome allowlist; Karma → MIXED; else by name marker. */
+/** Default enabled countries (TR + TJK 'YD' tabs from GB/US). Override with ENABLED_COUNTRIES. */
+export const DEFAULT_COUNTRIES = 'TR,GB,US';
+/** Foreign (YD) country → display label. */
+export const COUNTRY_LABEL: Record<string, string> = { TR: 'Türkiye', GB: '🇬🇧 Birleşik Krallık', US: '🇺🇸 ABD' };
 export function countryForTrack(name: string): string {
   const raw = (name || '').trim();
   if (/^Karma$/i.test(raw)) return 'MIXED';
@@ -242,7 +246,7 @@ export function countryForTrack(name: string): string {
 }
 
 /**
- * API/display-layer filter. ENABLED_COUNTRIES: comma list (default 'TR'), or 'ALL' (every country except
+ * API/display-layer filter. ENABLED_COUNTRIES: comma list (default 'TR,GB,US'), or 'ALL' (every country except
  * MIXED/Karma, which duplicates domestic races — list 'MIXED' explicitly to include it).
  * ENABLED_TRACKS: optional comma list of sehirId / hippodromeId / track name that are ALWAYS included.
  */
@@ -253,7 +257,7 @@ export function trackEnabled(
   const country = t.country || countryForTrack(t.name || '');
   const tracks = (env.ENABLED_TRACKS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
   if (tracks.length && [t.sehirId, t.hippodromeId, t.name].some((v) => v && tracks.includes(String(v).toLowerCase()))) return true;
-  const list = (env.ENABLED_COUNTRIES || 'TR').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+  const list = (env.ENABLED_COUNTRIES || DEFAULT_COUNTRIES).split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
   if (list.includes('ALL')) return country !== 'MIXED' || list.includes('MIXED');
   return list.includes(country);
 }

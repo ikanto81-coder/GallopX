@@ -165,7 +165,7 @@ export function normalizeFromHtml(program: DailyProgramResult): {
   const races: NormalizedRace[] = [];
   const horses: NormalizedHorse[] = [];
 
-  // Country/track filter at API layer (ENABLED_COUNTRIES default 'TR'; ENABLED_TRACKS override)
+  // Country/track filter at API layer (ENABLED_COUNTRIES default 'TR,GB,US'; ENABLED_TRACKS override)
   program = { ...program, tracks: program.tracks.filter((t) => trackEnabled(t)) };
   for (const track of program.tracks) {
     for (const race of track.races) {
@@ -522,10 +522,12 @@ async function resolveDailyProgramUncached(): Promise<DailyProgramPayload> {
           tracks: ACTIVE_HIPPODROMES,
           agf,
           results,
-          hippodromes: htmlProgram.tracks.map((t) => ({
+          // same filter as program/races (was: raw htmlProgram.tracks → unfiltered foreign/Karma tabs)
+          hippodromes: normalized.tracks.map((t) => ({
             id: t.hippodromeId,
             name: t.name,
             sehirId: t.sehirId,
+            country: t.country,
           })),
         },
       };

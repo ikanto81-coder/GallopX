@@ -123,6 +123,7 @@ const out = {
   period: { all: `${races[0].date}–${races[races.length - 1].date}`, train: `${train[0].date}–${train[train.length - 1].date}`, test: `${test[0].date}–${test[test.length - 1].date}` },
   races: { all: races.length, train: train.length, test: test.length, horses: races.reduce((s, r) => s + r.horses.length, 0) },
   preRaceOdds: false,
+  countries: ['TR'], // Kolay öneri / Değerli Sürpriz only where backtested (YD: not enough data)
   caveatTr: "Ganyan/AGF değerleri sonuç sayfasındaki KAPANIŞ değerleridir; yarış öncesi anlık oran arşivi yok. Bu yüzden 'değer' seçimi, kapanış oranı biliniyormuş gibi yapılır; gerçek kullanımda oran son dakikada değişir → ROI gerçekte daha kötü olabilir. Örnek küçüktür (12 test günü). İkramiyeler TJK'nın 1 birim için yayımladığı tutardır. Geçmiş sonuç gelecek garantisi değildir.",
   easy,
   features: { live: LIVE_FEATURES, full: FULL_FEATURES }, weights: W, edge,

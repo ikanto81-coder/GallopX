@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import type { Horse } from '../types';
 import VB from '../data/value-backtest.json';
-import { valuePicks, fieldBucket, rankByEV, type BetEV } from '../lib/value-pick';
+import { valuePicks, fieldBucket, rankByEV, valuePickAllowed, type BetEV } from '../lib/value-pick';
+import { FOREIGN_NO_PICK_TR, FOREIGN_NOTE_TR } from '../lib/track-list';
 import { BET_SPECS, SINGLE_RACE_BETS, simulateCoupon, couponFromOrder, type BetType } from '../lib/coupon-prob';
 import { transferToSimulator } from '../lib/coupon-store';
 
@@ -19,7 +20,7 @@ export function avgPayoutFor(bt: string, runners: number): { v: number | null; w
   return { v: d.mean };
 }
 
-export function ValueAnalysis({ raceId, horses, betType, res, sel }: { raceId?: string; horses: Horse[]; betType?: string; res?: any; sel?: string[][] }) {
+export function ValueAnalysis({ raceId, horses, betType, res, sel, country }: { raceId?: string; horses: Horse[]; betType?: string; res?: any; sel?: string[][]; country?: string }) {
   const hs = live(horses); const n = hs.length;
   const vp = useMemo(() => valuePicks(hs.map((h) => ({ odds: h.liveOdds ?? null, agf: h.agf ?? null, weight: h.weight ?? null, age: h.age ?? null })), VB.weights.live, VB.edge.live), [hs.map((h) => `${h.id}:${h.liveOdds}:${h.agf}`).join(',')]);
   const order = useMemo(() => hs.map((h, i) => [vp.probs[i], h.id] as [number, string]).sort((a, b) => b[0] - a[0]).map((x) => x[1]), [vp]);
@@ -48,6 +49,12 @@ export function ValueAnalysis({ raceId, horses, betType, res, sel }: { raceId?: 
   const evCoupon = hitP != null && pay.v != null ? hitP * pay.v - units : null;
   const E = VB.easy.test as any; const T = (VB.backtest.test.live.bets as any);
   const label = (b: string) => (BET_SPECS as any)[b]?.tr || (b === 'g6' ? "6'lı Ganyan" : b);
+  const allowed = valuePickAllowed(country, VB as any);
+  if (!allowed) return (
+    <div data-testid="value-analysis" className="flex flex-col gap-3">
+      <div data-testid="easy-pick-off" className="rounded-2xl border border-slate-300 bg-slate-50 p-3 text-sm text-slate-900"><b>Kolay öneri / Değerli Sürpriz</b><div className="text-xs mt-1">{FOREIGN_NO_PICK_TR}. <span className="text-sky-700 font-bold">{FOREIGN_NOTE_TR}</span></div><p className="text-[10px] text-amber-800 font-bold mt-1">{RISK}</p></div>
+    </div>
+  );
   return (
     <div data-testid="value-analysis" className="flex flex-col gap-3">
       {/* Değerli Sürpriz */}

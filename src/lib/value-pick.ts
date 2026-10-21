@@ -58,3 +58,9 @@ export function rankByEV(rows: BetEV[]): BetEV[] {
   return rows.map((r) => (r.hitProb == null ? { ...r, ev: null, reason: r.reason || 'Model olasılığı yok' } : r.avgPayout == null ? { ...r, ev: null, reason: r.reason || 'Gerçek ikramiye verisi yok' } : { ...r, ev: +(r.hitProb * r.avgPayout - r.cost).toFixed(3) }))
     .sort((a, b) => (b.ev ?? -Infinity) - (a.ev ?? -Infinity));
 }
+
+/** Countries where Kolay öneri / Değerli Sürpriz may run — config-driven by the backtest artifact (`countries`), default TR only. */
+export function valuePickAllowed(country: string | undefined | null, cfg: { countries?: string[] } = {}): boolean {
+  const list = (cfg.countries && cfg.countries.length ? cfg.countries : ['TR']).map((c) => c.toUpperCase());
+  return list.includes(String(country || 'TR').toUpperCase());
+}

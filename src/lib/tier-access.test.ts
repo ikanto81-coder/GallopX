@@ -90,10 +90,10 @@ describe('standard / premium / admin', () => {
   }
 });
 
-describe('per-tier countries ∩ ENABLED_COUNTRIES (all TR by default)', () => {
-  it('defaults: every tier TR-only, Chile hidden even for admin', () => {
+describe('per-tier countries ∩ ENABLED_COUNTRIES (TR,GB,US by default)', () => {
+  it('defaults: every tier TR+GB+US, Chile hidden even for admin', () => {
     for (const t of ['guest', 'free', 'standard', 'premium', 'admin'] as const) {
-      expect(tierCountries(t, {})).toEqual(new Set(['TR']));
+      expect(tierCountries(t, {})).toEqual(new Set(['TR', 'GB', 'US']));
       const out = applyTierLimits(payload(), t, {});
       expect(out.data.races.some((r: any) => r.country === 'CL')).toBe(false);
       expect(out.data.program.map((x: any) => x.name)).toEqual(['Adana', 'Kocaeli']);
@@ -105,7 +105,7 @@ describe('per-tier countries ∩ ENABLED_COUNTRIES (all TR by default)', () => {
     expect(tierCountries('premium', { ENABLED_COUNTRIES: 'TR', TIER_COUNTRIES_PREMIUM: 'ALL' })).toEqual(new Set(['TR']));
     expect(tierCountries('premium', { ENABLED_COUNTRIES: 'TR', TIER_COUNTRIES_PREMIUM: 'TR,CL' })).toEqual(new Set(['TR']));
   });
-  it('global ALL + premium TR,CL opens Chile only for premium; free stays TR', () => {
+  it('global ALL + premium TR,CL opens Chile only for premium; free stays TR,GB,US', () => {
     const env = { ENABLED_COUNTRIES: 'ALL', TIER_COUNTRIES_PREMIUM: 'TR,CL' };
     expect(applyTierLimits(payload(), 'premium', env).data.races.some((r: any) => r.id === 'c1')).toBe(true);
     expect(applyTierLimits(payload(), 'free', env).data.races.some((r: any) => r.id === 'c1')).toBe(false);

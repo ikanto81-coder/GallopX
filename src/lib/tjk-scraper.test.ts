@@ -62,8 +62,10 @@ describe('country config filter', () => {
     expect(cc).toMatchObject({ '1': 'TR', '9': 'TR', '107': 'CL', '104': 'FR', '45': 'GB', '74': 'US', '17': 'MIXED' });
     expect(withCc.length).toBeGreaterThan(2);
   });
-  it('default / TR-only → Adana + Kocaeli', () => {
-    expect(withCc.filter((t) => trackEnabled(t, {})).map((t) => t.sehirId).sort()).toEqual(['1', '9']);
+  it('default TR,GB,US → TR + UK/US YD tabs (no FR/CL/Karma); TR-only → Adana + Kocaeli', () => {
+    const d = withCc.filter((t) => trackEnabled(t, {}));
+    expect(new Set(d.map((t) => t.country))).toEqual(new Set(['TR', 'GB', 'US']));
+    expect(d.some((t) => t.sehirId === '104' || t.sehirId === '107' || t.sehirId === '17')).toBe(false);
     expect(withCc.filter((t) => trackEnabled(t, { ENABLED_COUNTRIES: 'TR' })).map((t) => t.sehirId).sort()).toEqual(['1', '9']);
   });
   it('ALL → every country except MIXED/Karma', () => {

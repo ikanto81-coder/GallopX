@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """GallopX odds snapshot parser (stdlib only). Usage:
-  parse.py tabs <main.html>                 -> lines: sehirId<TAB>name<TAB>href  (domestic + foreign)
+  parse.py tabs <main.html>                 -> lines: sehirId<TAB>name<TAB>href<TAB>country (TR|GB|US|XX|MIXED)
   parse.py program <city.html> <sehirId> <name>  -> JSON list of races with per-horse ganyan + AGF%
 """
 import sys, re, json, html as H
@@ -13,6 +13,12 @@ def num(s):
     v = m.group(0)
     try: return float(v.replace('.', '').replace(',', '.')) if ',' in v else float(v)
     except ValueError: return None
+def country(name):
+    if re.search(r'Birleşik\s*Krallık|İngiltere', name): return 'GB'
+    if re.search(r'\bABD\b', name): return 'US'
+    if name.strip().lower().startswith('karma'): return 'MIXED'
+    return 'TR' if name.strip() in TR_CITIES else 'XX'
+TR_CITIES = {'Adana', 'Ankara', 'Antalya', 'Bursa', 'Diyarbakır', 'Elazığ', 'İstanbul', 'İzmir', 'Kocaeli', 'Şanlıurfa'}
 def tabs(t):
     out, seen = [], set()
     for m in re.finditer(r'<a[^>]*data-sehir-id="(\d+)"[^>]*href="([^"]+)"[^>]*>([^<]*)', t):
@@ -21,7 +27,7 @@ def tabs(t):
     return out
 def cell(row, k):
     m = re.search(r'<td class="' + P + k + r'"[^>]*>(.*?)</td>', row, re.S); return m.group(1) if m else ''
-def program(t, sehir, name):
+def program(t, sehir, name, cc=None):
     races = []; parts = re.split(r'class="race-details"', t)
     for seg in parts[1:]:
         det = txt(seg[:seg.find('<table')] if '<table' in seg else seg[:3000])[:200]
@@ -38,10 +44,10 @@ def program(t, sehir, name):
                 'ganyan': num(txt(cell(row, 'Gny'))), 'agf': num(agft.group(1)) if agft else (num(a.group(1)) if a else None),
                 'agfRank': int(a.group(2)) if a else None, 'kilo': num(txt(cell(row, 'Kilo')).split(' ')[0]),
                 'jockey': txt(cell(row, 'JokeAdi')), 'son6': txt(cell(row, 'Son6Yaris')).replace(' ', ''), 'start': num(txt(cell(row, 'StartId')))})
-        if horses: races.append({'sehirId': sehir, 'track': name, 'raceNo': int(rm.group(1)), 'time': rm.group(2), 'detail': det, 'horses': horses})
+        if horses: races.append({'sehirId': sehir, 'track': name, 'country': cc or country(name), 'raceNo': int(rm.group(1)), 'time': rm.group(2), 'detail': det, 'horses': horses})
     return races
 if __name__ == '__main__':
     mode, f = sys.argv[1], sys.argv[2]; t = open(f, encoding='utf-8', errors='replace').read()
     if mode == 'tabs':
-        for s, n, h in tabs(t): print(f'{s}\t{n}\t{h}')
-    else: print(json.dumps(program(t, sys.argv[3], sys.argv[4]), ensure_ascii=False))
+        for s, n, h in tabs(t): print(f'{s}\t{n}\t{h}\t{country(n)}')
+    else: print(json.dumps(program(t, sys.argv[3], sys.argv[4], sys.argv[5] if len(sys.argv) > 5 else None), ensure_ascii=False))

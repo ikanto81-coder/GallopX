@@ -11,7 +11,7 @@ import type { Request } from 'express';
 import { readAdminSession, isAdminGoogleEmail } from './adminAuth.js';
 import { verifyFirebaseIdToken, getFirebaseAdmin, loadFirebaseAdmin, resolveFirestore } from './stripe-billing.js';
 import { resolveEffectivePlan } from './subscription.js';
-import { countryForTrack } from './tjk-scraper.js';
+import { countryForTrack, DEFAULT_COUNTRIES } from './tjk-scraper.js';
 
 export type Tier = 'guest' | 'free' | 'standard' | 'premium' | 'admin';
 export type TierEnv = Record<string, string | undefined>;
@@ -31,9 +31,9 @@ const parseList = (v: string | undefined, dflt: string) =>
 
 /** Allowed countries for a tier, or 'ALL'. Always intersected with ENABLED_COUNTRIES. MIXED only when listed explicitly. */
 export function tierCountries(tier: Tier, env: TierEnv = process.env): Set<string> | 'ALL' {
-  const global = parseList(env.ENABLED_COUNTRIES, 'TR');
+  const global = parseList(env.ENABLED_COUNTRIES, DEFAULT_COUNTRIES);
   const key = tier === 'admin' ? null : tier === 'premium' ? 'TIER_COUNTRIES_PREMIUM' : tier === 'standard' ? 'TIER_COUNTRIES_STANDARD' : 'TIER_COUNTRIES_FREE';
-  const own = key ? parseList(env[key], 'TR') : ['ALL'];
+  const own = key ? parseList(env[key], DEFAULT_COUNTRIES) : ['ALL'];
   const gAll = global.includes('ALL'), oAll = own.includes('ALL');
   if (gAll && oAll) return 'ALL';
   if (gAll) return new Set(own);

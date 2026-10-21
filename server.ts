@@ -7,6 +7,7 @@ import { fetchNews } from './scraper.js';
 import { LEGAL_PAGES, getLegalPageByPath } from './src/lib/legal/content.js';
 import { securityHeaders, blockServerArtifacts, rateLimit, capMap } from './src/lib/security.js';
 import { countryFromHeaders } from './src/lib/affiliate-geo.js';
+import { tracksFromProgram } from './src/lib/track-list.js';
 import Stripe from 'stripe';
 import {
   getStripeStatus,
@@ -1301,12 +1302,9 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     // TR daily program remains the primary path via resolveDailyProgram.
     if (MVP_TURKEY_ONLY) {
       const daily = await tieredProgram(_req, res).then((x) => x.payload).catch(() => null);
-      const known = new Set(STATIC_HIPPODROMES.map((h: any) => h.id));
-      const extra = (Array.isArray(daily?.data?.program) ? daily!.data.program : [])
-        .filter((t: any) => !known.has(t.hippodromeId))
-        .map((t: any) => ({ id: t.hippodromeId, name: t.name, country: t.country, city: t.name }));
+      const data = tracksFromProgram(daily?.data?.program, STATIC_HIPPODROMES, daily?.data?.races);
       return res.json({
-        data: [...STATIC_HIPPODROMES, ...extra],
+        data,
         meta: {
           source: daily?.source || 'demo',
           liveApiConfigured: daily ? daily.source !== 'demo' : false,

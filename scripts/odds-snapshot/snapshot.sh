@@ -16,11 +16,12 @@ MODE=${1:-snapshot}
 if [ "$MODE" = snapshot ]; then
   D=$(date +%d%%2F%m%%2F%Y); DAY=$(date +%F); HM=$(date +%H%M); TS=$(date -Iseconds)
   get "$T/Page/GunlukYarisProgrami?QueryParameter_Tarih=$D&Era=today" $TMP/main.html || { log "main fetch failed"; exit 1; }
-  python3 $B/parse.py tabs $TMP/main.html | awk -F'\t' '$1<=10' > $TMP/tabs
+  python3 $B/parse.py tabs $TMP/main.html | awk -F'\t' '$4=="TR" || $4=="GB" || $4=="US"' > $TMP/tabs
+  mkdir -p $B/data/$DAY; cp $TMP/tabs $B/data/$DAY/tabs.tsv
   echo '[]' > $TMP/all.json
-  while IFS=$'\t' read -r S N H; do
+  while IFS=$'\t' read -r S N H C; do
     get "https://www.tjk.org$H" $TMP/c$S.html || { log "city $S failed"; continue; }
-    python3 $B/parse.py program $TMP/c$S.html "$S" "$N" > $TMP/c$S.json || continue
+    python3 $B/parse.py program $TMP/c$S.html "$S" "$N" "$C" > $TMP/c$S.json || continue
     python3 -c "import json,sys;a=json.load(open('$TMP/all.json'));a+=json.load(open('$TMP/c$S.json'));json.dump(a,open('$TMP/all.json','w'),ensure_ascii=False)"
   done < $TMP/tabs
   mkdir -p $B/data/$DAY
@@ -34,5 +35,12 @@ elif [ "$MODE" = results ] || [ "$MODE" = backfill ]; then
   for i in $(seq $START $DAYS); do d=$(date -d "-$i day" +%d%%2F%m%%2F%Y); f=$(date -d "-$i day" +%Y%m%d)
     for s in $(seq 1 10); do [ -s $OUT/$f-$s.html.gz ] && continue
       if get "$T/Sehir/GunlukYarisSonuclari?SehirId=$s&QueryParameter_Tarih=$d&SehirAdi=${NM[$s]}&Era=past" $TMP/r.html && grep -q 'races-panes' $TMP/r.html; then gzip -9c $TMP/r.html > $OUT/$f-$s.html.gz; fi
-    done; done; log "$MODE done days=$DAYS files=$(ls $OUT | wc -l)"
+    done
+    # YD (GB/US) results for days we recorded tabs (sehir ids change daily)
+    TABF=$B/data/$(date -d "-$i day" +%F)/tabs.tsv
+    [ -s "$TABF" ] && awk -F'\t' '$4=="GB"||$4=="US"' "$TABF" | while IFS=$'\t' read -r S N H C; do [ -s $OUT/$f-$S.html.gz ] && continue
+      NE=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))" "$N")
+      if get "$T/Sehir/GunlukYarisSonuclari?SehirId=$S&QueryParameter_Tarih=$d&SehirAdi=$NE&Era=past" $TMP/r.html && grep -q 'races-panes' $TMP/r.html; then gzip -9c $TMP/r.html > $OUT/$f-$S.html.gz; echo "$S	$C" >> $OUT/$f.countries; fi
+    done
+  done; log "$MODE done days=$DAYS files=$(ls $OUT | wc -l)"
 fi

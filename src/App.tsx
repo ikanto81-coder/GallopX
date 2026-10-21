@@ -44,6 +44,7 @@ import { SimulationLegalNotice } from "./components/SimulationLegalNotice";
 import { AdSlot } from "./components/AdSlot";
 import { MVP_TURKEY_ONLY, DEFAULT_NEWS_COUNTRY } from "./lib/features";
 import { SiteDisclaimer } from "./components/SiteDisclaimer";
+import { tracksForCountry, FOREIGN_NOTE_TR, isForeignRace } from "./lib/track-list";
 
 /** Retry transient gateway errors (502/503/504) and network failures with backoff. */
 async function getWithRetry(url: string, attempts = 3) {
@@ -876,9 +877,14 @@ export default function App() {
                         <MapPin size={16} />
                         Türkiye Hipodromları
                       </button>
-                      <span className="px-3 py-2.5 text-xs font-semibold text-gray-400 flex items-center">
-                        MVP: yalnızca TJK / Türkiye
-                      </span>
+                      {([["GB", "🇬🇧 Birleşik Krallık (YD)"], ["US", "🇺🇸 ABD (YD)"]] as const).map(([cc, lbl]) =>
+                        tracksForCountry(apiTracks, cc).length > 0 ? (
+                          <button key={cc} data-testid={`country-${cc}`} onClick={() => setCountryFlow({ country: cc, step: "hippodromes" })}
+                            className="px-5 py-2.5 rounded-xl border border-sky-200 bg-sky-50 shadow-sm text-sm font-bold text-sky-700 hover:bg-sky-100 transition-all">
+                            {lbl} <span className="ml-1 text-[10px] font-semibold text-sky-600">{FOREIGN_NOTE_TR}</span>
+                          </button>
+                        ) : null,
+                      )}
                     </div>
 
                     <div className="mb-6 lg:mb-8">
@@ -1486,24 +1492,7 @@ export default function App() {
                       <div className="p-6 overflow-y-auto">
                         {countryFlow.step === "hippodromes" && (
                           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                            {apiTracks
-                              .filter(
-                                (t) =>
-                                  t.country
-                                    ?.toLowerCase()
-                                    .includes(
-                                      countryFlow.country.toLowerCase(),
-                                    ) ||
-                                  (countryFlow.country === "Amerika" &&
-                                    (t.country?.toLowerCase() === "usa" ||
-                                      t.country?.toLowerCase() === "Amerika" ||
-                                      t.country?.toLowerCase() === "abd")) ||
-                                  (countryFlow.country === "İngiltere" &&
-                                    (t.country?.toLowerCase() === "uk" ||
-                                      t.country
-                                        ?.toLowerCase()
-                                        .includes("ingiltere"))),
-                              )
+                            {tracksForCountry(apiTracks, countryFlow.country)
                               .map((track) => (
                                 <button
                                   key={track.id}
@@ -1522,25 +1511,14 @@ export default function App() {
                                   <p className="text-base font-bold text-gray-500 mt-2 uppercase tracking-widest">
                                     {track.city}
                                   </p>
+                                  {track.foreign && (
+                                    <p data-testid="track-foreign" className="mt-2 text-xs font-bold text-sky-700">
+                                      {track.countryCode === "GB" ? "🇬🇧 GB" : track.countryCode === "US" ? "🇺🇸 US" : track.countryCode} · {FOREIGN_NOTE_TR}
+                                    </p>
+                                  )}
                                 </button>
                               ))}
-                            {apiTracks.filter(
-                              (t) =>
-                                t.country
-                                  ?.toLowerCase()
-                                  .includes(
-                                    countryFlow.country.toLowerCase(),
-                                  ) ||
-                                (countryFlow.country === "Amerika" &&
-                                  (t.country?.toLowerCase() === "usa" ||
-                                    t.country?.toLowerCase() === "Amerika" ||
-                                    t.country?.toLowerCase() === "abd")) ||
-                                (countryFlow.country === "İngiltere" &&
-                                  (t.country?.toLowerCase() === "uk" ||
-                                    t.country
-                                      ?.toLowerCase()
-                                      .includes("ingiltere"))),
-                            ).length === 0 && (
+                            {tracksForCountry(apiTracks, countryFlow.country).length === 0 && (
                               <div className="col-span-full py-12 text-center text-gray-500">
                                 Bu ülkede şu an sisteme kayıtlı aktif hipodrom
                                 bulunamadı.
@@ -1591,6 +1569,7 @@ export default function App() {
                                       </span>
                                       <span className="w-1 h-1 rounded-full bg-gray-300"></span>
                                       <span>{race.condition}</span>
+                                      {isForeignRace(race as any) && (<><span className="w-1 h-1 rounded-full bg-gray-300"></span><span data-testid="race-foreign" className="text-sky-700 font-bold">{(race as any).country} · {FOREIGN_NOTE_TR}</span></>)}
                                     </div>
                                   </div>
                                   <div className="bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg text-sm font-bold">

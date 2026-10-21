@@ -178,7 +178,7 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
           <div className="col-span-full text-[10px] text-gray-500">Aralık yalnız simülasyon hatasını gösterir; modelin kendi hatası dahil değildir. {LABEL}.</div>
         </div>
       )}
-      {(tier === 'standard' || premium) && bet && bet.legs === 1 && legRaces[0]?.race && <ValueAnalysis raceId={legRaces[0].race.id} horses={legRaces[0].horses} betType={bt} res={res} sel={sel} />}
+      {(tier === 'standard' || premium) && bet && bet.legs === 1 && legRaces[0]?.race && <ValueAnalysis raceId={legRaces[0].race.id} horses={legRaces[0].horses} betType={bt} res={res} sel={sel} country={(legRaces[0].race as any).country} />}
       {top?.ok && (
         <div data-testid="cp-top" className="flex flex-col gap-2">
           <div className="font-black text-indigo-900 text-sm">Sanal yarışlarda en olası kuponlar <span className="font-medium text-xs text-gray-500">({top.sims.toLocaleString('tr-TR')} sanal yarış, tek kombinasyon · {LABEL})</span></div>
