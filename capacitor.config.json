@@ -11,6 +11,12 @@
     "allowMixedContent": false
   },
   "plugins": {
-    "AdMob": {}
+    "AdMob": {},
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": [
+        "google.com"
+      ]
+    }
   }
 }
