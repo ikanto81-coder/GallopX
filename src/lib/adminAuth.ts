@@ -1,5 +1,6 @@
 /**
- * Env-based admin session helpers (server-side only).
+ * Admin session helpers (server-side only). Admin sign-in is Google ONLY (owner email,
+ * verified Firebase ID token); there is no password admin login.
  * Cookie: gallopx_admin = base64url(payload).hmacHex
  * Payload: { email, exp } — HMAC-SHA256 with ADMIN_SESSION_SECRET.
  */
@@ -21,22 +22,12 @@ function envTrim(name: string): string {
   return (process.env[name] || '').trim();
 }
 
-export function getAdminEmail(): string {
-  return envTrim('ADMIN_EMAIL') || envTrim('GALLOPX_ADMIN_EMAIL');
-}
-
-/** Google accounts treated as admin (comma-separated env ADMIN_GOOGLE_EMAILS). */
 /** Owner account: always admin + Premium (Ismail). Env lists are added on top. */
 export const OWNER_ADMIN_EMAILS = ['ikanto81@gmail.com'];
 
-export function getAdminGoogleEmails(env: Record<string, string | undefined> = process.env): string[] {
-  const raw = [env.ADMIN_GOOGLE_EMAILS, env.GALLOPX_ADMIN_GOOGLE_EMAILS, env.ADMIN_EMAILS, env.PREMIUM_EMAILS]
-    .filter(Boolean)
-    .join(',');
-  const list = [...OWNER_ADMIN_EMAILS, ...raw.split(',')]
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-  return [...new Set(list)];
+/** Admin allowlist: owner only (Ismail rule). Env lists (ADMIN_GOOGLE_EMAILS etc.) no longer grant admin. */
+export function getAdminGoogleEmails(_env: Record<string, string | undefined> = process.env): string[] {
+  return OWNER_ADMIN_EMAILS.map((e) => e.trim().toLowerCase());
 }
 
 /** Allowlisted Google admin. Requires a VERIFIED email from a verified Firebase ID token
@@ -52,10 +43,6 @@ export function isAdminGoogleEmail(
 
 /** Header carrying the admin token (cross-site SPA cannot rely on cookies). */
 export const ADMIN_HEADER = 'x-gallopx-admin';
-
-export function getAdminPassword(): string {
-  return envTrim('ADMIN_PASSWORD') || envTrim('GALLOPX_ADMIN_PASSWORD');
-}
 
 /** Resolve session secret from env, or persist a generated one to a local file. */
 export function getSessionSecret(): string {
@@ -85,10 +72,6 @@ export function timingSafeEqualStr(a: string, b: string): boolean {
   const ha = crypto.createHash('sha256').update(a, 'utf8').digest();
   const hb = crypto.createHash('sha256').update(b, 'utf8').digest();
   return crypto.timingSafeEqual(ha, hb);
-}
-
-export function adminCredentialsConfigured(): boolean {
-  return Boolean(getAdminEmail() && getAdminPassword());
 }
 
 function b64urlEncode(buf: Buffer): string {
@@ -193,17 +176,6 @@ export function cookieAttrs(req: Request, env: Record<string, string | undefined
   return https ? [`SameSite=${ss}`, 'Secure'] : [`SameSite=${ss}`];
 }
 
-export function setAdminCookie(res: Response, token: string, req: Request): void {
-  const parts = [
-    `${ADMIN_COOKIE}=${encodeURIComponent(token)}`,
-    'Path=/',
-    'HttpOnly',
-    `Max-Age=${SESSION_MAX_AGE_SEC}`,
-  ];
-  parts.push(...cookieAttrs(req));
-  res.setHeader('Set-Cookie', parts.join('; '));
-}
-
 export function clearAdminCookie(res: Response, req: Request): void {
   const parts = [
     `${ADMIN_COOKIE}=`,
@@ -220,23 +192,22 @@ export function readAdminSession(req: Request): AdminSessionPayload | null {
   const headerToken = (Array.isArray(hdr) ? hdr[0] : hdr || '').trim();
   if (headerToken) {
     const viaHeader = verifyAdminToken(headerToken);
-    if (viaHeader) return viaHeader;
+    if (viaHeader && isOwnerSessionEmail(viaHeader.email)) return viaHeader;
   }
   const cookies = parseCookies(req);
   const token = cookies[ADMIN_COOKIE];
   if (!token) return null;
-  return verifyAdminToken(token);
+  const viaCookie = verifyAdminToken(token);
+  return viaCookie && isOwnerSessionEmail(viaCookie.email) ? viaCookie : null;
+}
+
+/** Session tokens are only honoured for the owner Google email (old password-minted tokens are rejected). */
+function isOwnerSessionEmail(email: string): boolean {
+  return getAdminGoogleEmails().includes(String(email || '').trim().toLowerCase());
 }
 
 export { SESSION_MAX_AGE_SEC };
 
-
-/** In-memory admin-login rate limit: 5 attempts / 15 min per IP. */
-const ADMIN_LOGIN_WINDOW_MS = 15 * 60 * 1000;
-const ADMIN_LOGIN_MAX_ATTEMPTS = 5;
-
-type RateBucket = { count: number; windowStart: number };
-const adminLoginAttempts = new Map<string, RateBucket>();
 
 export function getClientIp(req: Request): string {
   // Prefer the TCP peer — X-Forwarded-For is spoofable when the app is
@@ -258,40 +229,3 @@ export function getClientIp(req: Request): string {
   }
   return req.socket?.remoteAddress || (req as any).ip || 'unknown';
 }
-
-/**
- * Returns null if allowed; otherwise { retryAfterSec } when over limit.
- * Call before credential checks. Failed attempts should call recordAdminLoginFailure.
- */
-export function checkAdminLoginRateLimit(ip: string): { retryAfterSec: number } | null {
-  const now = Date.now();
-  const bucket = adminLoginAttempts.get(ip);
-  if (!bucket || now - bucket.windowStart >= ADMIN_LOGIN_WINDOW_MS) {
-    return null;
-  }
-  if (bucket.count >= ADMIN_LOGIN_MAX_ATTEMPTS) {
-    const retryAfterSec = Math.max(
-      1,
-      Math.ceil((bucket.windowStart + ADMIN_LOGIN_WINDOW_MS - now) / 1000),
-    );
-    return { retryAfterSec };
-  }
-  return null;
-}
-
-export function recordAdminLoginFailure(ip: string): void {
-  const now = Date.now();
-  const bucket = adminLoginAttempts.get(ip);
-  if (!bucket || now - bucket.windowStart >= ADMIN_LOGIN_WINDOW_MS) {
-    adminLoginAttempts.set(ip, { count: 1, windowStart: now });
-    return;
-  }
-  bucket.count += 1;
-}
-
-export function clearAdminLoginRateLimit(ip: string): void {
-  adminLoginAttempts.delete(ip);
-}
-
-export const ADMIN_LOGIN_GENERIC_401 = 'Invalid credentials.';
-export { ADMIN_LOGIN_WINDOW_MS, ADMIN_LOGIN_MAX_ATTEMPTS };

@@ -14,13 +14,12 @@ describe('Google admin allowlist', () => {
     expect(isAdminGoogleEmail('ikanto81@gmail.com', undefined, {})).toBe(false);
     expect(isAdminGoogleEmail(null, true, {})).toBe(false);
   });
-  it('merges env lists ADMIN_GOOGLE_EMAILS / ADMIN_EMAILS / PREMIUM_EMAILS', () => {
-    const env = { ADMIN_GOOGLE_EMAILS: 'A@x.com, b@x.com', ADMIN_EMAILS: 'c@x.com', PREMIUM_EMAILS: 'ikanto81@gmail.com' };
-    const l = getAdminGoogleEmails(env);
-    expect(l).toEqual(expect.arrayContaining(['ikanto81@gmail.com', 'a@x.com', 'b@x.com', 'c@x.com']));
-    expect(l.filter((e) => e === 'ikanto81@gmail.com').length).toBe(1);
-    expect(isAdminGoogleEmail('a@X.com', true, env)).toBe(true);
-    expect(isAdminGoogleEmail('stranger@x.com', true, env)).toBe(false);
+  it('env lists do NOT grant admin (owner-only rule)', () => {
+    const env = { ADMIN_GOOGLE_EMAILS: 'A@x.com', ADMIN_EMAILS: 'c@x.com', PREMIUM_EMAILS: 'p@x.com' };
+    expect(getAdminGoogleEmails(env)).toEqual(OWNER_ADMIN_EMAILS);
+    expect(isAdminGoogleEmail('a@X.com', true, env)).toBe(false);
+    expect(isAdminGoogleEmail('c@x.com', true, env)).toBe(false);
+    expect(isAdminGoogleEmail(OWNER_ADMIN_EMAILS[0], true, env)).toBe(true);
   });
   it('admin tier gets every premium entitlement', () => {
     expect(hasPremiumTools('admin')).toBe(true);
