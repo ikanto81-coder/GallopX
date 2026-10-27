@@ -903,14 +903,14 @@ export default function App() {
                       onStatClick={setStatFilterModal}
                     />
 
-                    {subscriptionPlan === "free" && (
-                      <div className="mt-6 space-y-3">
-                        <AdSlot
-                          subscriptionPlan={subscriptionPlan}
-                          isAdmin={isAdmin}
-                          variant="inline"
-                          onUpgrade={() => setActiveTab("subscription")}
-                        />
+                    <div className="mt-6 space-y-3">
+                      <AdSlot
+                        subscriptionPlan={subscriptionPlan}
+                        isAdmin={isAdmin}
+                        variant="inline"
+                        onUpgrade={() => setActiveTab("subscription")}
+                      />
+                      {subscriptionPlan === "free" && !isAdmin && (
                         <button
                           type="button"
                           onClick={() => setActiveTab("subscription")}
@@ -923,8 +923,8 @@ export default function App() {
                             {t("app.upgrade")}
                           </span>
                         </button>
-                      </div>
-                    )}
+                      )}
+                    </div>
 
                     {selectedRace && (
                       <div className="mt-8 mb-6 p-5 bg-gradient-to-r from-indigo-50 to-white border border-indigo-100 rounded-3xl flex flex-col md:flex-row gap-4 justify-between md:items-center shadow-sm">
@@ -1281,16 +1281,14 @@ export default function App() {
                       />
                     )}
 
-                    {subscriptionPlan === "free" && !isAdmin && (
-                      <div className="empty:hidden mb-6">
-                        <AdSlot
-                          subscriptionPlan={subscriptionPlan}
-                          isAdmin={isAdmin}
-                          variant="inline"
-                          onUpgrade={() => setActiveTab("subscription")}
-                        />
-                      </div>
-                    )}
+                    <div className="empty:hidden mb-6">
+                      <AdSlot
+                        subscriptionPlan={subscriptionPlan}
+                        isAdmin={isAdmin}
+                        variant="inline"
+                        onUpgrade={() => setActiveTab("subscription")}
+                      />
+                    </div>
 
                     {selectedRace && (selectedRace as any).country && (selectedRace as any).country !== "TR" && (
                       <div data-testid="foreign-race-note" className="rounded-2xl border border-sky-200 bg-sky-50 p-3 text-sky-900 text-sm">

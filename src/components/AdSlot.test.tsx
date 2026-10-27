@@ -1,14 +1,19 @@
 import { describe, it, expect } from 'vitest';
-import { SAFE_OFFERS, AFFILIATE_OFFERS, AMAZON_OFFERS, PARTNER_PLACEHOLDERS, isSafeOffer, partnerOffers, allOffers, AMAZON_US_TAG } from '../lib/affiliate-offers';
+import { SAFE_OFFERS, AFFILIATE_OFFERS, AMAZON_OFFERS, HOUSE_ADS, PARTNER_PLACEHOLDERS, isSafeOffer, partnerOffers, allOffers, AMAZON_US_TAG } from '../lib/affiliate-offers';
 import { pickAd } from '../lib/affiliate-geo';
 import fs from 'node:fs';
-describe('affiliate ad slots (no AdSense/AdMob)', () => {
-  it('only real tag, only amazon.com, no gambling', () => {
+describe('affiliate & house-ad slots (no AdSense/AdMob)', () => {
+  it('only real tag, amazon offers & house ads safe, strict competitor/gambling blocklist', () => {
     expect(AMAZON_US_TAG).toBe('cairakuzey-20');
     for (const o of AFFILIATE_OFFERS) { expect(o.url).toMatch(/^https:\/\/www\.amazon\.com\/.*tag=cairakuzey-20$/); expect(isSafeOffer(o)).toBe(true); }
+    for (const o of AMAZON_OFFERS) { expect(o.url).toContain('tag=cairakuzey-20'); expect(isSafeOffer(o)).toBe(true); }
+    expect(HOUSE_ADS.map((h) => h.id)).toEqual(['house-cairastore', 'house-campora', 'house-affilieightx', 'house-sleepybaby', 'house-aetheria']);
+    for (const h of HOUSE_ADS) { expect(isSafeOffer(h)).toBe(true); }
     expect(isSafeOffer({ url: 'https://casino.example', label: 'Bahis' })).toBe(false);
+    expect(isSafeOffer({ url: 'https://nesine.com', label: 'Kupon' })).toBe(false);
+    expect(isSafeOffer({ url: 'https://liderform.com.tr', label: 'Altılı tahmin' })).toBe(false);
   });
-  it('geo: TR and worldwide get Amazon filler; partners hidden until URL set; TR partner wins in TR', () => {
+  it('geo: TR and worldwide get Amazon + House Ads; partners hidden until URL set; TR partner wins in TR', () => {
     for (const c of ['US', 'DE', 'JP', 'XX', 'TR']) expect(pickAd(SAFE_OFFERS, c, 'web').kind).toBe('affiliate');
     expect(partnerOffers({})).toEqual([]);
     expect(partnerOffers({ BOOKING: 'http://insecure', TRENDYOL: '' })).toEqual([]);
