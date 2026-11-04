@@ -2,6 +2,10 @@ import { useState, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { ShieldAlert, AlertTriangle, Database, RefreshCw, X, FileCode2, Menu } from 'lucide-react';
 import axios from 'axios';
+import { auth } from '../lib/firebase';
+import { apiUrl } from '../lib/api';
+
+interface PreorderRow { name: string; email: string; plan: string; createdAt: string }
 
 interface AdminDashboardProps {
   onClose: () => void;
@@ -18,6 +22,22 @@ export function AdminDashboard({ onClose, onLogout, systemErrors, onClearErrors 
   // API State
   const [hybridData, setHybridData] = useState<any>(null);
   const [hybridLoading, setHybridLoading] = useState(false);
+
+  const [preorders, setPreorders] = useState<{ count: number; items: PreorderRow[] } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const headers: Record<string, string> = {};
+        const tok = await auth.currentUser?.getIdToken().catch(() => undefined);
+        if (tok) headers.Authorization = `Bearer ${tok}`;
+        const res = await fetch(apiUrl('/api/admin/preorders'), { credentials: 'include', headers });
+        const data = await res.json();
+        if (!cancelled && data.ok) setPreorders({ count: data.count, items: data.items || [] });
+      } catch { /* ignore */ }
+    })();
+    return () => { cancelled = true; };
+  }, [activeTab]);
 
   useEffect(() => {
     if (activeTab === 'api') {
@@ -81,6 +101,13 @@ export function AdminDashboard({ onClose, onLogout, systemErrors, onClearErrors 
               <AlertTriangle size={18} className="shrink-0" />
               {t('admin.tab.errors')}
             </button>
+            <button
+              onClick={() => { setActiveTab('preorders'); setIsSidebarOpen(false); }}
+              data-testid="admin-preorders-tab"
+              className={`flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-colors whitespace-nowrap ${activeTab === 'preorders' ? 'bg-amber-100 text-amber-700' : 'text-gray-600 hover:bg-gray-200'}`}
+            >
+              {t('admin.preorders')} ({preorders?.count ?? '…'})
+            </button>
             <button 
               onClick={() => { setActiveTab('db'); setIsSidebarOpen(false); }}
               className={`flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-colors whitespace-nowrap ${activeTab === 'db' ? 'bg-blue-100 text-blue-700' : 'text-gray-600 hover:bg-gray-200'}`}
@@ -106,6 +133,24 @@ export function AdminDashboard({ onClose, onLogout, systemErrors, onClearErrors 
 
           {/* Main Panel */}
           <div className="flex-1 bg-white p-8 overflow-y-auto">
+            {activeTab === 'preorders' && (
+              <div>
+                <h3 className="text-2xl font-black text-gray-900 mb-4">{t('admin.preorders')}: {preorders?.count ?? 0}</h3>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead><tr className="text-left text-gray-500"><th className="p-2">Ad</th><th className="p-2">E-posta</th><th className="p-2">Plan</th><th className="p-2">Tarih</th></tr></thead>
+                    <tbody>
+                      {(preorders?.items || []).map((r, i) => (
+                        <tr key={i} className="border-t border-gray-100">
+                          <td className="p-2">{r.name}</td><td className="p-2">{r.email}</td><td className="p-2">{r.plan}</td>
+                          <td className="p-2 whitespace-nowrap">{new Date(r.createdAt).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
             {activeTab === 'errors' && (
               <div className="flex flex-col gap-6">
                 <div className="flex items-center justify-between">

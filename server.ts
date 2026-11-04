@@ -92,6 +92,7 @@ import {
   getClientIp,
 } from './src/lib/adminAuth.js';
 import axios from 'axios';
+import { salesEnabled, PreorderStore, preorderFile } from './src/lib/preorder.js';
 
 const STATIC_HIPPODROMES = MVP_TURKEY_ONLY ? TURKEY_HIPPODROMES : HIPPODROMES;
 const STATIC_HORSES = MVP_TURKEY_ONLY ? TURKEY_HORSES : INTERNATIONAL_HORSES;
@@ -1544,6 +1545,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
             : "none";
     res.json({
       ok: true,
+      salesEnabled: salesEnabled(),
       primary,
       polarConfigured: polar.configured,
       iyzicoConfigured: iyzico.configured,
@@ -1559,6 +1561,58 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       webhookConfigured: stripe.webhookConfigured,
       prices: stripe.prices,
     });
+  });
+
+  // --- Pre-registration mode: SALES_ENABLED!=true closes every checkout endpoint ---
+  const preorders = new PreorderStore(preorderFile());
+  const salesGate = (_req: any, res: any, next: any) => {
+    if (salesEnabled()) return next();
+    return res.status(403).json({ ok: false, error: "sales_closed", preorder: true, message: "Satışlar geçici olarak kapalı. Ön kayıt yapabilirsiniz." });
+  };
+  apiRouter.post(["/billing/checkout", "/billing/polar/checkout", "/billing/iyzico/checkout", "/billing/paytr/token"], salesGate);
+
+  apiRouter.post("/preorder/register", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const authHeader = req.headers.authorization || "";
+    const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const identity = idToken ? await verifyFirebaseIdToken(idToken).catch(() => null) : null;
+    if (!identity?.uid) return res.status(401).json({ ok: false, error: "login_required" });
+    try {
+      const { entry, created } = preorders.register({
+        uid: identity.uid,
+        email: identity.email || req.body?.email,
+        name: req.body?.name,
+        plan: req.body?.plan,
+      });
+      return res.json({ ok: true, created, preorder: { plan: entry.plan, createdAt: entry.createdAt } });
+    } catch (e) {
+      console.error("[preorder/register]", (e as Error).message);
+      return res.status(500).json({ ok: false, error: "store_failed" });
+    }
+  });
+
+  apiRouter.get("/preorder/status", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const authHeader = req.headers.authorization || "";
+    const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const identity = idToken ? await verifyFirebaseIdToken(idToken).catch(() => null) : null;
+    if (!identity?.uid) return res.status(401).json({ ok: false, error: "login_required" });
+    const e = preorders.find(identity.uid);
+    return res.json({ ok: true, registered: !!e, plan: e?.plan, createdAt: e?.createdAt });
+  });
+
+  apiRouter.get("/admin/preorders", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    let ok = !!readAdminSession(req)?.email;
+    if (!ok) {
+      const authHeader = req.headers.authorization || "";
+      const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      const identity = idToken ? await verifyFirebaseIdToken(idToken).catch(() => null) : null;
+      ok = !!identity?.uid && isAdminGoogleEmail(identity.email, identity.emailVerified);
+    }
+    if (!ok) return res.status(403).json({ ok: false, error: "admin_only" });
+    const list = preorders.list().slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return res.json({ ok: true, count: list.length, salesEnabled: salesEnabled(), items: list.map(({ name, email, plan, createdAt }) => ({ name, email, plan, createdAt })) });
   });
 
   apiRouter.post("/billing/checkout", async (req, res) => {
