@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Horse, Jockey, Race } from '../types';
-import { Flag, Play, RotateCcw, AlertTriangle, TrendingUp, Timer, BellRing } from 'lucide-react';
+import { Flag, Play, RotateCcw, AlertTriangle, TrendingUp, Timer, BellRing, Volume2, VolumeX } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { SimulationLegalNotice } from './SimulationLegalNotice';
 import { CountdownTimer } from './CountdownTimer';
@@ -17,6 +17,7 @@ import { ResultAnalysis } from './ResultAnalysis';
 import { silkHex } from './GallopHorse';
 import { RealHorse, REAL_HORSE_CSS } from './RealHorse';
 import { takeWatch, couponForRace } from '../lib/coupon-store';
+import { RaceSoundEngine, readSoundPref, writeSoundPref } from '../lib/race-sounds';
 interface Props {
   horses: Horse[];
   jockeys: Jockey[];
@@ -69,6 +70,36 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
   }, [selectedRace?.id]);
   const startTimeRef = useRef<number | null>(null);
 
+  // Sesler (borazan, start kapısı, kişneme, dörtnala) — lisanslar public/sounds/race/SOUNDS-LICENSES.md
+  const safeStorage = () => { try { return typeof window !== 'undefined' ? window.localStorage : null; } catch { return null; } };
+  const [soundOn, setSoundOn] = useState<boolean>(() => readSoundPref(safeStorage()));
+  const soundRef = useRef<RaceSoundEngine | null>(null);
+  const isRunningRef = useRef(false);
+  useEffect(() => {
+    const eng = new RaceSoundEngine(readSoundPref(safeStorage()));
+    soundRef.current = eng;
+    eng.attachUnlockListeners();
+    void eng.playIntro();
+    const onVis = () => eng.setHidden(document.visibilityState === 'hidden');
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      eng.dispose();
+      if (soundRef.current === eng) soundRef.current = null;
+    };
+  }, []);
+  const toggleSound = () => {
+    const next = !soundOn;
+    setSoundOn(next);
+    writeSoundPref(next, safeStorage());
+    const eng = soundRef.current;
+    if (!eng) return;
+    eng.setEnabled(next);
+    if (next) {
+      void eng.unlock().then((ok) => { if (ok && isRunningRef.current) void eng.startLoop('gallop', 0.55); });
+    }
+  };
+
   // Countdown States
   const [countdown, setCountdown] = useState<number | null>(null);
   const [timerAlert, setTimerAlert] = useState(false);
@@ -107,6 +138,8 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
   const resetRace = (nextSeed?: number) => {
     if (animationRef.current) cancelAnimationFrame(animationRef.current);
     setIsRunning(false);
+    isRunningRef.current = false;
+    soundRef.current?.stopLoop(0.3);
     setIsFinished(false);
     startTimeRef.current = null;
 
@@ -181,8 +214,12 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
       }));
     });
 
+    // Ses: kapı açılışı + kişneme + dörtnala (kullanıcı jesti içinde → mobilde de açılır)
+    void soundRef.current?.playStartSequence();
+
     // State commit sonrası animasyon başlat (hız güncellemesi kaybolmasın)
     setIsRunning(true);
+    isRunningRef.current = true;
     startTimeRef.current = performance.now();
     queueMicrotask(() => {
       if (animationRef.current) cancelAnimationFrame(animationRef.current);
@@ -237,6 +274,8 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
       if (isRaceFinished) {
         setIsFinished(true);
         setIsRunning(false);
+        isRunningRef.current = false;
+        soundRef.current?.stopLoop(0.8);
         if (animationRef.current) cancelAnimationFrame(animationRef.current);
         
         const winnerTime = ((time - (startTimeRef.current || time)) / 1000);
@@ -343,6 +382,19 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
             )}
           </button>
           
+          <button
+            type="button"
+            onClick={toggleSound}
+            aria-pressed={soundOn}
+            aria-label={soundOn ? t('live.soundOff') : t('live.soundOn')}
+            title={soundOn ? t('live.soundOff') : t('live.soundOn')}
+            data-testid="race-sound-toggle"
+            className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-white/10 text-white rounded-xl hover:bg-white/20 border border-white/20 transition text-xs font-bold"
+          >
+            {soundOn ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            <span>{soundOn ? t('live.soundLabelOn') : t('live.soundLabelOff')}</span>
+          </button>
+
           <button 
             onClick={() => resetRace(hashSeed('reset', Date.now()))}
             className="flex items-center justify-center p-2.5 bg-white/10 text-white rounded-xl hover:bg-white/20 border border-white/20 transition"

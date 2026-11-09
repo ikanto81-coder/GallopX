@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, type MouseEvent as ReactMouseEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Check, Star, Zap, Infinity, Crown, Loader2, X } from 'lucide-react';
 import { SubscriptionPlan } from '../types';
 import { useLanguage } from '../context/LanguageContext';
@@ -13,6 +13,7 @@ import {
 import { apiUrl } from '../lib/api';
 import { GROWTH_MODE } from '../lib/features';
 import { PreorderModal, PREORDER_PENDING_KEY } from './PreorderModal';
+import { paidPlanClickAction } from '../lib/preorder-ui';
 
 interface Props {
   currentPlan: SubscriptionPlan;
@@ -43,7 +44,7 @@ interface BillingStatus {
 
 export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Props) {
   const { t } = useLanguage();
-  const { user, isAdmin, isAuthenticated, subscriptionExpiresAt } = useAuth();
+  const { user, isAdmin, isAuthenticated, subscriptionExpiresAt, loginWithGoogle } = useAuth();
   const [primary, setPrimary] = useState<'polar' | 'iyzico' | 'paytr' | 'stripe' | 'none'>('none');
   const [polarConfigured, setPolarConfigured] = useState(false);
   /** Distance-sales / cayma-exception consent (Mesafeli Sözleşmeler Yönetmeliği md. 15/1-ğ). */
@@ -183,14 +184,47 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
     return { ok: true, headers };
   }, [user]);
 
+  /**
+   * Satış kapalı (SALES_ENABLED!=true): ön kayıt / erken erişim modalı + giriş yoksa Google girişini
+   * aynı tıklamada (senkron, popup engellenmesin) aç. Kayıt yalnızca modaldaki 'Ön kayıt' ile gönderilir.
+   */
+  const openPreorder = useCallback(
+    (plan: string) => {
+      const action = paidPlanClickAction(plan, false, Boolean(auth.currentUser));
+      setPreorderPlan(plan);
+      if (action.kind !== 'preorder' || !action.openGoogle) return;
+      try { sessionStorage.setItem(PREORDER_PENDING_KEY, plan); } catch { /* ignore */ }
+      loginWithGoogle().catch(() => { /* kullanıcı popup'ı kapattı vb. — modal açık kalır */ });
+    },
+    [loginWithGoogle],
+  );
+
+  /** Kartın boş alanına tıklama (satış kapalıyken) = ön kayıt. Butonlar kendi onClick'ini kullanır. */
+  const preorderCardProps = (plan: SubscriptionPlan) =>
+    salesOpen
+      ? {}
+      : {
+          onClick: (e: ReactMouseEvent) => {
+            if ((e.target as HTMLElement).closest('button, a, input, label')) return;
+            openPreorder(plan);
+          },
+          role: 'button' as const,
+          tabIndex: 0,
+          'data-testid': `preorder-card-${plan}`,
+          onKeyDown: (e: ReactKeyboardEvent) => {
+            if (e.target !== e.currentTarget) return;
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPreorder(plan); }
+          },
+        };
+
   const handlePaidPlan = useCallback(
     async (plan: SubscriptionPlan) => {
       if (plan === 'free') {
         onSelectPlan('free');
         return;
       }
-      if (!salesOpen) {
-        setPreorderPlan(plan);
+      if (paidPlanClickAction(plan, salesOpen, Boolean(auth.currentUser)).kind === 'preorder') {
+        openPreorder(plan);
         return;
       }
       // Growth mode: paid checkout disabled — do not call Polar/iyzico/PayTR/Stripe
@@ -412,6 +446,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
     },
     [
       salesOpen,
+      openPreorder,
       polarConfigured,
       iyzicoConfigured,
       paytrConfigured,
@@ -608,7 +643,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
         </div>
 
         {/* Standart Plan */}
-        <div className={`bg-white rounded-3xl border ${currentPlan === 'standard' || currentPlan === 'standard_annual' ? 'border-amber-500 shadow-xl shadow-amber-100 ring-1 ring-amber-500' : 'border-gray-200'} p-8 relative flex flex-col`}>
+        <div {...preorderCardProps('standard')} className={`bg-white rounded-3xl border ${currentPlan === 'standard' || currentPlan === 'standard_annual' ? 'border-amber-500 shadow-xl shadow-amber-100 ring-1 ring-amber-500' : 'border-gray-200'} p-8 relative flex flex-col ${salesOpen ? '' : 'cursor-pointer'}`}>
           {(currentPlan === 'standard' || currentPlan === 'standard_annual') && (
             <span className="absolute -top-4 left-1/2 -translate-x-1/2 bg-amber-500 text-white text-xs font-bold uppercase tracking-widest px-4 py-1.5 rounded-full">
               {t('sub.current')}
@@ -677,7 +712,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
         </div>
 
         {/* Premium Plan */}
-        <div className={`bg-gray-900 rounded-3xl border ${currentPlan === 'premium' || currentPlan === 'premium_annual' ? 'border-sky-400 shadow-2xl shadow-sky-900/20 ring-1 ring-sky-400' : 'border-gray-800'} p-8 relative flex flex-col`}>
+        <div {...preorderCardProps('premium')} className={`bg-gray-900 rounded-3xl border ${currentPlan === 'premium' || currentPlan === 'premium_annual' ? 'border-sky-400 shadow-2xl shadow-sky-900/20 ring-1 ring-sky-400' : 'border-gray-800'} p-8 relative flex flex-col ${salesOpen ? '' : 'cursor-pointer'}`}>
           <span className="absolute -top-4 left-1/2 -translate-x-1/2 bg-sky-500 text-white text-xs font-bold uppercase tracking-widest px-4 py-1.5 rounded-full flex items-center gap-1 shrink-0 whitespace-nowrap">
             <Zap size={14} fill="currentColor" /> {(currentPlan === 'premium' || currentPlan === 'premium_annual') ? t('sub.current') : t('sub.pro.badge')}
           </span>
