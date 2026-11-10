@@ -306,6 +306,12 @@ export const LEGAL_PAGES: LegalPage[] = [
             `Verilerinize erişme, düzeltme, silme ve itiraz haklarınızı ${CONTACT_TR} üzerinden veya KVKK Aydınlatma Metni\'nde belirtilen yöntemlerle kullanabilirsiniz. Hesabınızın silinmesini talep ettiğinizde, yasal saklama yükümlülüğü olan kayıtlar dışındaki veriler silinir.`,
           ],
         },
+        {
+          h: 'Hesap ve veri silme',
+          p: [
+            'Hesabınızın ve ilişkili verilerinizin (Google giriş bilgileri, sanal kuponlar/senaryolar, ayarlar, ön kayıt) silinmesini, giriş yaptığınız Google hesabının e-posta adresinden info@gallopxapp.com adresine "GallopX hesap silme talebi" konulu e-posta göndererek isteyebilirsiniz. Talep en geç 30 gün içinde yerine getirilir. Ayrıntılar: https://gallopxapp.com/hesap-silme',
+          ],
+        },
       ],
       en: [
         {
@@ -335,6 +341,12 @@ export const LEGAL_PAGES: LegalPage[] = [
           h: 'Your rights and contact',
           p: [
             `You can exercise your rights of access, correction, deletion and objection via ${CONTACT_EN} or by the methods described in the KVKK Privacy Notice. If you request account deletion, data is deleted except records we must keep by law.`,
+          ],
+        },
+        {
+          h: 'Account and data deletion',
+          p: [
+            'You can request deletion of your account and related data (Google sign-in details, virtual coupons/scenarios, settings, pre-registration) by emailing info@gallopxapp.com from the email address of the Google account you signed in with, subject "GallopX account deletion request". Requests are completed within 30 days at the latest. Details: https://gallopxapp.com/hesap-silme',
           ],
         },
       ],
