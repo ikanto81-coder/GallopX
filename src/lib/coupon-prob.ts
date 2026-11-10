@@ -172,6 +172,48 @@ export function couponFromOrder(bt: BetType, order: string[]): string[][] | null
 }
 export const SINGLE_RACE_BETS: BetType[] = ['ganyan', 'plase', 'ikili', 'sirali_ikili', 'plase_ikili', 'uclu', 'tabela', 'sirali_besli'];
 
+/** Full AI auto-pick button labels (kept as literals so the live JS bundle can be verified). */
+export const AI_PICK_LABEL: Record<BetType, { tr: string; en: string; es: string }> = {
+  ganyan: { tr: 'Yapay zeka ganyan', en: 'AI win', es: 'IA ganador' },
+  plase: { tr: 'Yapay zeka plase', en: 'AI place', es: 'IA place' },
+  ikili: { tr: 'Yapay zeka ikili', en: 'AI quinella', es: 'IA quiniela' },
+  sirali_ikili: { tr: 'Yapay zeka sıralı ikili', en: 'AI exacta', es: 'IA exacta' },
+  plase_ikili: { tr: 'Yapay zeka plase ikili', en: 'AI show quinella', es: 'IA quiniela place' },
+  uclu: { tr: 'Yapay zeka sıralı üçlü', en: 'AI trifecta', es: 'IA trifecta' },
+  tabela: { tr: 'Yapay zeka tabela', en: 'AI superfecta', es: 'IA superfecta' },
+  sirali_besli: { tr: 'Yapay zeka sıralı beşli', en: 'AI super high five', es: 'IA cinco ordenado' },
+  cifte: { tr: 'Yapay zeka çifte', en: 'AI daily double', es: 'IA doblete' },
+  g3: { tr: "Yapay zeka 3'lü ganyan", en: 'AI pick 3', es: 'IA pick 3' },
+  g4: { tr: "Yapay zeka 4'lü ganyan", en: 'AI pick 4', es: 'IA pick 4' },
+  g5: { tr: "Yapay zeka 5'li ganyan", en: 'AI pick 5', es: 'IA pick 5' },
+  g6: { tr: "Yapay zeka 6'lı ganyan", en: 'AI pick 6', es: 'IA pick 6' },
+  g7: { tr: "Yapay zeka 7'li ganyan", en: 'AI pick 7', es: 'IA pick 7' },
+};
+export function aiPickLabel(bt: BetType, lang: string = 'tr'): string {
+  const row = AI_PICK_LABEL[bt];
+  if (!row) return lang === 'en' ? `AI ${bt}` : lang === 'es' ? `IA ${bt}` : `Yapay zeka ${bt}`;
+  return (row as any)[lang] || row.tr;
+}
+
+/**
+ * Auto-pick a 1-combination coupon from horses ranked by the AI win-probability engine
+ * (best first) in each consecutive race. Null if the field or available legs are too short.
+ * Single-race types reuse couponFromOrder (ganyan/plase: favorite; ikili/plase ikili: top 2
+ * unordered; ordered types: top N in rank order). Multi-leg (çifte, 3–7'li ganyan): the
+ * favorite of each leg.
+ */
+export function autoPickCoupon(bt: BetType, rankedIdsPerLeg: string[][]): string[][] | null {
+  const spec = BET_SPECS[bt];
+  if (!spec) return null;
+  const legs = (rankedIdsPerLeg || []).map((ids) => [...new Set((ids || []).filter(Boolean))]);
+  if (spec.legs > 1) {
+    if (legs.length < spec.legs) return null;
+    const sel = legs.slice(0, spec.legs).map((ids) => (ids[0] ? [ids[0]] : []));
+    return sel.every((s) => s.length) ? sel : null;
+  }
+  return couponFromOrder(bt, legs[0] || []);
+}
+
 /**
  * Most frequent single-combination coupons across `sims` virtual races (Plackett–Luce): top-k per bet type.
  * prob = share of virtual races in which that 1-combination coupon hits.

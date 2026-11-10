@@ -40,7 +40,7 @@ export function ResultAnalysis({ raceId, simOrder }: { raceId?: string; simOrder
         <h4 className="font-black flex items-center gap-2"><Calculator size={16} className="text-indigo-500" /> Sonuç analizi</h4>
         <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5">{LABEL}</span>
       </div>
-      {!coupon && <p className="text-indigo-800">Bu koşu için kuponunuz yok. Kupon Simülasyonu’nda kupon oluşturup “Olasılığı hesapla” ya da “Simüle et” deyin; analiz burada görünür.</p>}
+      {!coupon && <p className="text-indigo-800">Bu koşu için kuponunuz yok. Kupon Simülasyonu’nda kupon oluşturup “Hesapla” ya da “Simüle et” deyin; analiz burada görünür.</p>}
       {coupon && spec && (
         <div className="flex flex-col gap-1">
           <div><b>{spec.tr}</b> kuponunuz · {coupon.selections.map((x) => x.length).join('×')} seçim</div>
@@ -59,7 +59,7 @@ export function ResultAnalysis({ raceId, simOrder }: { raceId?: string; simOrder
           <button data-testid="order-build" onClick={build} disabled={!raceId || simOrder.length < 2} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-black disabled:opacity-50">Bu sıralamayla kupon yap</button>
           <button data-testid="order-to-coupon" onClick={() => { const sel = couponFromOrder(bbt, simOrder); if (sel && raceId) transferToSimulator({ betType: bbt, raceIds: [raceId], selections: sel }, { auto: false }); }} disabled={!raceId || !couponFromOrder(bbt, simOrder)} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-black disabled:opacity-50">Sıralamayı kupona aktar →</button>
         </div>
-        <div className="text-[11px] text-indigo-800/80">Sanal bitiş sırası seçtiğiniz bahis türüne göre kupona yazılır; Kupon Simülasyonu'nda kontrol edip “Olasılığı hesapla” ile onaylayın.</div>
+        <div className="text-[11px] text-indigo-800/80">Sanal bitiş sırası seçtiğiniz bahis türüne göre kupona yazılır; Kupon Simülasyonu'nda kontrol edip “Hesapla” ile onaylayın.</div>
         {built?.loading && <div>Hesaplanıyor…</div>}
         {built && !built.loading && built.ok && (
           <div data-testid="order-result" className="flex flex-col gap-1">

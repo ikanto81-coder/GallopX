@@ -1,4 +1,4 @@
-import { BET_SPECS, PREMIUM_ONLY_BETS } from '../lib/coupon-prob';
+import { BET_SPECS, PREMIUM_ONLY_BETS, autoPickCoupon, aiPickLabel, type BetType } from '../lib/coupon-prob';
 import { useEffect, useMemo, useState } from 'react';
 import { Ticket, Coins, Check, AlertCircle, Bot, TrendingUp, RefreshCw, Trophy, Save } from 'lucide-react';
 import { Horse, Jockey, Race } from '../types';
@@ -30,7 +30,8 @@ interface Props {
   allHorses?: Horse[];
 }
 
-const MAX_LEGS = 6;
+const MAX_LEGS = 7;
+const emptyTicket = (): string[][] => Array.from({ length: MAX_LEGS }, () => []);
 
 /** Gösterim/getiri için güvenli oran (eksik/NaN → null) */
 function horseOdds(h?: Horse): number | null {
@@ -94,7 +95,10 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   const aiAnalyzedHorses = legAnalyzed[0] || [];
 
   const [betFormat, setBetFormat] = useState<'pari-mutuel' | 'fixed-odds'>('pari-mutuel');
-  const [selectedHorses, setSelectedHorses] = useState<string[][]>([[], [], [], [], [], []]);
+  const [selectedHorses, setSelectedHorses] = useState<string[][]>(emptyTicket);
+  const [bt, setBtState] = useState<BetType>('ganyan');
+  const [applySel, setApplySel] = useState<string[][] | null>(null);
+  const setBt = (id: BetType) => { setBtState(id); setApplySel(null); };
   const [isPlaying, setIsPlaying] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -107,7 +111,8 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
 
   // Koşu değişince eski koşunun at id'leri kuponda kalmasın
   useEffect(() => {
-    setSelectedHorses([[], [], [], [], [], []]);
+    setSelectedHorses(emptyTicket());
+    setApplySel(null);
     setShowSimulatedTicket(false);
     setSimulatedWinPercent(0);
   }, [selectedRace?.id]);
@@ -115,33 +120,50 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   const handleFormatChange = (format: 'pari-mutuel' | 'fixed-odds') => {
     setBetFormat(format);
     if (format === 'fixed-odds') {
-      setSelectedHorses([[], [], [], [], [], []]);
+      setSelectedHorses(emptyTicket());
     } else {
-      setSelectedHorses([[], [], [], [], [], []]);
+      setSelectedHorses(emptyTicket());
     }
   };
 
+  const rankedIdsPerLeg = useMemo(() => legAnalyzed.map((leg) => leg.map((x) => x.horse.id)), [legAnalyzed]);
+  const spec = BET_SPECS[bt];
+
+  const applyPickToTicket = (sel: string[][]) => {
+    const next = emptyTicket();
+    if (spec.legs > 1) sel.forEach((s, i) => { if (i < MAX_LEGS) next[i] = s; });
+    else if (!spec.ordered) next[0] = sel[0] || [];
+    // Ordered single-race types use position slots in CouponProbability, not race legs.
+    setSelectedHorses(next);
+  };
+
   const handleAIPick = () => {
-    const newSelection: string[][] = [[], [], [], [], [], []];
-    
     if (betFormat === 'fixed-odds') {
-      // Pick top 3 for race 1
-      const topHorses = aiAnalyzedHorses.map(h => h.horse.id).slice(0, 3);
-      newSelection[0] = topHorses;
+      const newSelection = emptyTicket();
+      newSelection[0] = aiAnalyzedHorses.map((h) => h.horse.id).slice(0, 3);
+      setSelectedHorses(newSelection);
+      setApplySel(null);
     } else {
-      // Her bacağın (ayrı koşu) en olası atı
-      legAnalyzed.forEach((leg, idx) => {
-        if (idx < MAX_LEGS && leg[0]) newSelection[idx] = [leg[0].horse.id];
-      });
+      const sel = autoPickCoupon(bt, rankedIdsPerLeg);
+      if (!sel) {
+        setApplySel(null);
+        setSelectedHorses(emptyTicket());
+        setShowSimulatedTicket(false);
+        setSimulatedWinPercent(0);
+        setSaveSuccess(false);
+        return;
+      }
+      applyPickToTicket(sel);
+      setApplySel(sel);
     }
-    setSelectedHorses(newSelection);
     setShowSimulatedTicket(false);
     setSimulatedWinPercent(0);
     setSaveSuccess(false);
   };
 
   const clearTicket = () => {
-    setSelectedHorses([[], [], [], [], [], []]);
+    setSelectedHorses(emptyTicket());
+    setApplySel(null);
     setSaveSuccess(false);
   };
 
@@ -250,10 +272,32 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
     (async () => {
       const used = selectedHorses.map((x, i) => ({ x, i })).filter((l) => l.x.length > 0);
       const contiguous = used.every((l, k) => l.i === k);
-      const betType = betFormat === 'fixed-odds' ? 'ganyan' : contiguous ? betTypeForLegs(used.length) : null;
-      const raceIds = used.map((l) => legRaces[l.i]?.race?.id).filter(Boolean) as string[];
-      if (!betType || raceIds.length !== used.length) { setTicketProb({ ok: false, message: 'Ayaklar seçili koşudan itibaren ardışık olmalı.' }); return; }
-      const body = { betType, raceIds, selections: used.map((l) => l.x) };
+      let betType: string | null = null;
+      let raceIds: string[] = [];
+      let selections: string[][] = [];
+      if (betFormat === 'fixed-odds') {
+        betType = 'ganyan';
+        raceIds = used.map((l) => legRaces[l.i]?.race?.id).filter(Boolean) as string[];
+        selections = used.map((l) => l.x);
+      } else if (spec.legs > 1) {
+        const need = spec.legs;
+        betType = contiguous && used.length === need ? bt : (contiguous ? betTypeForLegs(used.length) : null);
+        raceIds = used.map((l) => legRaces[l.i]?.race?.id).filter(Boolean) as string[];
+        selections = used.map((l) => l.x);
+      } else if (!spec.ordered && used.length === 1 && used[0].i === 0) {
+        betType = bt;
+        raceIds = [legRaces[0]?.race?.id].filter(Boolean) as string[];
+        selections = [used[0].x];
+      } else if (spec.ordered) {
+        setTicketProb({ ok: false, message: 'Sıralı bahisleri “Hesapla” ile kupon isabet olasılığı bölümünden hesaplayın.' });
+        return;
+      } else {
+        betType = contiguous ? betTypeForLegs(used.length) : null;
+        raceIds = used.map((l) => legRaces[l.i]?.race?.id).filter(Boolean) as string[];
+        selections = used.map((l) => l.x);
+      }
+      if (!betType || raceIds.length !== selections.length) { setTicketProb({ ok: false, message: 'Ayaklar seçili koşudan itibaren ardışık olmalı.' }); return; }
+      const body = { betType, raceIds, selections };
       const j = await requestCouponProb(body);
       if (j.ok) saveCoupon(body);
       setTicketProb(j.ok ? j : { ok: false, message: errTr(j.error) });
@@ -286,7 +330,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         <p className="text-gray-500 font-medium">{t('ticket.headerDesc')}</p>
         <SimulationLegalNotice variant="inline" className="mt-2" />
       </div>
-      <CouponProbability legRaces={legRaces} />
+      <CouponProbability legRaces={legRaces} rankedIdsPerLeg={rankedIdsPerLeg} betType={bt} onBetTypeChange={(id) => setBt(id as BetType)} applySel={applySel} />
       
       <div className="bg-amber-50 rounded-3xl border border-amber-200 p-6 shadow-sm flex flex-col relative overflow-hidden">
         <div className="absolute top-0 right-0 p-12 opacity-5 pointer-events-none text-amber-900">
@@ -306,7 +350,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
           className="bg-white border border-amber-200 text-amber-700 hover:bg-amber-100 font-bold px-4 py-2 rounded-xl text-sm flex items-center gap-2 transition shadow-sm"
         >
           <Bot size={16} />
-          <span>{betFormat === 'pari-mutuel' ? t('ticket.aiPicksPariMutuel') : t('ticket.aiPicksFixed')}</span>
+          <span data-testid="ticket-ai-label">{betFormat === 'pari-mutuel' ? aiPickLabel(bt, language) : t('ticket.aiPicksFixed')}</span>
         </button>
       </div>
 
@@ -314,7 +358,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         <div className="text-xs font-black text-indigo-900 mb-2">Tüm TJK bahis türleri: birini seçin, “Kupon isabet olasılığı” bölümünde kurup simüle edin</div>
         <div className="flex flex-wrap gap-1.5">
           {Object.values(BET_SPECS).map((b) => (
-            <button key={b.id} data-testid={`ticket-bt-${b.id}`} onClick={() => { try { window.dispatchEvent(new CustomEvent('gx-bet', { detail: b.id })); } catch { /* */ } }} className="px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-indigo-50 text-indigo-800 border-indigo-100 hover:bg-indigo-100">
+            <button key={b.id} data-testid={`ticket-bt-${b.id}`} onClick={() => { setBt(b.id); try { window.dispatchEvent(new CustomEvent('gx-bet', { detail: b.id })); } catch { /* */ } }} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${bt === b.id ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-indigo-50 text-indigo-800 border-indigo-100 hover:bg-indigo-100'}`}>
               {b.tr} · {b.unitTL.toLocaleString('tr-TR')} TL{PREMIUM_ONLY_BETS.includes(b.id) ? ' (Premium)' : ''}
             </button>
           ))}
@@ -348,6 +392,8 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         <div className="space-y-3">
           {selectedHorses.map((legSelections, index) => {
             if (betFormat === 'fixed-odds' && index > 0) return null; // Sabit ihtimalli için sadece 1 yarış göster
+            const visibleLegs = betFormat === 'fixed-odds' ? 1 : (spec.legs > 1 ? spec.legs : 1);
+            if (index >= visibleLegs) return null;
             const legItems = legAnalyzed[index];
             if (!legItems) return null; // Bu bacak için koşu yok (günün son koşuları)
 
@@ -476,7 +522,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
                 <div className="text-base font-mono font-black text-indigo-900 mb-4">{t('ticket.serialNo')}: {Math.random().toString(36).substring(2, 10).toUpperCase()}</div>
                 
                 <div className="bg-white/90 rounded-xl p-4 text-left border border-indigo-200 shadow-sm">
-                  <div className="font-black text-indigo-900 mb-3 border-b border-indigo-200 pb-2 text-base uppercase tracking-wide">{t('ticket.betType')}: {getBetType(validLegCount)}</div>
+                  <div className="font-black text-indigo-900 mb-3 border-b border-indigo-200 pb-2 text-base uppercase tracking-wide">{t('ticket.betType')}: {betFormat === 'pari-mutuel' ? spec.tr : getBetType(validLegCount)}</div>
                   {ticketLegs.map(leg => (
                     <div key={leg.leg} className="flex justify-between items-center py-2.5 border-b border-indigo-100 last:border-0 font-mono text-base">
                       <span className="font-black text-indigo-900 shrink-0">{leg.leg}. {t('ticket.leg')}</span>

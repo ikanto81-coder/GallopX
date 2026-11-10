@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Calculator, Target, Loader2, Lock } from 'lucide-react';
+import { Calculator, Target, Loader2, Lock, Bot } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import type { Horse, Race } from '../types';
 import AnalysisModePicker from './AnalysisModePicker';
 import { ValueAnalysis } from './ValueAnalysis';
 import { getModePref, useModePref, modeQuery } from '../lib/mode-store';
 import { saveCoupon, requestWatch, takeTransfer, navigateTab, colliderOrderFor, dismissColliderOrder } from '../lib/coupon-store';
-import { couponFromOrder, altBetCandidates, pickBestAlternative, LOW_PROB_NOTE_TR, BET_SPECS, betAvailable, betUnavailableReason, altSuggestionText, type BetType } from '../lib/coupon-prob';
+import { couponFromOrder, autoPickCoupon, aiPickLabel, altBetCandidates, pickBestAlternative, LOW_PROB_NOTE_TR, BET_SPECS, betAvailable, betUnavailableReason, altSuggestionText, type BetType } from '../lib/coupon-prob';
 /** POST /api/coupon/probability; returns parsed json (ok false + error on refusal). */
 export async function requestCouponProb(body: { betType: string; raceIds: string[]; selections: string[][] }): Promise<any> {
   try { const r = await fetch('/api/coupon/probability', { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify({ ...getModePref(), engine: getModePref().motor || undefined, ...body }) }); return await r.json(); } catch { return { ok: false, error: 'network' }; }
@@ -23,10 +23,21 @@ export async function hdrs(): Promise<Record<string, string>> {
 }
 export const errTr = (e: string) => e === 'premium_required' ? 'Bu özellik Premium pakette.' : e === 'standard_required' ? 'Kupon olasılığı Standart ve Premium üyelere açık. Giriş yapın / paket seçin.' : e === 'bad_leg_count' ? 'Bu bahis için yeterli ardışık koşu yok.' : e === 'bad_selections' ? 'Her sıraya/ayağa en az bir at seçin.' : 'Hesaplanamadı.';
 
-export function CouponProbability({ legRaces }: { legRaces: { race: Race | null; horses: Horse[] }[] }) {
+export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, onBetTypeChange, applySel }: {
+  legRaces: { race: Race | null; horses: Horse[] }[];
+  /** Horses in each consecutive race, ranked best-first by the AI win-probability engine. */
+  rankedIdsPerLeg?: string[][];
+  betType?: string;
+  onBetTypeChange?: (bt: string) => void;
+  /** When the parent AI button runs, the prepared selections are applied here. */
+  applySel?: string[][] | null;
+}) {
   const [bets, setBets] = useState<Bet[]>([]);
   const [tier, setTier] = useState('guest');
-  const [bt, setBt] = useState('ganyan');
+  const [btState, setBtState] = useState(btProp || 'ganyan');
+  const controlled = btProp != null;
+  const bt = controlled ? btProp : btState;
+  const setBt = (id: string) => { if (!controlled) setBtState(id); onBetTypeChange?.(id); };
   const [sel, setSel] = useState<string[][]>([[]]);
   const [res, setRes] = useState<any>(null);
   const [tgt, setTgt] = useState<any>(null);
@@ -68,6 +79,22 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
     catch { setErr('Hesaplanamadı.'); return null; } finally { setBusy(false); }
   };
   const compute = async () => { const j = await call('/api/coupon/probability', { betType: bt, raceIds, selections: sel }); if (j) { setRes(j); saveCoupon({ betType: bt, raceIds, selections: sel }); } };
+  const fallbackRanked = () => (bet && bet.legs > 1 ? legRaces.slice(0, bet.legs) : [legRaces[0]]).map((l) => {
+    const hs = (l?.horses || []).slice();
+    hs.sort((a, b) => {
+      const oa = typeof a.liveOdds === 'number' && a.liveOdds > 1 ? a.liveOdds : Infinity;
+      const ob = typeof b.liveOdds === 'number' && b.liveOdds > 1 ? b.liveOdds : Infinity;
+      return oa - ob;
+    });
+    return hs.map((h) => h.id);
+  });
+  const applyAiPick = () => {
+    const ranked = (rankedIdsPerLeg && rankedIdsPerLeg.some((x) => x.length)) ? rankedIdsPerLeg : fallbackRanked();
+    const s = autoPickCoupon(bt as BetType, ranked);
+    if (!s) { setErr(why(bt) || 'Bu bahis için yeterli at veya ardışık koşu yok.'); return; }
+    setSel(s); setRes(null); setTgt(null); setErr(null);
+  };
+  useEffect(() => { if (applySel && applySel.length) { setSel(applySel); setRes(null); setTgt(null); setErr(null); } }, [applySel]);
   useEffect(() => { if (autoRun && enoughLegs && sel.every((x) => x.length)) { setAutoRun(false); compute(); } }, [autoRun, sel, enoughLegs]);
   const watch = () => requestWatch({ betType: bt, raceIds, selections: sel });
   const loadTop = (b: string, s2: string[][]) => { if (b === bt) { setSel(s2); setAutoRun(true); } else { pending.current = { sel: s2, auto: true }; setBt(b); } };
@@ -117,6 +144,10 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
         ); })}
       </div>
       {bets.some((b) => why(b.id)) && <div data-testid="bet-unavailable-list" className="text-[11px] text-gray-500">Bu koşuda kapalı: {bets.filter((b) => why(b.id)).map((b) => `${b.tr} (${why(b.id)})`).join(' · ')}</div>}
+      {bet && <div className="flex flex-wrap items-center gap-2">
+        <button type="button" data-testid="cp-ai-pick" onClick={applyAiPick} disabled={!enoughLegs || !autoPickCoupon(bt as BetType, (rankedIdsPerLeg && rankedIdsPerLeg.some((x) => x.length) ? rankedIdsPerLeg : fallbackRanked()))} className="px-4 py-2 rounded-xl bg-amber-500 text-white font-black text-sm disabled:opacity-50 flex items-center gap-2"><Bot size={16} /> {aiPickLabel(bt as BetType, 'tr')}</button>
+        <span className="text-[11px] text-gray-500">Seçilen bahis türünün kuralına göre atları yapay zeka motoruyla otomatik işaretler; ardından Hesapla ile olasılığı alın.</span>
+      </div>}
       {ord && (tier === 'standard' || premium) && (
         <div data-testid="order-suggestion" className="rounded-2xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950 flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -159,7 +190,7 @@ export function CouponProbability({ legRaces }: { legRaces: { race: Race | null;
         </div>
       ))}
       <div className="flex flex-wrap items-center gap-2">
-        <button data-testid="cp-compute" disabled={busy || !enoughLegs} onClick={compute} className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-black text-sm disabled:opacity-50 flex items-center gap-2">{busy ? <Loader2 size={16} className="animate-spin" /> : <Calculator size={16} />} Olasılığı hesapla</button>
+        <button data-testid="cp-compute" disabled={busy || !enoughLegs} onClick={compute} className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-black text-sm disabled:opacity-50 flex items-center gap-2">{busy ? <Loader2 size={16} className="animate-spin" /> : <Calculator size={16} />} Hesapla</button>
         <button data-testid="cp-watch" disabled={!enoughLegs || !sel.some((x) => x.length)} onClick={watch} className="px-4 py-2 rounded-xl bg-amber-500 text-white font-black text-sm disabled:opacity-50">Çarpıştırıcıda izle</button>
         <span className="text-xs font-bold text-gray-500 ml-2 flex items-center gap-1"><Target size={14} /> Hedef olasılık:</span>
         {[0.4, 0.5, 0.6].map((t) => (
