@@ -1,5 +1,6 @@
 import { BET_SPECS, PREMIUM_ONLY_BETS, autoPickCoupon, aiPickLabel, type BetType } from '../lib/coupon-prob';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { effectiveTicket } from '../lib/ticket-legs';
 import { Ticket, Coins, Check, AlertCircle, Bot, TrendingUp, RefreshCw, Trophy, Save } from 'lucide-react';
 import { Horse, Jockey, Race } from '../types';
 import { useLanguage } from '../context/LanguageContext';
@@ -98,7 +99,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   const [selectedHorses, setSelectedHorses] = useState<string[][]>(emptyTicket);
   const [bt, setBtState] = useState<BetType>('ganyan');
   const [applySel, setApplySel] = useState<string[][] | null>(null);
-  const setBt = (id: BetType) => { setBtState(id); setApplySel(null); };
+  const setBt = (id: BetType) => { setBtState(id); setApplySel(null); resetTicketState(); };
   const [isPlaying, setIsPlaying] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -108,26 +109,35 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   const [betAmount, setBetAmount] = useState<number>(1);
   /** MC coupon hit probability for the simulated ticket (server, tier rules) */
   const [ticketProb, setTicketProb] = useState<any>(null);
+  /** Increments per simulation; late answers from an earlier run are dropped. */
+  const runRef = useRef(0);
+  /** Fresh state: no selections and no result left over from an earlier coupon/simulation. */
+  function resetTicketState() {
+    runRef.current++;
+    setSelectedHorses(emptyTicket());
+    setShowSimulatedTicket(false);
+    setSimulatedWinPercent(0);
+    setTicketProb(null);
+    setIsPlaying(false);
+    setSaveSuccess(false);
+  }
 
   // Koşu değişince eski koşunun at id'leri kuponda kalmasın
   useEffect(() => {
-    setSelectedHorses(emptyTicket());
     setApplySel(null);
-    setShowSimulatedTicket(false);
-    setSimulatedWinPercent(0);
+    resetTicketState();
   }, [selectedRace?.id]);
 
   const handleFormatChange = (format: 'pari-mutuel' | 'fixed-odds') => {
     setBetFormat(format);
-    if (format === 'fixed-odds') {
-      setSelectedHorses(emptyTicket());
-    } else {
-      setSelectedHorses(emptyTicket());
-    }
+    setApplySel(null);
+    resetTicketState();
   };
 
   const rankedIdsPerLeg = useMemo(() => legAnalyzed.map((leg) => leg.map((x) => x.horse.id)), [legAnalyzed]);
   const spec = BET_SPECS[bt];
+  /** Only the legs of the current bet type count (hidden legs from an earlier coupon never multiply in). */
+  const activeHorses = useMemo(() => effectiveTicket(selectedHorses, betFormat, spec.legs), [selectedHorses, betFormat, spec.legs]);
 
   const applyPickToTicket = (sel: string[][]) => {
     const next = emptyTicket();
@@ -141,6 +151,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
     if (betFormat === 'fixed-odds') {
       const newSelection = emptyTicket();
       newSelection[0] = aiAnalyzedHorses.map((h) => h.horse.id).slice(0, 3);
+      resetTicketState();
       setSelectedHorses(newSelection);
       setApplySel(null);
     } else {
@@ -153,18 +164,15 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         setSaveSuccess(false);
         return;
       }
+      resetTicketState();
       applyPickToTicket(sel);
       setApplySel(sel);
     }
-    setShowSimulatedTicket(false);
-    setSimulatedWinPercent(0);
-    setSaveSuccess(false);
   };
 
   const clearTicket = () => {
-    setSelectedHorses(emptyTicket());
     setApplySel(null);
-    setSaveSuccess(false);
+    resetTicketState();
   };
 
   const getBetType = (count: number) => {
@@ -188,12 +196,14 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
       newSelection[legIndex] = [...newSelection[legIndex], horseId];
     }
     setSelectedHorses(newSelection);
+    runRef.current++;
     setShowSimulatedTicket(false);
     setSimulatedWinPercent(0);
+    setTicketProb(null);
     setSaveSuccess(false);
   };
 
-  const validLegCount = selectedHorses.filter(leg => leg.length > 0).length;
+  const validLegCount = activeHorses.filter(leg => leg.length > 0).length;
 
   const saveTicketToFirebase = async () => {
     if (!auth.currentUser) {
@@ -228,12 +238,12 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   const couponEstimate = useMemo(() => {
     // Her zaman simulationEngine: eksik analizde scoreField yeniden çalışır (stub yok).
     return estimateCouponWinPercent(
-      selectedHorses
+      activeHorses
         .map((ids, i) => ({ selectedIds: ids, horses: legRaces[i]?.horses || [], ctx: legCtx(legRaces[i]?.race || null) }))
         .filter((l) => l.horses.length > 0),
     );
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedHorses, legRaces, liveWeather, jockeys, recentResults]);
+  }, [activeHorses, legRaces, liveWeather, jockeys, recentResults]);
 
   const liveWinPercent = couponEstimate.winPercent;
   const avgProbability = formatWinPercent(
@@ -241,7 +251,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   );
 
   const getLegCombinations = () => {
-    const validLegs = selectedHorses.filter(leg => leg.length > 0);
+    const validLegs = activeHorses.filter(leg => leg.length > 0);
     if (validLegs.length === 0) return 0;
     return validLegs.reduce((acc, leg) => acc * leg.length, 1);
   };
@@ -250,7 +260,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   const totalCost = totalCostNumber.toFixed(2);
   
   const combinedOdds = validLegCount > 0 
-    ? selectedHorses.filter(leg => leg.length > 0).reduce((acc, leg) => {
+    ? activeHorses.filter(leg => leg.length > 0).reduce((acc, leg) => {
         const odds = leg
           .map((id) => horseOdds((allHorses || horses).find((h) => h.id === id) || horses.find((h) => h.id === id)))
           .filter((o): o is number => o != null);
@@ -265,12 +275,16 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
 
   const playTicket = () => {
     if (validLegCount === 0) return;
+    // New simulation: drop the previous result first so nothing carries over.
+    const run = ++runRef.current;
+    setShowSimulatedTicket(false);
+    setSaveSuccess(false);
     setIsPlaying(true);
     setSimulatedWinPercent(liveWinPercent);
     setTicketProb(null);
     // Kupon isabet olasılığı (Monte Carlo, sunucu; paket kuralları geçerli)
     (async () => {
-      const used = selectedHorses.map((x, i) => ({ x, i })).filter((l) => l.x.length > 0);
+      const used = activeHorses.map((x, i) => ({ x, i })).filter((l) => l.x.length > 0);
       const contiguous = used.every((l, k) => l.i === k);
       let betType: string | null = null;
       let raceIds: string[] = [];
@@ -289,28 +303,30 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         raceIds = [legRaces[0]?.race?.id].filter(Boolean) as string[];
         selections = [used[0].x];
       } else if (spec.ordered) {
-        setTicketProb({ ok: false, message: 'Sıralı bahisleri “Hesapla” ile kupon isabet olasılığı bölümünden hesaplayın.' });
+        if (run === runRef.current) setTicketProb({ ok: false, message: 'Sıralı bahisleri “Hesapla” ile kupon isabet olasılığı bölümünden hesaplayın.' });
         return;
       } else {
         betType = contiguous ? betTypeForLegs(used.length) : null;
         raceIds = used.map((l) => legRaces[l.i]?.race?.id).filter(Boolean) as string[];
         selections = used.map((l) => l.x);
       }
-      if (!betType || raceIds.length !== selections.length) { setTicketProb({ ok: false, message: 'Ayaklar seçili koşudan itibaren ardışık olmalı.' }); return; }
+      if (!betType || raceIds.length !== selections.length) { if (run === runRef.current) setTicketProb({ ok: false, message: 'Ayaklar seçili koşudan itibaren ardışık olmalı.' }); return; }
       const body = { betType, raceIds, selections };
       const j = await requestCouponProb(body);
+      if (run !== runRef.current) return; // a newer simulation or a reset happened meanwhile
       if (j.ok) saveCoupon(body);
       setTicketProb(j.ok ? j : { ok: false, message: errTr(j.error) });
     })();
 
     setTimeout(() => {
+      if (run !== runRef.current) return;
       setIsPlaying(false);
       setShowSimulatedTicket(true);
     }, 1500);
   };
 
   // Generate legs for the ticket
-  const ticketLegs = selectedHorses.map((leg, index) => {
+  const ticketLegs = activeHorses.map((leg, index) => {
     if (leg.length === 0) return null;
     const selectedNames = leg.map(id => {
       const horse = legRaces[index]?.horses.find(h => h.id === id);

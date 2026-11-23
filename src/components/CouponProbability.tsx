@@ -78,7 +78,9 @@ export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, 
     try { const r = await fetch(path, { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify({ mode: pref.mode, engine: premium ? pref.motor || undefined : undefined, ...body }) }); const j = await r.json(); if (!j.ok) { setErr(errTr(j.error)); return null; } return j; }
     catch { setErr('Hesaplanamadı.'); return null; } finally { setBusy(false); }
   };
-  const compute = async () => { const j = await call('/api/coupon/probability', { betType: bt, raceIds, selections: sel }); if (j) { setRes(j); saveCoupon({ betType: bt, raceIds, selections: sel }); } };
+  const runRef = useRef(0);
+  // Each Hesapla starts from a clean result; an older, slower answer never overwrites a newer one.
+  const compute = async () => { const run = ++runRef.current; setRes(null); setTgt(null); const j = await call('/api/coupon/probability', { betType: bt, raceIds, selections: sel }); if (run !== runRef.current) return; if (j) { setRes(j); saveCoupon({ betType: bt, raceIds, selections: sel }); } };
   const fallbackRanked = () => (bet && bet.legs > 1 ? legRaces.slice(0, bet.legs) : [legRaces[0]]).map((l) => {
     const hs = (l?.horses || []).slice();
     hs.sort((a, b) => {
