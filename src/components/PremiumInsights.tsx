@@ -141,11 +141,11 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
           <div className="overflow-x-auto"><table className="w-full text-[11px] min-w-[420px]">
             <thead><tr className="text-gray-400 text-left"><th className="px-1"></th><th className="px-1">Motor</th><th className="px-1 text-right">1. tercih kazandı</th><th className="px-1 text-right">1. tercih ilk 3</th><th className="px-1 text-right">log-loss ↓</th></tr></thead>
             <tbody>{engines.engines.map((e: any) => (
-              <tr key={e.id} className={`border-t border-gray-50 cursor-pointer ${engine === e.id ? 'bg-indigo-50 font-bold' : ''}`} onClick={() => setEngine(e.id)} data-testid={`engine-${e.id}`}>
+              <tr key={e.id} className={`border-t border-gray-50 cursor-pointer ${engine === e.id ? 'bg-indigo-50 text-indigo-900 font-bold' : ''}`} onClick={() => setEngine(e.id)} data-testid={`engine-${e.id}`}>
                 <td className="px-1"><input type="radio" readOnly checked={engine === e.id} /></td><td className="px-1" title={e.desc}>{e.tr}</td>
                 <td className="px-1 text-right">%{e.measured.top1WinPct}</td><td className="px-1 text-right">%{e.measured.top1InTop3Pct}</td><td className="px-1 text-right">{e.measured.logLoss}</td>
               </tr>))}
-              <tr className={`border-t border-gray-50 cursor-pointer ${engine === 'karma' ? 'bg-indigo-50 font-bold' : ''}`} onClick={() => setEngine('karma')} data-testid="engine-karma">
+              <tr className={`border-t border-gray-50 cursor-pointer ${engine === 'karma' ? 'bg-indigo-50 text-indigo-900 font-bold' : ''}`} onClick={() => setEngine('karma')} data-testid="engine-karma">
                 <td className="px-1"><input type="radio" readOnly checked={engine === 'karma'} /></td><td className="px-1" title="İstatistik + AGF + Form ortalaması">Karma</td>
                 <td className="px-1 text-right text-gray-400" colSpan={3}>ölçülmedi (ayrı test yok)</td>
               </tr>
