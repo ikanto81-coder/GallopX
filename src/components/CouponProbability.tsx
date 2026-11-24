@@ -23,7 +23,7 @@ export async function hdrs(): Promise<Record<string, string>> {
 }
 export const errTr = (e: string) => e === 'premium_required' ? 'Bu özellik Premium pakette.' : e === 'standard_required' ? 'Kupon olasılığı Standart ve Premium üyelere açık. Giriş yapın / paket seçin.' : e === 'bad_leg_count' ? 'Bu bahis için yeterli ardışık koşu yok.' : e === 'bad_selections' ? 'Her sıraya/ayağa en az bir at seçin.' : 'Hesaplanamadı.';
 
-export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, onBetTypeChange, applySel }: {
+export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, onBetTypeChange, applySel, onSelChange }: {
   legRaces: { race: Race | null; horses: Horse[] }[];
   /** Horses in each consecutive race, ranked best-first by the AI win-probability engine. */
   rankedIdsPerLeg?: string[][];
@@ -31,6 +31,8 @@ export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, 
   onBetTypeChange?: (bt: string) => void;
   /** When the parent AI button runs, the prepared selections are applied here. */
   applySel?: string[][] | null;
+  /** Current selections (after AI pick, collider transfer or a manual tap) so the ticket below stays in sync. */
+  onSelChange?: (sel: string[][], betType: string) => void;
 }) {
   const [bets, setBets] = useState<Bet[]>([]);
   const [tier, setTier] = useState('guest');
@@ -96,6 +98,8 @@ export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, 
     if (!s) { setErr(why(bt) || 'Bu bahis için yeterli at veya ardışık koşu yok.'); return; }
     setSel(s); setRes(null); setTgt(null); setErr(null);
   };
+  const onSelRef = useRef(onSelChange); onSelRef.current = onSelChange;
+  useEffect(() => { onSelRef.current?.(sel, bt); }, [sel]);
   useEffect(() => { if (applySel && applySel.length) { setSel(applySel); setRes(null); setTgt(null); setErr(null); } }, [applySel]);
   useEffect(() => { if (autoRun && enoughLegs && sel.every((x) => x.length)) { setAutoRun(false); compute(); } }, [autoRun, sel, enoughLegs]);
   const watch = () => requestWatch({ betType: bt, raceIds, selections: sel });

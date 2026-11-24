@@ -111,10 +111,13 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   const [ticketProb, setTicketProb] = useState<any>(null);
   /** Increments per simulation; late answers from an earlier run are dropped. */
   const runRef = useRef(0);
+  /** Ordered single-race bets (sıralı ikili/üçlü, tabela, sıralı beşli): position slots chosen in the probability panel above. */
+  const [ordSel, setOrdSel] = useState<string[][] | null>(null);
   /** Fresh state: no selections and no result left over from an earlier coupon/simulation. */
   function resetTicketState() {
     runRef.current++;
     setSelectedHorses(emptyTicket());
+    setOrdSel(null);
     setShowSimulatedTicket(false);
     setSimulatedWinPercent(0);
     setTicketProb(null);
@@ -139,6 +142,23 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   /** Only the legs of the current bet type count (hidden legs from an earlier coupon never multiply in). */
   const activeHorses = useMemo(() => effectiveTicket(selectedHorses, betFormat, spec.legs), [selectedHorses, betFormat, spec.legs]);
 
+  /** Probability panel → ticket: AI picks, collider transfers and manual taps above land on this ticket too. */
+  const onCpSel = (sel: string[][], cbt: string) => {
+    if (cbt !== bt || betFormat !== 'pari-mutuel') return;
+    if (spec.ordered) {
+      const same = JSON.stringify(sel) === JSON.stringify(ordSel);
+      if (same) return;
+      runRef.current++; setOrdSel(sel.map((x) => x.slice())); setShowSimulatedTicket(false); setTicketProb(null); setSaveSuccess(false);
+      return;
+    }
+    const next = emptyTicket();
+    if (spec.legs > 1) sel.forEach((x, i) => { if (i < MAX_LEGS) next[i] = x.slice(); });
+    else next[0] = (sel[0] || []).slice();
+    if (JSON.stringify(next) === JSON.stringify(selectedHorses)) return;
+    runRef.current++; setSelectedHorses(next); setShowSimulatedTicket(false); setTicketProb(null); setSaveSuccess(false);
+  };
+  /** Ticket → probability panel (same shape the panel uses). */
+  const toCpSel = (t: string[][]) => (spec.legs > 1 ? t.slice(0, spec.legs) : [t[0] || []]);
   const applyPickToTicket = (sel: string[][]) => {
     const next = emptyTicket();
     if (spec.legs > 1) sel.forEach((s, i) => { if (i < MAX_LEGS) next[i] = s; });
@@ -196,6 +216,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
       newSelection[legIndex] = [...newSelection[legIndex], horseId];
     }
     setSelectedHorses(newSelection);
+    if (betFormat === 'pari-mutuel' && !spec.ordered) setApplySel(toCpSel(newSelection));
     runRef.current++;
     setShowSimulatedTicket(false);
     setSimulatedWinPercent(0);
@@ -204,6 +225,9 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   };
 
   const validLegCount = activeHorses.filter(leg => leg.length > 0).length;
+  const isOrdered = betFormat === 'pari-mutuel' && spec.ordered;
+  const ordReady = isOrdered && !!ordSel && ordSel.length === spec.positions && ordSel.every((x) => x.length > 0);
+  const canSimulate = isOrdered ? ordReady : validLegCount > 0;
 
   const saveTicketToFirebase = async () => {
     if (!auth.currentUser) {
@@ -274,7 +298,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   const potentialWin = (parseFloat(combinedOdds) * unitStake).toFixed(2);
 
   const playTicket = () => {
-    if (validLegCount === 0) return;
+    if (!canSimulate) return;
     // New simulation: drop the previous result first so nothing carries over.
     const run = ++runRef.current;
     setShowSimulatedTicket(false);
@@ -303,8 +327,10 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         raceIds = [legRaces[0]?.race?.id].filter(Boolean) as string[];
         selections = [used[0].x];
       } else if (spec.ordered) {
-        if (run === runRef.current) setTicketProb({ ok: false, message: 'Sıralı bahisleri “Hesapla” ile kupon isabet olasılığı bölümünden hesaplayın.' });
-        return;
+        if (!ordReady) { if (run === runRef.current) setTicketProb({ ok: false, message: 'Sıraları yukarıdaki kupon isabet olasılığı bölümünde seçin.' }); return; }
+        betType = bt;
+        raceIds = [legRaces[0]?.race?.id].filter(Boolean) as string[];
+        selections = ordSel!.map((x) => x.slice());
       } else {
         betType = contiguous ? betTypeForLegs(used.length) : null;
         raceIds = used.map((l) => legRaces[l.i]?.race?.id).filter(Boolean) as string[];
@@ -326,7 +352,8 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   };
 
   // Generate legs for the ticket
-  const ticketLegs = activeHorses.map((leg, index) => {
+  const nameOf = (id: string) => legRaces[0]?.horses.find(h => h.id === id)?.name || t('ticket.unknown');
+  const ticketLegs = isOrdered ? (ordSel || []).map((slot, i) => (slot.length ? { leg: i + 1, label: `${i + 1}. Sıra`, horseName: slot.map(nameOf).join(', ') } : null)).filter(Boolean) as { leg: number; label: string; horseName: string }[] : activeHorses.map((leg, index) => {
     if (leg.length === 0) return null;
     const selectedNames = leg.map(id => {
       const horse = legRaces[index]?.horses.find(h => h.id === id);
@@ -335,9 +362,10 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
     
     return {
       leg: index + 1,
+      label: `${index + 1}. ${t('ticket.leg')}`,
       horseName: selectedNames
     };
-  }).filter(Boolean);
+  }).filter(Boolean) as { leg: number; label: string; horseName: string }[];
 
   return (
     <div className="flex flex-col gap-4">
@@ -346,7 +374,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         <p className="text-gray-500 font-medium">{t('ticket.headerDesc')}</p>
         <SimulationLegalNotice variant="inline" className="mt-2" />
       </div>
-      <CouponProbability legRaces={legRaces} rankedIdsPerLeg={rankedIdsPerLeg} betType={bt} onBetTypeChange={(id) => setBt(id as BetType)} applySel={applySel} />
+      <CouponProbability legRaces={legRaces} rankedIdsPerLeg={rankedIdsPerLeg} betType={bt} onBetTypeChange={(id) => setBt(id as BetType)} applySel={applySel} onSelChange={onCpSel} />
       
       <div className="bg-amber-50 rounded-3xl border border-amber-200 p-6 shadow-sm flex flex-col relative overflow-hidden">
         <div className="absolute top-0 right-0 p-12 opacity-5 pointer-events-none text-amber-900">
@@ -405,7 +433,19 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
             {t('ticket.clear')}
           </button>
         </div>
-        <div className="space-y-3">
+        {isOrdered && (
+          <div data-testid="ticket-ordered" className="mb-3 rounded-xl border-2 border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900">
+            <div className="font-black mb-1">{spec.tr}: sıralar yukarıdaki “Kupon isabet olasılığı” bölümünden gelir</div>
+            {ordReady ? (
+              <ol className="list-none space-y-0.5">
+                {ticketLegs.map((l) => <li key={l.leg} className="font-bold"><span className="text-indigo-700">{l.label}:</span> {l.horseName}</li>)}
+              </ol>
+            ) : (
+              <div className="text-xs font-medium text-indigo-800">Her sıra için at seçin ya da “Yapay zeka {spec.tr.toLowerCase()}” butonuna basın; sonra “Kuponu Simüle Et”.</div>
+            )}
+          </div>
+        )}
+        <div className={`space-y-3 ${isOrdered ? 'hidden' : ''}`}>
           {selectedHorses.map((legSelections, index) => {
             if (betFormat === 'fixed-odds' && index > 0) return null; // Sabit ihtimalli için sadece 1 yarış göster
             const visibleLegs = betFormat === 'fixed-odds' ? 1 : (spec.legs > 1 ? spec.legs : 1);
@@ -502,10 +542,11 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
 
         <button 
           onClick={playTicket}
-          disabled={validLegCount === 0 || isPlaying}
+          data-testid="ticket-simulate"
+          disabled={!canSimulate || isPlaying}
           className={`w-full lg:w-auto px-8 py-3.5 rounded-xl font-black transition flex items-center justify-center gap-2 shrink-0 ${
-            validLegCount === 0 
-              ? 'bg-indigo-100 text-indigo-700 opacity-80 cursor-not-allowed' 
+            !canSimulate 
+              ? 'bg-slate-200 text-slate-700 border-2 border-dashed border-slate-400 cursor-not-allowed' 
               : isPlaying 
                 ? 'bg-amber-200 text-amber-700 cursor-wait'
                 : 'bg-amber-500 text-white hover:bg-amber-600 shadow-xl shadow-amber-500/20'
@@ -523,13 +564,18 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
              </>
           )}
         </button>
+        {!canSimulate && !isPlaying && (
+          <p data-testid="ticket-sim-hint" className="w-full lg:w-auto text-xs font-bold text-slate-700 text-center">
+            {isOrdered ? 'Önce sıraları seçin (Yapay zeka butonu doldurur).' : 'Önce en az bir at seçin ya da Yapay zeka butonuna basın.'}
+          </p>
+        )}
       </div>
       
       {showSimulatedTicket && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden relative pb-6 border border-indigo-200 max-h-[90vh] flex flex-col">
             <div className="overflow-y-auto w-full">
-              <div className="bg-[#FFFFD0] p-6 border-b-2 border-dashed border-indigo-300 relative text-center">
+              <div className="bg-amber-50 p-6 border-b-2 border-dashed border-indigo-300 relative text-center">
                 <div className="font-mono font-black text-indigo-900 text-xl tracking-widest border-b border-indigo-200 pb-2 mb-2 inline-block">{t('ticket.simTitle')}</div>
                 <div className="mb-3 text-left">
                   <SimulationLegalNotice variant="inline" className="bg-slate-900 text-[11px]" />
@@ -541,7 +587,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
                   <div className="font-black text-indigo-900 mb-3 border-b border-indigo-200 pb-2 text-base uppercase tracking-wide">{t('ticket.betType')}: {betFormat === 'pari-mutuel' ? spec.tr : getBetType(validLegCount)}</div>
                   {ticketLegs.map(leg => (
                     <div key={leg.leg} className="flex justify-between items-center py-2.5 border-b border-indigo-100 last:border-0 font-mono text-base">
-                      <span className="font-black text-indigo-900 shrink-0">{leg.leg}. {t('ticket.leg')}</span>
+                      <span className="font-black text-indigo-900 shrink-0">{leg.label}</span>
                       <span className="font-black text-indigo-700 text-right text-sm ml-4 leading-tight">{leg.horseName}</span>
                     </div>
                   ))}
@@ -558,7 +604,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
                   </div>
                   <div className="text-right">
                     <div className="text-sm font-black text-indigo-900 uppercase tracking-wider mb-1">{t('ticket.maxWin')}</div>
-                    <div className="text-xl font-black text-indigo-700">{potentialWin} TL</div>
+                    <div className="text-xl font-black text-indigo-700">{isOrdered ? '—' : `${potentialWin} TL`}</div>
                   </div>
                 </div>
                 
