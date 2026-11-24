@@ -421,7 +421,7 @@ export function LandingPage({ onEnterApp }: Props) {
         </div>
       </section>
       
-      <footer className="footer py-10 border-t border-white/5 bg-black/50 text-center text-sm text-gray-500 px-6">
+      <footer className="footer py-10 border-t border-white/5 bg-black/50 text-center text-sm text-gray-400 px-6">
         <SiteDisclaimer className="mb-6" />
         <nav aria-label="Rehber" className="flex flex-wrap justify-center gap-4 mb-4 text-slate-400 font-semibold">
           <a href="/analiz" className="hover:text-blue-400 transition">At Yarışı Analiz</a>

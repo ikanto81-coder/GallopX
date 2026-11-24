@@ -9,7 +9,7 @@ export function LegalFooterLinks({ className = '' }: { className?: string }) {
   return (
     <nav
       aria-label={t('legal.nav')}
-      className={`flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs text-slate-500 font-semibold ${className}`}
+      className={`flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs text-slate-400 font-semibold ${className}`}
     >
       {LEGAL_PAGES.map((p) => (
         <a key={p.path} href={`${p.path}${suffix}`} className="hover:text-blue-400 transition">

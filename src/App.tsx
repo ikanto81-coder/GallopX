@@ -753,7 +753,7 @@ export default function App() {
                 {isAuthenticated ? (
                   <button
                     onClick={() => setShowUserMenu(!showUserMenu)}
-                    className="w-8 h-8 rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 flex items-center justify-center text-white font-bold text-xs ring-2 ring-transparent focus:ring-indigo-300 transition-all"
+                    className="w-8 h-8 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 flex items-center justify-center text-white font-bold text-xs ring-2 ring-transparent focus:ring-indigo-300 transition-all"
                     title={displayEmail || undefined}
                   >
                     {(displayEmail || (isAdmin ? "A" : "U")).slice(0, 2).toUpperCase()}

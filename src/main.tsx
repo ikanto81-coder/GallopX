@@ -4,6 +4,7 @@ import { API_BASE } from './lib/api';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import './contrast-aa.css';
 import { LanguageProvider } from './context/LanguageContext.tsx';
 import { AuthProvider } from './context/AuthContext.tsx';
 import { renderSeoRoute } from './components/seo';

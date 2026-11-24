@@ -55,9 +55,9 @@ export function CountdownTimer({ targetDate }: Props) {
       <Clock size={18} className="text-indigo-400" />
       <div className="flex items-center gap-1.5 text-lg">
         <span className="bg-indigo-950 px-2.5 py-1 rounded-md min-w-[3rem] text-center shadow-[inset_0_2px_4px_rgba(0,0,0,0.3)]">{timeLeft.hours.toString().padStart(2, '0')}</span>
-        <span className="text-indigo-400 opacity-60 pb-1">:</span>
+        <span className="text-indigo-300 pb-1">:</span>
         <span className="bg-indigo-950 px-2.5 py-1 rounded-md min-w-[3rem] text-center shadow-[inset_0_2px_4px_rgba(0,0,0,0.3)]">{timeLeft.minutes.toString().padStart(2, '0')}</span>
-        <span className="text-indigo-400 opacity-60 pb-1">:</span>
+        <span className="text-indigo-300 pb-1">:</span>
         <span className="bg-indigo-950 px-2.5 py-1 rounded-md min-w-[3rem] text-center shadow-[inset_0_2px_4px_rgba(0,0,0,0.3)] text-amber-400">{timeLeft.seconds.toString().padStart(2, '0')}</span>
       </div>
     </div>

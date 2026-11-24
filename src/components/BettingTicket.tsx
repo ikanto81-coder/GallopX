@@ -505,7 +505,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
           disabled={validLegCount === 0 || isPlaying}
           className={`w-full lg:w-auto px-8 py-3.5 rounded-xl font-black transition flex items-center justify-center gap-2 shrink-0 ${
             validLegCount === 0 
-              ? 'bg-indigo-100 text-indigo-300 cursor-not-allowed' 
+              ? 'bg-indigo-100 text-indigo-700 opacity-80 cursor-not-allowed' 
               : isPlaying 
                 ? 'bg-amber-200 text-amber-700 cursor-wait'
                 : 'bg-amber-500 text-white hover:bg-amber-600 shadow-xl shadow-amber-500/20'

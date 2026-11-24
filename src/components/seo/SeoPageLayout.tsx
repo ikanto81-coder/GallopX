@@ -189,13 +189,13 @@ export function SeoPageLayout({
           </div>
         </main>
 
-        <footer className="py-8 border-t border-white/5 bg-black/50 text-center text-sm text-gray-500 px-6">
+        <footer className="py-8 border-t border-white/5 bg-black/50 text-center text-sm text-gray-400 px-6">
           <SiteDisclaimer className="mb-4" />
           <p className="mb-2">
             &copy; {new Date().getFullYear()} GallopX Intelligence. Analiz · eğitim ·
             simülasyon.
           </p>
-          <p className="text-xs text-slate-600 max-w-xl mx-auto">{SEO_DISCLAIMER}</p>
+          <p className="text-xs text-slate-400 max-w-xl mx-auto">{SEO_DISCLAIMER}</p>
           <LegalFooterLinks className="mt-4" />
         </footer>
       </div>

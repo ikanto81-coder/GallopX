@@ -130,10 +130,10 @@ export function LegalPage({ page }: { page: LegalPageData }) {
         </article>
       </main>
 
-      <footer className="py-8 border-t border-white/5 bg-black/50 text-center text-sm text-gray-500 px-6">
+      <footer className="py-8 border-t border-white/5 bg-black/50 text-center text-sm text-gray-400 px-6">
         <SiteDisclaimer className="mb-4" />
         <LegalFooterLinks className="mb-4" />
-        <p className="text-xs text-slate-600 max-w-xl mx-auto">{LEGAL_NOTICE[lang]}</p>
+        <p className="text-xs text-slate-400 max-w-xl mx-auto">{LEGAL_NOTICE[lang]}</p>
         <p className="mt-2">&copy; {new Date().getFullYear()} GallopX Intelligence</p>
       </footer>
     </div>
