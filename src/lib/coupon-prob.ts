@@ -265,3 +265,14 @@ export function betAvailable(bt: BetType, fieldSize: number, legsAvailable: numb
 export const betAllowedForTier = (bt: BetType, premium: boolean) => premium || STANDARD_BETS.includes(bt);
 /** Suggestion text (no guarantee language). */
 export const altSuggestionText = (bt: BetType, prob: number) => `${BET_SPECS[bt].tr} oynarsanız olasılık %${(prob * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} olabilir`;
+/**
+ * Why the "Yapay zeka …" auto-pick cannot fill this bet type right now (null = it can).
+ * Same rules as the bet-type buttons (consecutive races / field size), plus the AI ranking itself.
+ * The UI disables the AI button and shows this text instead of silently doing nothing.
+ */
+export function aiPickUnavailableReason(bt: BetType, rankedIdsPerLeg: string[][], fieldSize: number, legsAvailable: number): string | null {
+  const spec = BET_SPECS[bt]; if (!spec) return 'Bilinmeyen bahis türü';
+  const base = betUnavailableReason(bt, fieldSize, legsAvailable);
+  if (base) return spec.legs > 1 ? `${base}. Daha erken bir koşu seçin.` : base;
+  return autoPickCoupon(bt, rankedIdsPerLeg) ? null : 'Yapay zeka sıralaması için yeterli at verisi yok.';
+}

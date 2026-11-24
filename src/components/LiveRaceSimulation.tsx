@@ -591,7 +591,7 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
             </div>
           </div>
 
-          <ResultAnalysis raceId={selectedRace?.id} simOrder={results.map((r) => r.id)} />
+          <ResultAnalysis raceId={selectedRace?.id} simOrder={results.map((r) => r.id)} names={Object.fromEntries(results.map((r) => [r.id, r.name]))} />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-8">
             <h4 className="text-sm font-bold text-gray-500 mb-2 uppercase tracking-wider col-span-full">{t('live.allHorses')}</h4>
             {results.map((res, i) => (

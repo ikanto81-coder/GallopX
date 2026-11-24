@@ -1,4 +1,4 @@
-import { BET_SPECS, PREMIUM_ONLY_BETS, autoPickCoupon, aiPickLabel, type BetType } from '../lib/coupon-prob';
+import { BET_SPECS, PREMIUM_ONLY_BETS, autoPickCoupon, aiPickLabel, aiPickUnavailableReason, betUnavailableReason, type BetType } from '../lib/coupon-prob';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { effectiveTicket } from '../lib/ticket-legs';
 import { Ticket, Coins, Check, AlertCircle, Bot, TrendingUp, RefreshCw, Trophy, Save } from 'lucide-react';
@@ -99,7 +99,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   const [selectedHorses, setSelectedHorses] = useState<string[][]>(emptyTicket);
   const [bt, setBtState] = useState<BetType>('ganyan');
   const [applySel, setApplySel] = useState<string[][] | null>(null);
-  const setBt = (id: BetType) => { setBtState(id); setApplySel(null); resetTicketState(); };
+  const setBt = (id: BetType) => { setBtState(id); setApplySel(null); resetTicketState(); setAiNote(null); };
   const [isPlaying, setIsPlaying] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -141,6 +141,14 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   const spec = BET_SPECS[bt];
   /** Only the legs of the current bet type count (hidden legs from an earlier coupon never multiply in). */
   const activeHorses = useMemo(() => effectiveTicket(selectedHorses, betFormat, spec.legs), [selectedHorses, betFormat, spec.legs]);
+  /** Same availability rules as the bet-type buttons: the AI button is disabled with a visible reason instead of silently doing nothing. */
+  const fieldSize = legRaces[0]?.horses?.length || 0;
+  const legsAvail = legRaces.filter((l) => l.race).length;
+  const btReason = (id: BetType) => betUnavailableReason(id, fieldSize, legsAvail);
+  const aiReason: string | null = betFormat === 'fixed-odds'
+    ? (aiAnalyzedHorses.length ? null : 'Önce bir koşu seçin')
+    : aiPickUnavailableReason(bt, rankedIdsPerLeg, fieldSize, legsAvail);
+  const [aiNote, setAiNote] = useState<string | null>(null);
 
   /** Probability panel → ticket: AI picks, collider transfers and manual taps above land on this ticket too. */
   const onCpSel = (sel: string[][], cbt: string) => {
@@ -177,6 +185,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
     } else {
       const sel = autoPickCoupon(bt, rankedIdsPerLeg);
       if (!sel) {
+        setAiNote(aiReason || 'Bu bahis için yeterli at veya ardışık koşu yok.');
         setApplySel(null);
         setSelectedHorses(emptyTicket());
         setShowSimulatedTicket(false);
@@ -186,11 +195,14 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
       }
       resetTicketState();
       applyPickToTicket(sel);
+      if (spec.ordered) setOrdSel(sel.map((x) => x.slice())); // visible on the ticket at once (panel sync confirms it)
       setApplySel(sel);
     }
+    setAiNote('Yapay zeka seçimi kupona yazıldı. Şimdi “Kuponu Simüle Et”e basın.');
   };
 
   const clearTicket = () => {
+    setAiNote(null);
     setApplySel(null);
     resetTicketState();
   };
@@ -215,6 +227,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
     } else {
       newSelection[legIndex] = [...newSelection[legIndex], horseId];
     }
+    setAiNote(null);
     setSelectedHorses(newSelection);
     if (betFormat === 'pari-mutuel' && !spec.ordered) setApplySel(toCpSel(newSelection));
     runRef.current++;
@@ -388,22 +401,35 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
             {t('ticket.title')}
           </h3>
           <p className="text-sm font-medium text-amber-700/80 mt-1">{t('ticket.subtitle')}</p>
+          <p data-testid="ticket-sync-help" className="text-xs font-bold text-indigo-900 mt-1">Adım 2 · Yukarıdaki seçimler buraya otomatik gelir; burada da seçebilirsiniz.</p>
         </div>
         <button 
+          data-testid="ticket-ai"
           onClick={handleAIPick}
-          className="bg-white border border-amber-200 text-amber-700 hover:bg-amber-100 font-bold px-4 py-2 rounded-xl text-sm flex items-center gap-2 transition shadow-sm"
+          disabled={!!aiReason}
+          aria-disabled={!!aiReason}
+          title={aiReason || undefined}
+          className={`font-bold px-4 py-2 rounded-xl text-sm flex items-center gap-2 transition shadow-sm ${aiReason ? 'bg-slate-200 text-slate-700 border-2 border-dashed border-slate-400 cursor-not-allowed' : 'bg-white border border-amber-200 text-amber-700 hover:bg-amber-100'}`}
         >
           <Bot size={16} />
           <span data-testid="ticket-ai-label">{betFormat === 'pari-mutuel' ? aiPickLabel(bt, language) : t('ticket.aiPicksFixed')}</span>
         </button>
       </div>
 
+      {aiReason && (
+        <div data-testid="ticket-ai-reason" className="mb-3 relative z-10 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-900">
+          {betFormat === 'pari-mutuel' ? `${spec.tr}: ` : ''}Yapay zeka seçimi şu an yapılamıyor — {aiReason}
+        </div>
+      )}
+      {!aiReason && aiNote && (
+        <div data-testid="ticket-ai-note" className="mb-3 relative z-10 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">{aiNote}</div>
+      )}
       <div data-testid="ticket-all-bets" className="mb-4 relative z-10 rounded-2xl border border-indigo-200 bg-white/70 p-3">
-        <div className="text-xs font-black text-indigo-900 mb-2">Tüm TJK bahis türleri: birini seçin, “Kupon isabet olasılığı” bölümünde kurup simüle edin</div>
+        <div className="text-xs font-black text-indigo-900 mb-2">Bahis türü (yukarıdaki bölümle aynı seçimdir; ⦸ = bu koşuda oynanamaz)</div>
         <div className="flex flex-wrap gap-1.5">
           {Object.values(BET_SPECS).map((b) => (
-            <button key={b.id} data-testid={`ticket-bt-${b.id}`} onClick={() => { setBt(b.id); try { window.dispatchEvent(new CustomEvent('gx-bet', { detail: b.id })); } catch { /* */ } }} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${bt === b.id ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-indigo-50 text-indigo-800 border-indigo-100 hover:bg-indigo-100'}`}>
-              {b.tr} · {b.unitTL.toLocaleString('tr-TR')} TL{PREMIUM_ONLY_BETS.includes(b.id) ? ' (Premium)' : ''}
+            <button key={b.id} data-testid={`ticket-bt-${b.id}`} title={btReason(b.id) || b.desc} onClick={() => setBt(b.id)} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${bt === b.id ? 'bg-indigo-600 text-white border-indigo-700' : btReason(b.id) ? 'bg-slate-200 text-slate-700 border-slate-400 border-dashed' : 'bg-indigo-50 text-indigo-800 border-indigo-100 hover:bg-indigo-100'}`}>
+              {b.tr} · {b.unitTL.toLocaleString('tr-TR')} TL{PREMIUM_ONLY_BETS.includes(b.id) ? ' (Premium)' : ''}{btReason(b.id) ? ' ⦸' : ''}
             </button>
           ))}
         </div>
@@ -435,13 +461,13 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         </div>
         {isOrdered && (
           <div data-testid="ticket-ordered" className="mb-3 rounded-xl border-2 border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900">
-            <div className="font-black mb-1">{spec.tr}: sıralar yukarıdaki “Kupon isabet olasılığı” bölümünden gelir</div>
+            <div className="font-black mb-1">{spec.tr}: sıralar</div>
             {ordReady ? (
               <ol className="list-none space-y-0.5">
                 {ticketLegs.map((l) => <li key={l.leg} className="font-bold"><span className="text-indigo-700">{l.label}:</span> {l.horseName}</li>)}
               </ol>
             ) : (
-              <div className="text-xs font-medium text-indigo-800">Her sıra için at seçin ya da “Yapay zeka {spec.tr.toLowerCase()}” butonuna basın; sonra “Kuponu Simüle Et”.</div>
+              <div className="text-xs font-medium text-indigo-800">Yukarıdaki bölümde her sıra için at seçin ya da “{aiPickLabel(bt, 'tr')}” butonuna basın; sonra “Kuponu Simüle Et”.</div>
             )}
           </div>
         )}
