@@ -336,7 +336,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         raceIds = used.map((l) => legRaces[l.i]?.race?.id).filter(Boolean) as string[];
         selections = used.map((l) => l.x);
       }
-      if (!betType || raceIds.length !== selections.length) { if (run === runRef.current) setTicketProb({ ok: false, message: 'Ayaklar seçili koşudan itibaren ardışık olmalı.' }); return; }
+      if (!betType || (spec.ordered && betFormat === 'pari-mutuel' ? raceIds.length !== 1 : raceIds.length !== selections.length)) { if (run === runRef.current) setTicketProb({ ok: false, message: 'Ayaklar seçili koşudan itibaren ardışık olmalı.' }); return; }
       const body = { betType, raceIds, selections };
       const j = await requestCouponProb(body);
       if (run !== runRef.current) return; // a newer simulation or a reset happened meanwhile
