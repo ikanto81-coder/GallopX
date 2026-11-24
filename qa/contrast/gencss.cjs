@@ -51,3 +51,9 @@ for (const [f, c] of Object.entries(deeper)) out.push(`.bg-${f}-500.text-white{b
 out.push('.bg-emerald-600.text-white{background-color:#047857}');
 out.push('.bg-indigo-600 .text-indigo-200,.bg-indigo-600.text-indigo-200{color:#e0e7ff!important}');
 process.stdout.write(out.join('\n') + '\n');
+// Bright warm fills (amber/yellow/lime 300-500) keep their dark text in dark mode (AdSlot CTA etc.).
+{
+  const fills = ['amber','yellow','lime'].flatMap(f => [300,400,500].map(n => `.bg-${f}-${n}`)).join(',');
+  const txt = ['slate','gray'].flatMap(f => [700,800,900,950].map(n => `.text-${f}-${n}`)).join(',');
+  process.stdout.write(`html.dark :is(${fills}):is(${txt}):is(${txt}):is(${txt}){color:#0f172a!important}\n`);
+}
