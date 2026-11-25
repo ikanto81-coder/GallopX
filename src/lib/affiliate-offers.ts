@@ -183,21 +183,6 @@ export const HOUSE_ADS: Offer[] = [
     active: true,
     weight: 3,
   },
-  {
-    id: 'house-aetheria',
-    category: 'ulasim',
-    network: 'partnerstack',
-    countries: ['*'],
-    url: 'https://aetheria.cairakuzey.cloud?utm_source=gallopx&utm_medium=banner&utm_campaign=house_ads',
-    label: 'Aetheria · Ege VIP Seyahat, Yat & Özel Transfer Deneyimleri',
-    subtitle: 'Özel yat kiralama, VIP havalimanı transferi ve kişiye özel Ege tatil rotaları',
-    badge: 'Önerilen Proje · Sponsorlu',
-    cta: 'Deneyimleri Gör →',
-    brand: 'Aetheria',
-    isHouseAd: true,
-    active: true,
-    weight: 3,
-  },
 ];
 
 const EU = ['DE', 'FR', 'IT', 'ES', 'NL', 'BE', 'AT', 'IE', 'PT', 'SE', 'DK', 'FI', 'PL', 'CZ', 'GR'];

@@ -107,7 +107,8 @@ export function AdSlot({
 
   const vSeed = variant === 'top' ? 0 : variant === 'inline' ? 1 : variant === 'bottom' ? 2 : 3;
   const azOffer = azList[(vSeed + tick) % azList.length] || selectInitialPair(variant, country, urls, category).amazon;
-  const houseOffer = hList[(vSeed + tick) % hList.length] || selectInitialPair(variant, country, urls, category).house;
+  // No house ad left (projects can be shut down): show only the affiliate card, never an empty frame.
+  const houseOffer: Offer | null = hList.length ? (hList[(vSeed + tick) % hList.length] || selectInitialPair(variant, country, urls, category).house || null) : null;
 
   const dark = theme === 'dark';
 
@@ -119,7 +120,7 @@ export function AdSlot({
       data-testid="affiliate-slot"
       className={`w-full max-w-full min-w-0 overflow-hidden ${className}`}
     >
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+      <div className={`grid grid-cols-1 ${houseOffer ? 'lg:grid-cols-2' : ''} gap-3`}>
         {/* Card 1: Amazon Associates (cairakuzey-20) Affiliate Card */}
         <a
           href={azOffer.url}
@@ -164,6 +165,7 @@ export function AdSlot({
         </a>
 
         {/* Card 2: Cross-Promo House Ad (Ismail's Own Projects) */}
+        {houseOffer && (
         <a
           href={houseOffer.url}
           target="_blank"
@@ -205,6 +207,7 @@ export function AdSlot({
             {houseOffer.cta || 'Keşfet →'}
           </span>
         </a>
+        )}
       </div>
     </aside>
   );

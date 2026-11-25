@@ -7,7 +7,9 @@ describe('affiliate & house-ad slots (no AdSense/AdMob)', () => {
     expect(AMAZON_US_TAG).toBe('cairakuzey-20');
     for (const o of AFFILIATE_OFFERS) { expect(o.url).toMatch(/^https:\/\/www\.amazon\.com\/.*tag=cairakuzey-20$/); expect(isSafeOffer(o)).toBe(true); }
     for (const o of AMAZON_OFFERS) { expect(o.url).toContain('tag=cairakuzey-20'); expect(isSafeOffer(o)).toBe(true); }
-    expect(HOUSE_ADS.map((h) => h.id)).toEqual(['house-cairastore', 'house-campora', 'house-affilieightx', 'house-sleepybaby', 'house-aetheria']);
+    expect(HOUSE_ADS.map((h) => h.id)).toEqual(['house-cairastore', 'house-campora', 'house-affilieightx', 'house-sleepybaby']);
+    // Aetheria was shut down: no offer, link or text may remain.
+    expect(JSON.stringify(allOffers()).toLowerCase()).not.toContain('aetheria');
     for (const h of HOUSE_ADS) { expect(isSafeOffer(h)).toBe(true); }
     expect(isSafeOffer({ url: 'https://casino.example', label: 'Bahis' })).toBe(false);
     expect(isSafeOffer({ url: 'https://nesine.com', label: 'Kupon' })).toBe(false);
