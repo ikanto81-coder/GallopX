@@ -82,9 +82,9 @@ jobs:
           CERT=$(grep -m1 "SHA-256 digest" out/apksigner.txt | awk '{print $NF}')
           AABCERT=$(keytool -printcert -jarfile "$AAB" | grep -m1 "SHA256:" | awk '{print $2}' | tr -d ':' | tr 'A-F' 'a-f')
           BADGE=$("$BT/aapt2" dump badging "$APK" | head -1)
-          PKG=$(echo "$BADGE" | sed -E "s/.*name='([^']+)'.*/\1/")
-          GOTVC=$(echo "$BADGE" | sed -E "s/.*versionCode='([^']+)'.*/\1/")
-          GOTVN=$(echo "$BADGE" | sed -E "s/.*versionName='([^']+)'.*/\1/")
+          PKG=$(echo "$BADGE" | sed -E "s/^package: name='([^']+)'.*/\1/")
+          GOTVC=$(echo "$BADGE" | sed -E "s/.* versionCode='([^']+)'.*/\1/")
+          GOTVN=$(echo "$BADGE" | sed -E "s/.* versionName='([^']+)'.*/\1/")
           [ "$PKG" = "$EXPECTED_APP_ID" ] || { echo "PAKET UYMUYOR: $PKG"; exit 1; }
           [ "$CERT" = "$EXPECTED_CERT_SHA256" ] || { echo "APK İMZASI UYMUYOR"; exit 1; }
           [ "$AABCERT" = "$EXPECTED_CERT_SHA256" ] || { echo "AAB İMZASI UYMUYOR"; exit 1; }
