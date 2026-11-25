@@ -3,20 +3,22 @@
   "appName": "GallopX",
   "webDir": "dist-app",
   "server": {
+    "url": "https://gallopxapp.com",
+    "cleartext": false,
     "androidScheme": "https",
-    "hostname": "gallopx-auth-host.web.app",
-    "url": "https://gallopxapp.com"
-  },
-  "android": {
-    "allowMixedContent": false
+    "allowNavigation": [
+      "gallopxapp.com",
+      "*.gallopxapp.com",
+      "accounts.google.com",
+      "*.google.com",
+      "*.googleapis.com",
+      "*.firebaseapp.com"
+    ]
   },
   "plugins": {
-    "AdMob": {},
     "FirebaseAuthentication": {
-      "skipNativeAuth": true,
-      "providers": [
-        "google.com"
-      ]
+      "skipNativeAuth": false,
+      "providers": ["google.com"]
     }
   }
 }

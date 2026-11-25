@@ -1,8 +1,10 @@
 apply plugin: 'com.android.application'
 
-def ksPropsFile = file(System.getProperty('user.home') + '/secrets/gallopx/keystore.properties')
-def ksProps = new Properties()
-if (ksPropsFile.exists()) { ksPropsFile.withInputStream { ksProps.load(it) } }
+def keystorePropertiesFile = file(System.getenv("GALLOPX_KEYSTORE_PROPS") ?: "/home/box/secrets/gallopx/keystore.properties")
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
 
 android {
     namespace "com.cairakuzey.gallopx"
@@ -11,40 +13,26 @@ android {
         applicationId "com.cairakuzey.gallopx"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName "1.2"
+        versionCode (project.findProperty("VERSION_CODE") ? project.findProperty("VERSION_CODE").toInteger() : 3)
+        versionName (project.findProperty("VERSION_NAME") ?: "1.1.0")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
-             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
-             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
     signingConfigs {
         release {
-            if (ksPropsFile.exists()) {
-                storeFile file(ksProps['storeFile'])
-                storePassword ksProps['storePassword']
-                keyAlias ksProps['keyAlias']
-                keyPassword ksProps['keyPassword']
+            if (keystorePropertiesFile.exists()) {
+                storeFile file(keystoreProperties['storeFile'])
+                storePassword keystoreProperties['storePassword']
+                keyAlias keystoreProperties['keyAlias']
+                keyPassword keystoreProperties['keyPassword']
             }
         }
     }
     buildTypes {
-        debug {
-            // Google TEST AdMob ids for debug builds
-            resValue "string", "admob_app_id", "ca-app-pub-3940256099942544~3347511713"
-            resValue "string", "admob_banner_id", "ca-app-pub-3940256099942544/6300978111"
-            resValue "string", "admob_interstitial_id", "ca-app-pub-3940256099942544/1033173712"
-            resValue "bool", "admob_is_testing", "true"
-        }
         release {
-            // REAL AdMob ids (publisher pub-5931271388605938)
-            resValue "string", "admob_app_id", "ca-app-pub-5931271388605938~2559574447"
-            resValue "string", "admob_banner_id", "ca-app-pub-5931271388605938/3078449190"
-            resValue "string", "admob_interstitial_id", "ca-app-pub-5931271388605938/7757639819"
-            resValue "bool", "admob_is_testing", "false"
-            if (ksPropsFile.exists()) { signingConfig signingConfigs.release }
+            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

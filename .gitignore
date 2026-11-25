@@ -14,3 +14,11 @@ firebase-service-account*.json
 .gallopx_admin_session_secret
 .firebase/
 .env.polar-sandbox
+
+# Android (Cerybro B5): yerel dosyalar depoya girmez
+android/app/google-services.json
+dist-app/
+*.apk
+*.aab
+*.jks
+*.keystore
