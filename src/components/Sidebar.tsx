@@ -67,6 +67,7 @@ export function Sidebar({
             {menuItems.map((item) => (
               <button
                 key={item.id}
+                data-testid={`nav-${item.id}`}
                 onClick={() => {
                   setActiveTab(item.id);
                   setIsOpen(false);

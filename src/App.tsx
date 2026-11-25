@@ -1,6 +1,7 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef, useLayoutEffect } from "react";
 import axios from "axios";
 import { calculateRisk } from "./utils/riskCalculator";
+import { clearScrollHolds } from "./lib/pin-scroll";
 import { HorseList } from "./components/HorseList";
 import { HorseProfileView } from "./components/HorseProfileView";
 import { Sidebar } from "./components/Sidebar";
@@ -67,6 +68,13 @@ export default function App() {
   const [showLandingPage, setShowLandingPage] = useState(true);
   const [showWelcome, setShowWelcome] = useState(false);
   const [activeTab, setActiveTab] = useState("dashboard");
+  /** Scroll container of the tab content (desktop) — a newly opened tab always starts at the top. */
+  const tabScrollRef = useRef<HTMLDivElement | null>(null);
+  const firstTabRender = useRef(true);
+  useLayoutEffect(() => {
+    if (firstTabRender.current) { firstTabRender.current = false; return; }
+    try { clearScrollHolds(); if (tabScrollRef.current) tabScrollRef.current.scrollTop = 0; window.scrollTo({ top: 0, left: 0 }); } catch { /* */ }
+  }, [activeTab]);
   const [selectedHorseId, setSelectedHorseId] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -351,6 +359,7 @@ export default function App() {
     if (!statFilterModal || statFilterModal === "all") return currentHorses;
     return currentHorses.filter((horse) => {
       const riskAnalysis = calculateRisk(horse, "all", "all", t);
+      if (riskAnalysis.noData) return false;
       if (statFilterModal === "highRisk") return riskAnalysis.riskScore > 75;
       if (statFilterModal === "trusted") return riskAnalysis.riskScore < 35;
       if (statFilterModal === "surprise")
@@ -613,6 +622,8 @@ export default function App() {
             <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
               <button
                 onClick={() => setSidebarOpen(true)}
+                aria-label="Menüyü aç"
+                data-testid="menu-open"
                 className="p-2 -ml-2 shrink-0 rounded-lg text-gray-500 hover:bg-gray-100 lg:hidden"
               >
                 <Menu size={20} />
@@ -859,7 +870,7 @@ export default function App() {
           />
 
           <main className="flex-1 overflow-hidden relative">
-            <div className="h-full overflow-y-auto p-4 lg:p-8">
+            <div ref={tabScrollRef} data-testid="tab-scroll" className="h-full overflow-y-auto p-4 lg:p-8">
               <div className="max-w-7xl mx-auto w-full">
                 <AdSlot
                   subscriptionPlan={subscriptionPlan}

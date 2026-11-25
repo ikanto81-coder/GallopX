@@ -82,6 +82,10 @@ export interface RiskAnalysis {
   riskScore: number; // 0-100 (Higher = more risky/volatile)
   confidenceScore: number; // 0-100 (Higher = more confident in our analysis based on available data)
   rewardPotential: number; // 0-100 (Higher = better potential payout relative to risk)
+  /** true when the horse has no real past-race data (no TJK history, no Son6) — UI must show an empty state, not numbers. */
+  noData?: boolean;
+  dataSource?: 'history' | 'lastSix' | 'none';
+  runsCount?: number;
   explanation: RiskExplanation;
 }
 

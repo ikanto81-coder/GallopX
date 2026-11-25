@@ -15,6 +15,7 @@ export function DashboardStats({ horses, onStatClick }: { horses: Horse[], onSta
   horses.forEach(horse => {
     // Generate risk analysis (using 'all' for track/distance as a baseline average)
     const riskAnalysis = calculateRisk(horse, 'all', 'all', t);
+    if (riskAnalysis.noData) return; // verisi olmayan at sayılmaz
     
     if (riskAnalysis.riskScore < 35) {
       trustedCount++;

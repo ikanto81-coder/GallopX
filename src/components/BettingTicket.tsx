@@ -412,8 +412,10 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
           <Ticket size={160} />
         </div>
       
-      <div className="flex items-center justify-between mb-6 relative z-10">
-        <div>
+      {/* Fixed geometry: the AI button's label changes with the bet type; it must never change this row's height
+          (pinScroll keeps the clicked bet button still, so any height change here would move the heading). */}
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-6 relative z-10">
+        <div className="min-w-0">
           <h3 className="font-black text-gray-900 flex items-center gap-2 text-xl">
             <Ticket size={24} className="text-amber-500" />
             {t('ticket.title')}
@@ -427,27 +429,13 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
           disabled={!!aiReason}
           aria-disabled={!!aiReason}
           title={aiReason || undefined}
-          className={`font-bold px-4 py-2 rounded-xl text-sm flex items-center gap-2 transition shadow-sm ${aiReason ? 'bg-slate-200 text-slate-700 border-2 border-dashed border-slate-400 cursor-not-allowed' : 'bg-white border border-amber-200 text-amber-700 hover:bg-amber-100'}`}
+          className={`font-bold px-4 h-10 w-full sm:w-64 shrink-0 justify-center rounded-xl text-sm flex items-center gap-2 transition shadow-sm ${aiReason ? 'bg-slate-200 text-slate-700 border-2 border-dashed border-slate-400 cursor-not-allowed' : 'bg-white border border-amber-200 text-amber-700 hover:bg-amber-100'}`}
         >
           <Bot size={16} />
-          <span data-testid="ticket-ai-label">{betFormat === 'pari-mutuel' ? aiPickLabel(bt, language) : t('ticket.aiPicksFixed')}</span>
+          <span data-testid="ticket-ai-label" className="truncate">{betFormat === 'pari-mutuel' ? aiPickLabel(bt, language) : t('ticket.aiPicksFixed')}</span>
         </button>
       </div>
 
-      {aiReason && (
-        <div data-testid="ticket-ai-reason" className="mb-3 relative z-10 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-900">
-          {betFormat === 'pari-mutuel' ? `${spec.tr}: ` : ''}Yapay zeka seçimi şu an yapılamıyor — {aiReason}
-        </div>
-      )}
-      {!aiReason && aiNote && (
-        <div data-testid="ticket-ai-note" className="mb-3 relative z-10 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">{aiNote}</div>
-      )}
-      {betFormat === 'pari-mutuel' && ticketLegs.length > 0 && (
-        <div data-testid="ticket-pick-summary" className="mb-3 relative z-10 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
-          <span className="font-black">{spec.tr} · seçilen atlar:</span>{' '}
-          {ticketLegs.map((l, i) => <span key={l.leg} className="font-bold">{i > 0 ? (isOrdered ? ' → ' : ' · ') : ''}{(isOrdered || spec.legs > 1) ? `${l.label}: ` : ''}{l.horseName}</span>)}
-        </div>
-      )}
       <div data-testid="ticket-all-bets" className="mb-4 relative z-10 rounded-2xl border border-indigo-200 bg-white/70 p-3">
         <div className="text-xs font-black text-indigo-900 mb-2">Yapay zeka bahis · bahis türü seçin, atlar ve sıraları hemen kupona yazılır{playable.length < Object.keys(BET_SPECS).length ? ` (bu koşuda oynanamayan ${Object.keys(BET_SPECS).length - playable.length} tür gizli)` : ''}</div>
         <div className="flex flex-wrap gap-1.5">
@@ -458,6 +446,22 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
           ))}
         </div>
       </div>
+      {/* Always rendered with a reserved height: the strip never appears/disappears above or below the
+          bet buttons, so nothing shifts when a bet type is clicked (only its text changes). */}
+      {betFormat === 'pari-mutuel' && (
+        <div data-testid="ticket-status" className="mb-4 relative z-10 min-h-[3.25rem] flex items-center" aria-live="polite">
+          {aiReason ? (
+            <div data-testid="ticket-ai-reason" className="w-full rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-900">{spec.tr}: Yapay zeka seçimi şu an yapılamıyor — {aiReason}</div>
+          ) : ticketLegs.length > 0 ? (
+            <div data-testid="ticket-pick-summary" className="w-full rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
+              <span className="font-black">{spec.tr} · seçilen atlar:</span>{' '}
+              {ticketLegs.map((l, i) => <span key={l.leg} className="font-bold">{i > 0 ? (isOrdered ? ' → ' : ' · ') : ''}{(isOrdered || spec.legs > 1) ? `${l.label}: ` : ''}{l.horseName}</span>)}
+            </div>
+          ) : (
+            <div data-testid="ticket-pick-empty" className="w-full rounded-xl border border-dashed border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900">{spec.tr}: atlar seçilince burada sırasıyla görünür.</div>
+          )}
+        </div>
+      )}
       <div className="flex gap-2 mb-6 relative z-10 bg-white/50 p-1.5 rounded-2xl border border-amber-200">
         <button 
           onClick={() => handleFormatChange('pari-mutuel')}

@@ -656,6 +656,20 @@ async function startServer() {
   let histRuns: Record<string, HistRun[]> = {};
   try { if (histFile) histRuns = JSON.parse(fs.readFileSync(histFile, 'utf8')).runs || {}; } catch {}
   const horseHistory = (horseId: string): HistRun[] => histRuns[String(horseId).replace(/^tjk_h_/, '')] || [];
+  /** Profiles: when the program has no dated result rows for a horse, attach its real TJK result runs (backfill). Nothing is invented. */
+  const withRealHistory = (horses: any[]): any[] => (Array.isArray(horses) ? horses.map((h) => {
+    if (!h || (Array.isArray(h.history) && h.history.length)) return h;
+    const runs = horseHistory(h.id);
+    if (!runs.length) return h;
+    const history = [...runs].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10).map((r) => ({
+      date: `${r.date.slice(0, 4)}-${r.date.slice(4, 6)}-${r.date.slice(6, 8)}`,
+      position: r.finish ?? 0,
+      distance: r.distance ?? 0,
+      trackCondition: undefined,
+      trackType: undefined, // backfill has no surface/condition; not guessed
+    }));
+    return { ...h, history };
+  }) : horses);
   const raceFieldInputs = (payload: any, race: any) => {
     const byId = new Map(payload.data.horses.map((h: any) => [h.id, h]));
     return (race.horseIds || []).map((id: string) => byId.get(id)).filter(Boolean);
@@ -1226,7 +1240,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     try {
       const { payload } = await tieredProgram(req, res);
       res.json({
-        data: payload.data.horses,
+        data: withRealHistory(payload.data.horses),
         meta: {
           source: payload.source,
           liveApiConfigured: payload.source !== 'demo',

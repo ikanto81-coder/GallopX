@@ -34,7 +34,7 @@ describe('availability + tiers', () => {
     expect(betAvailable('plase_ikili', 2, 1)).toBe(false); expect(betAvailable('g6', 9, 5)).toBe(false); expect(betAvailable('g6', 9, 6)).toBe(true);
   });
   it('tier split', () => { expect(STANDARD_BETS).toContain('plase_ikili'); expect(PREMIUM_ONLY_BETS).toEqual(['tabela', 'sirali_besli', 'g3', 'g4', 'g5', 'g6', 'g7']); });
-  it('suggestion text', () => { expect(altSuggestionText('plase_ikili', 0.67)).toBe('Plase İkili oynarsanız olasılık %67 olabilir'); });
+  it('suggestion text', () => { expect(altSuggestionText('plase_ikili', 0.67)).toBe('Plase İkili oynarsanız isabet olasılığı %67 olabilir'); expect(altSuggestionText('plase', 0.4, 0.2)).toBe('Plase oynarsanız isabet olasılığı %40 olabilir (şu anki kupon %20)'); });
 });
 describe('sıralı beşli + reasons', () => {
   it('5B komple 5 at = 120 kombinasyon = 150 TL (TJK tablosu)', () => { expect(C({ betType: 'sirali_besli', sel: Array.from({ length: 5 }, () => h(5)) })).toBe(120); expect(cost({ betType: 'sirali_besli', sel: Array.from({ length: 5 }, () => h(5)) })).toBe(150); });

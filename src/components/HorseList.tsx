@@ -35,7 +35,7 @@ export function HorseList({ horses, targetDistance, targetTrackType, selectedId,
         const analysis = calculateRisk(horse, targetDistance, targetTrackType, t);
         return { horse, analysis };
       })
-      .sort((a, b) => a.analysis.riskScore - b.analysis.riskScore); // Düşük riskli atlar üstte
+      .sort((a, b) => (a.analysis.noData ? 1 : 0) - (b.analysis.noData ? 1 : 0) || a.analysis.riskScore - b.analysis.riskScore); // Düşük riskli atlar üstte; verisi olmayanlar en altta
       
     if (limit) {
       sorted = sorted.slice(0, limit);
@@ -85,7 +85,14 @@ export function HorseList({ horses, targetDistance, targetTrackType, selectedId,
                 </span>
               </div>
               
+              {analysis.noData ? (
               <div className="flex flex-wrap gap-2 mb-3">
+                <div data-testid="horse-nodata" className="flex items-center gap-1 px-2 py-1 rounded-md text-gray-700 bg-gray-100 border border-gray-200">
+                  <span className="text-[10px] font-bold uppercase tracking-wider">Risk / Güven: veri yok</span>
+                </div>
+              </div>
+              ) : (
+              <div className="flex flex-wrap gap-2 mb-3" data-testid="horse-scores" title={analysis.dataSource === 'lastSix' ? `TJK son ${analysis.runsCount} yarış derecesinden hesaplandı` : `${analysis.runsCount} TJK yarış sonucundan hesaplandı`}>
                 <div className={`flex items-center gap-1 px-2 py-1 rounded-md ${getRiskColor(analysis.riskScore)}`}>
                   <ShieldAlert size={12} className="shrink-0" />
                   <span className="text-[10px] font-bold uppercase tracking-wider">{t('horse_list.risk')} {analysis.riskScore}</span>
@@ -95,6 +102,7 @@ export function HorseList({ horses, targetDistance, targetTrackType, selectedId,
                   <span className="text-[10px] font-bold uppercase tracking-wider">{t('horse_list.confidence')} {analysis.confidenceScore}</span>
                 </div>
               </div>
+              )}
 
               <div className="flex justify-between w-full text-sm text-gray-500 font-medium pb-3 mb-2 border-b border-gray-100/60">
                 <span className="flex flex-col gap-0.5 min-w-0">

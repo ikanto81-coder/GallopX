@@ -60,6 +60,8 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
   useEffect(() => {
     let off = false;
     (async () => {
+      // Favourites/alerts are per Firebase user: an admin cookie session without a signed-in user has no uid, so don't ask (avoids a 403).
+      if (!auth.currentUser) return;
       const r = await fetch('/api/alerts', { headers: await premiumHeaders(), credentials: 'include' });
       if (off || !r.ok) return;
       const j = await r.json();

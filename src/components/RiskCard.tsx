@@ -47,6 +47,10 @@ export function RiskCard({ analysis, horse, onClose }: Props) {
 
       {/* Scores with Progress Bars */}
       <div className="p-6 md:p-8 flex flex-col gap-7 border-b border-gray-100">
+        {analysis.noData ? (
+        <div data-testid="scores-nodata" className="p-4 rounded-2xl border border-dashed border-gray-300 bg-white text-sm font-medium text-gray-700">
+          Bu at için TJK'da geçmiş yarış kaydı bulunamadı (ilk koşusu olabilir). Risk, güven ve potansiyel skoru gerçek veri olmadan hesaplanmıyor.
+        </div>) : (<>
         <ScoreRow 
           label={t('horse_list.riskLvl')} 
           score={analysis.riskScore} 
@@ -68,6 +72,7 @@ export function RiskCard({ analysis, horse, onClose }: Props) {
           type="reward" 
           t={t}
         />
+        </>)}
       </div>
 
       {/* Performance Chart */}
@@ -76,7 +81,7 @@ export function RiskCard({ analysis, horse, onClose }: Props) {
           <History size={16} className="text-gray-400" />
           <h4 className="font-bold text-gray-900 text-sm">{t('risk.perfHistory')}</h4>
         </div>
-        <PerformanceChart history={horse.history} />
+        <PerformanceChart history={horse.history} lastSix={horse.lastSix} />
       </div>
 
       {/* Why Section */}

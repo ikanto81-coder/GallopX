@@ -3,7 +3,7 @@ import type { Horse } from '../types';
 import VB from '../data/value-backtest.json';
 import { valuePicks, fieldBucket, rankByEV, valuePickAllowed, type BetEV } from '../lib/value-pick';
 import { FOREIGN_NO_PICK_TR, FOREIGN_NOTE_TR } from '../lib/track-list';
-import { BET_SPECS, SINGLE_RACE_BETS, simulateCoupon, couponFromOrder, type BetType } from '../lib/coupon-prob';
+import { BET_SPECS, SINGLE_RACE_BETS, simulateCoupon, couponFromOrder, recommendBetType, type BetType } from '../lib/coupon-prob';
 import { transferToSimulator } from '../lib/coupon-store';
 
 const RISK = 'Risk notu: Bunlar geçmiş verilere dayalı tahminlerdir, kazanç garantisi yoktur. Kaybetmeyi göze alamayacağınız parayla oynamayın.';
@@ -39,11 +39,12 @@ export function ValueAnalysis({ raceId, horses, betType, res, sel, country }: { 
     rows.push({ betType: 'g6', hitProb: null, avgPayout: null, cost: 1, ev: null, reason: "6'lı ganyan çok ayaklı; tek koşu modeliyle hesaplanmıyor" });
     return rankByEV(rows);
   }, [vp, n]);
-  const best = ranked.find((r) => r.ev != null);
   const hitP = res?.ok ? res.prob as number : null;
   const pay = betType ? (betType === 'ganyan' && res?.ok && sel?.[0]?.length === 1 && hs.find((h) => h.id === sel[0][0])?.liveOdds ? { v: hs.find((h) => h.id === sel[0][0])!.liveOdds! } : avgPayoutFor(betType, n)) : { v: null, why: 'bahis türü yok' };
   const units = res?.ok ? Number(res.combinations) || 1 : 1;
   const evCoupon = hitP != null && pay.v != null ? hitP * pay.v - units : null;
+  /** Only a genuinely better, related bet type is recommended (rule: recommendBetType in coupon-prob.ts). */
+  const best = recommendBetType(betType, hitP, evCoupon, ranked);
   const T = (VB.backtest.test.live.bets as any);
   const label = (b: string) => (BET_SPECS as any)[b]?.tr || (b === 'g6' ? "6'lı Ganyan" : b);
   const allowed = valuePickAllowed(country, VB as any);
@@ -72,7 +73,7 @@ export function ValueAnalysis({ raceId, horses, betType, res, sel, country }: { 
           <b className="text-sm">Analiz bilgisi</b>
           <div data-testid="ai-hit">Bu kuponun isabet olasılığı: <b>%{f1(hitP! * 100)}</b></div>
           <div data-testid="ai-ev">Beklenen kâr/zarar ({units} birim): {evCoupon != null ? <b className={evCoupon > 0 ? 'text-emerald-700' : 'text-rose-700'}>{f1(evCoupon, 2)} birim</b> : <Dash why={pay.why || 'veri yok'} />}</div>
-          {best && <div data-testid="ai-best" className="text-emerald-800">Önerilen bahis türü: <b>{label(best.betType)}</b> · isabet %{f1(best.hitProb! * 100)}{best.ev! <= 0 ? ' (bu koşuda hiçbir tür kâr beklentisi göstermiyor)' : ''}</div>}
+          {best && <div data-testid="ai-best" className="text-emerald-800">Önerilen bahis türü: <b>{label(best.betType)}</b> · isabet %{f1(best.hitProb! * 100)} (şu anki kupon %{f1(hitP! * 100)}){best.ev != null ? ` · beklenen kâr ${f1(best.ev, 2)} birim` : ''}</div>}
           <details data-testid="ai-details" className="mt-1">
           <summary className="font-bold cursor-pointer">Ayrıntılar</summary>
           <div data-testid="ai-random">Rastgele bir atın kazanma şansı ({n} at): {n ? <b>%{f1(100 / n)}</b> : <Dash why="at listesi yok" />}</div>

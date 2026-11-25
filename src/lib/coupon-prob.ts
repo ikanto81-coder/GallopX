@@ -240,13 +240,56 @@ export function topVirtualCoupons(leg: Leg, bt: BetType, k = 5, sims = 20000, se
 
 /** Alternative bet types (single race) allowed for a tier, excluding the current one. */
 export function altBetCandidates(current: string, premium: boolean): BetType[] {
-  return SINGLE_RACE_BETS.filter((b) => b !== current && (premium || STANDARD_BETS.includes(b)));
+  const rel = RELATED_BETS[current as BetType];
+  return SINGLE_RACE_BETS.filter((b) => b !== current && (!rel || rel.includes(b)) && (premium || STANDARD_BETS.includes(b)));
 }
-/** Pick the highest-probability alternative that beats the current suggestion. */
-export function pickBestAlternative<T extends { prob: number }>(currentProb: number | null | undefined, alts: (T | null | undefined)[]): T | null {
+/**
+ * Recommendation rule (documented, used by the collider/transfer suggestion and "Analiz bilgisi"):
+ * - Only RELATED bet types are compared (one step easier/harder on the same finishing order, e.g.
+ *   Ganyan ↔ Plase/İkili, Sıralı Üçlü ↔ Sıralı İkili/Tabela). Never Ganyan → Sıralı Beşli.
+ * - A suggestion must reach at least MIN_ALT_HIT (5%) hit probability.
+ * - "Genuinely better" = higher hit probability: at least ALT_MIN_REL_GAIN (10%) relatively AND
+ *   ALT_MIN_ABS_GAIN (1 point) absolutely above the current coupon.
+ * - Trade-off (recommendBetType only): a lower hit rate is accepted only when the expected
+ *   profit is positive and at least ALT_MIN_EV_GAIN (0.2 units) better than the current coupon,
+ *   and the hit rate stays ≥ max(MIN_ALT_HIT, half of the current one).
+ * Otherwise there is no recommendation.
+ */
+export const RELATED_BETS: Partial<Record<BetType, BetType[]>> = {
+  ganyan: ['plase', 'ikili'],
+  plase: ['ganyan', 'plase_ikili'],
+  ikili: ['ganyan', 'plase_ikili', 'sirali_ikili'],
+  plase_ikili: ['plase', 'ikili'],
+  sirali_ikili: ['ikili', 'uclu'],
+  uclu: ['sirali_ikili', 'tabela'],
+  tabela: ['uclu', 'sirali_besli'],
+  sirali_besli: ['tabela'],
+};
+export const MIN_ALT_HIT = 0.05;
+export const ALT_MIN_REL_GAIN = 0.10;
+export const ALT_MIN_ABS_GAIN = 0.01;
+export const ALT_MIN_EV_GAIN = 0.2;
+export const isRelatedBet = (current: string, b: string) => !!RELATED_BETS[current as BetType]?.includes(b as BetType);
+const clearlyHigher = (p: number, cur: number | null | undefined) => cur == null || (p >= cur * (1 + ALT_MIN_REL_GAIN) && p - cur >= ALT_MIN_ABS_GAIN);
+/** Highest-probability alternative that is clearly better than the current coupon (see rule above); null otherwise. */
+export function pickBestAlternative<T extends { prob: number; b?: string }>(currentProb: number | null | undefined, alts: (T | null | undefined)[], current?: string): T | null {
   let best: T | null = null;
-  for (const a of alts) if (a && typeof a.prob === 'number' && (!best || a.prob > best.prob)) best = a;
-  return best && (currentProb == null || best.prob > currentProb) ? best : null;
+  for (const a of alts) {
+    if (!a || typeof a.prob !== 'number' || !Number.isFinite(a.prob) || a.prob < MIN_ALT_HIT) continue;
+    if (current && a.b && (a.b === current || !isRelatedBet(current, a.b))) continue;
+    if (!best || a.prob > best.prob) best = a;
+  }
+  return best && clearlyHigher(best.prob, currentProb) ? best : null;
+}
+export interface BetRow { betType: string; hitProb: number | null; ev: number | null }
+/** "Önerilen bahis türü" for the current coupon: higher hit first (best EV among those), else the EV trade-off; null = no recommendation. */
+export function recommendBetType<T extends BetRow>(current: string | undefined, currentHit: number | null | undefined, currentEv: number | null | undefined, rows: T[]): T | null {
+  if (!current || currentHit == null || !Number.isFinite(currentHit)) return null;
+  const cands = rows.filter((r) => r.betType !== current && isRelatedBet(current, r.betType) && r.hitProb != null && r.hitProb >= MIN_ALT_HIT);
+  const higher = cands.filter((r) => clearlyHigher(r.hitProb!, currentHit));
+  if (higher.length) return higher.sort((a, b) => (b.ev ?? -Infinity) - (a.ev ?? -Infinity) || b.hitProb! - a.hitProb!)[0];
+  const trade = cands.filter((r) => r.ev != null && r.ev > 0 && r.ev >= (currentEv ?? 0) + ALT_MIN_EV_GAIN && r.hitProb! >= Math.max(MIN_ALT_HIT, currentHit / 2));
+  return trade.length ? trade.sort((a, b) => b.ev! - a.ev!)[0] : null;
 }
 export const LOW_PROB_NOTE_TR = 'En olası sıralama bile tam bu sırayla gelme ihtimali düşüktür; her at ihtimali çarpar.';
 
@@ -264,7 +307,8 @@ export function betUnavailableReason(bt: BetType, fieldSize: number, legsAvailab
 export function betAvailable(bt: BetType, fieldSize: number, legsAvailable: number): boolean { return betUnavailableReason(bt, fieldSize, legsAvailable) === null; }
 export const betAllowedForTier = (bt: BetType, premium: boolean) => premium || STANDARD_BETS.includes(bt);
 /** Suggestion text (no guarantee language). */
-export const altSuggestionText = (bt: BetType, prob: number) => `${BET_SPECS[bt].tr} oynarsanız olasılık %${(prob * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} olabilir`;
+const pctTr = (p: number) => (p * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
+export const altSuggestionText = (bt: BetType, prob: number, currentProb?: number | null) => `${BET_SPECS[bt].tr} oynarsanız isabet olasılığı %${pctTr(prob)} olabilir${currentProb != null && Number.isFinite(currentProb) ? ` (şu anki kupon %${pctTr(currentProb)})` : ''}`;
 /**
  * Why the "Yapay zeka …" auto-pick cannot fill this bet type right now (null = it can).
  * Same rules as the bet-type buttons (consecutive races / field size), plus the AI ranking itself.

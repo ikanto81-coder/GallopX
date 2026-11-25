@@ -50,9 +50,14 @@ export function countryAllowed(country: string | undefined, allowed: Set<string>
 export type TierInfo = { tier: Tier; plan: string; uid?: string };
 
 export async function resolveTier(req: Request): Promise<TierInfo> {
-  if (readAdminSession(req)?.email) return { tier: 'admin', plan: 'admin' };
   const h = String(req.headers.authorization || '');
   const idToken = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
+  if (readAdminSession(req)?.email) {
+    // Admin cookie session: keep the Firebase uid when the same browser also sends an ID token, so
+    // per-user features (/api/alerts favourites) work for the admin instead of answering 403.
+    const aid = idToken ? await verifyFirebaseIdToken(idToken).catch(() => null) : null;
+    return aid?.uid ? { tier: 'admin', plan: 'admin', uid: aid.uid } : { tier: 'admin', plan: 'admin' };
+  }
   if (!idToken) return { tier: 'guest', plan: 'free' };
   const id = await verifyFirebaseIdToken(idToken).catch(() => null);
   if (!id?.uid) return { tier: 'guest', plan: 'free' };

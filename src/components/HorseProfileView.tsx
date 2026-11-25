@@ -77,7 +77,7 @@ export function HorseProfileView({ horse, analysis, onBack, onNext, onPrev }: Pr
               </div>
             </div>
             {/* Quick Risk Badge */}
-            <div className={`hidden sm:flex flex-col items-center justify-center p-3 rounded-2xl border backdrop-blur-md ${
+            {!analysis.noData && <div className={`hidden sm:flex flex-col items-center justify-center p-3 rounded-2xl border backdrop-blur-md ${
               analysis.riskScore > 66 ? 'bg-red-500/20 border-red-500/30 text-red-100' : 
               analysis.riskScore > 33 ? 'bg-amber-500/20 border-amber-500/30 text-amber-100' : 
               'bg-emerald-500/20 border-emerald-500/30 text-emerald-100'
@@ -85,7 +85,7 @@ export function HorseProfileView({ horse, analysis, onBack, onNext, onPrev }: Pr
               <ShieldAlert size={20} className="mb-1" />
               <span className="text-[10px] font-bold uppercase tracking-widest opacity-80">{t('profile.risk')}</span>
               <span className="text-2xl font-black leading-none">{analysis.riskScore}</span>
-            </div>
+            </div>}
           </div>
         </div>
       </div>
@@ -93,11 +93,16 @@ export function HorseProfileView({ horse, analysis, onBack, onNext, onPrev }: Pr
       <div className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 flex flex-col gap-8 bg-gray-50/50">
         
         {/* Core Scores */}
+        {analysis.noData ? (
+        <div data-testid="scores-nodata" className="p-4 rounded-2xl border border-dashed border-gray-300 bg-white text-sm font-medium text-gray-700">
+          Bu at için TJK'da geçmiş yarış kaydı bulunamadı (ilk koşusu olabilir). Risk, güven ve potansiyel skoru gerçek veri olmadan hesaplanmıyor.
+        </div>) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <ScoreWidget label={t('profile.confScore')} score={analysis.confidenceScore} icon={<CheckCircle2 size={18} />} higherIsBetter={true} />
           <ScoreWidget label={t('profile.riskLevel')} score={analysis.riskScore} icon={<ShieldAlert size={18} />} higherIsBetter={false} />
           <ScoreWidget label={t('profile.reward')} score={analysis.rewardPotential} icon={<Award size={18} />} higherIsBetter={true} />
         </div>
+        )}
 
         {/* Yapay Zeka Risk Raporu */}
         <div className="bg-white rounded-2xl p-5 md:p-6 border border-gray-100 shadow-sm">
@@ -188,7 +193,7 @@ export function HorseProfileView({ horse, analysis, onBack, onNext, onPrev }: Pr
             <Trophy className="text-yellow-500" />
             {t('profile.histTitle')}
           </h3>
-          <PerformanceChart history={horse.history} />
+          <PerformanceChart history={horse.history} lastSix={horse.lastSix} />
         </div>
 
         {/* Galoplar (İdman Raporu) */}

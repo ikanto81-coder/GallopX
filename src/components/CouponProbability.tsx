@@ -130,7 +130,7 @@ export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, 
   const sugSel = xfer?.from === 'collider' && ord && bet && bet.legs === 1 ? couponFromOrder(bt as BetType, ord.order) : null;
   const sugLocked = !!bet && bet.tier === 'premium' && !premium;
   const hName = (id: string) => { const h = legRaces[0]?.horses.find((x) => x.id === id); return h ? `${h.programNo ? h.programNo + ' ' : ''}${h.name}` : id; };
-  const [, setSugP] = useState<any>(null);
+  const [sugP, setSugP] = useState<any>(null);
   const [alt, setAlt] = useState<any>(null);
   const sugKey = sugSel && !sugLocked && enoughLegs && (tier === 'standard' || premium) ? `${bt}|${raceIds.join(',')}|${JSON.stringify(sugSel)}|${pref.mode}` : '';
   useEffect(() => {
@@ -140,7 +140,7 @@ export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, 
       if (off) return; setSugP(cur?.ok ? cur : null);
       const cands = altBetCandidates(bt, premium).filter(avail).map((b) => ({ b, s: couponFromOrder(b, ord.order) })).filter((x) => x.s) as { b: BetType; s: string[][] }[];
       const rs = await Promise.all(cands.map(async (c) => { const j = await requestCouponProb({ betType: c.b, raceIds, selections: c.s }); return j?.ok ? { ...j, b: c.b, s: c.s } : null; }));
-      if (!off) setAlt(pickBestAlternative(cur?.ok ? cur.prob : null, rs));
+      if (!off) setAlt(pickBestAlternative(cur?.ok ? cur.prob : null, rs, bt));
     })();
     return () => { off = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -172,7 +172,7 @@ export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, 
       </div>
       {bets.some((b) => why(b.id)) && <div data-testid="bet-unavailable-list" className="text-[11px] text-gray-600">Yalnız bu koşuda oynanabilen türler gösterilir ({bets.filter((b) => why(b.id)).length} tür gizli).</div>}
       {bet && <div className="flex flex-wrap items-center gap-2">
-        <button type="button" data-testid="cp-ai-pick" onClick={applyAiPick} disabled={!!aiReason} aria-disabled={!!aiReason} title={aiReason || undefined} className={`px-4 py-2 rounded-xl font-black text-sm flex items-center gap-2 ${aiReason ? 'bg-slate-200 text-slate-700 border-2 border-dashed border-slate-400 cursor-not-allowed' : 'bg-amber-500 text-white'}`}><Bot size={16} /> {aiPickLabel(bt as BetType, 'tr')}</button>
+        <button type="button" data-testid="cp-ai-pick" onClick={(e) => { pinScroll(e.currentTarget); applyAiPick(); }} disabled={!!aiReason} aria-disabled={!!aiReason} title={aiReason || undefined} className={`px-4 py-2 rounded-xl font-black text-sm flex items-center gap-2 ${aiReason ? 'bg-slate-200 text-slate-700 border-2 border-dashed border-slate-400 cursor-not-allowed' : 'bg-amber-500 text-white'}`}><Bot size={16} /> {aiPickLabel(bt as BetType, 'tr')}</button>
         {aiReason ? <span data-testid="cp-ai-reason" className="text-[11px] font-bold text-rose-900 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">{aiReason}</span>
           : null}
       </div>}
@@ -186,7 +186,7 @@ export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, 
           <div className="text-[11px]">Kupona yazıldı. Bahis türünü değiştirirseniz atlar bu sıralamaya göre yeniden işaretlenir.</div>
           {alt && (
             <div data-testid="order-suggestion-alt" className="rounded-xl border border-emerald-300 bg-emerald-100 p-2 text-xs text-emerald-950 flex flex-wrap items-center gap-2">
-              <span data-testid="order-suggestion-alt-text"><b>{altSuggestionText(alt.b as BetType, alt.prob)}</b> — {altTxt(alt.b, alt.s)} · {Number(alt.costTL).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL</span>
+              <span data-testid="order-suggestion-alt-text"><b>{altSuggestionText(alt.b as BetType, alt.prob, sugP?.prob)}</b> — {altTxt(alt.b, alt.s)} · {Number(alt.costTL).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL</span>
               <button data-testid="order-suggestion-alt-apply" disabled={busy} onClick={applyAlt} className="px-3 py-1 rounded-lg bg-emerald-700 text-white text-xs font-black disabled:opacity-50">Uygula</button>
             </div>
           )}
