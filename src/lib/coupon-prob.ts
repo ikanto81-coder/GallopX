@@ -276,3 +276,16 @@ export function aiPickUnavailableReason(bt: BetType, rankedIdsPerLeg: string[][]
   if (base) return spec.legs > 1 ? `${base}. Daha erken bir koşu seçin.` : base;
   return autoPickCoupon(bt, rankedIdsPerLeg) ? null : 'Yapay zeka sıralaması için yeterli at verisi yok.';
 }
+/** Bet types that can be played in the selected race (enough runners / consecutive races), in TJK order. */
+export function availableBetTypes(fieldSize: number, legsAvailable: number): BetType[] {
+  return (Object.keys(BET_SPECS) as BetType[]).filter((b) => betAvailable(b, fieldSize, legsAvailable));
+}
+/**
+ * Coupon to show at once when the user switches bet type in the simulator: a collider order (after a
+ * "Kupona aktar") wins for single-race types, otherwise the AI ranking. Null when it cannot be filled.
+ */
+export function fillForBetType(bt: BetType, rankedIdsPerLeg: string[][], colliderOrder?: string[] | null): string[][] | null {
+  const spec = BET_SPECS[bt]; if (!spec) return null;
+  if (spec.legs === 1 && colliderOrder && colliderOrder.length) { const s = couponFromOrder(bt, colliderOrder); if (s) return s; }
+  return autoPickCoupon(bt, rankedIdsPerLeg);
+}

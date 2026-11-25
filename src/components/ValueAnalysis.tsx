@@ -40,19 +40,16 @@ export function ValueAnalysis({ raceId, horses, betType, res, sel, country }: { 
     return rankByEV(rows);
   }, [vp, n]);
   const best = ranked.find((r) => r.ev != null);
-  const approved: string[] = (VB.easy as any).approvedTypes || [];
-  const easyBet = vp.picks[0] && approved.length ? approved[0] : null;
-  const easyEv = vp.picks[0] ? vp.picks[0].ev - 1 : null;
   const hitP = res?.ok ? res.prob as number : null;
   const pay = betType ? (betType === 'ganyan' && res?.ok && sel?.[0]?.length === 1 && hs.find((h) => h.id === sel[0][0])?.liveOdds ? { v: hs.find((h) => h.id === sel[0][0])!.liveOdds! } : avgPayoutFor(betType, n)) : { v: null, why: 'bahis türü yok' };
   const units = res?.ok ? Number(res.combinations) || 1 : 1;
   const evCoupon = hitP != null && pay.v != null ? hitP * pay.v - units : null;
-  const E = VB.easy.test as any; const T = (VB.backtest.test.live.bets as any);
+  const T = (VB.backtest.test.live.bets as any);
   const label = (b: string) => (BET_SPECS as any)[b]?.tr || (b === 'g6' ? "6'lı Ganyan" : b);
   const allowed = valuePickAllowed(country, VB as any);
   if (!allowed) return (
     <div data-testid="value-analysis" className="flex flex-col gap-3">
-      <div data-testid="easy-pick-off" className="rounded-2xl border border-slate-300 bg-slate-50 p-3 text-sm text-slate-900"><b>Kolay öneri / Değerli Sürpriz</b><div className="text-xs mt-1">{FOREIGN_NO_PICK_TR}. <span className="text-sky-700 font-bold">{FOREIGN_NOTE_TR}</span></div><p className="text-[10px] text-amber-800 font-bold mt-1">{RISK}</p></div>
+      <div data-testid="easy-pick-off" className="rounded-2xl border border-slate-300 bg-slate-50 p-3 text-sm text-slate-900"><b>Değerli Sürpriz</b><div className="text-xs mt-1">{FOREIGN_NO_PICK_TR}. <span className="text-sky-700 font-bold">{FOREIGN_NOTE_TR}</span></div><p className="text-[10px] text-amber-800 font-bold mt-1">{RISK}</p></div>
     </div>
   );
   return (
@@ -69,32 +66,26 @@ export function ValueAnalysis({ raceId, horses, betType, res, sel, country }: { 
           </div>); })}
         <div className="text-[11px] text-fuchsia-900/80">Geçmiş test ({VB.period.test}, {VB.races.test} koşu): ganyan {T.ganyan.bets} bahis, isabet %{T.ganyan.hitPct}, ROI %{T.ganyan.roiPct}; plase isabet %{T.plase.hitPct}, ROI %{T.plase.roiPct}. Örnek çok küçük ve oranlar kapanış değeri → kanıt değildir.</div>
       </div>
-      {/* Kolay öneri */}
-      <div data-testid="easy-pick" className="rounded-2xl border border-slate-300 bg-slate-50 p-3 text-sm text-slate-900 flex flex-col gap-1">
-        <b>Kolay öneri</b>
-        {easyBet && easyEv != null && easyEv > 0 ? (
-          <div data-testid="easy-pick-on" className="text-xs">{label(easyBet)} · {nm(hs[vp.picks[0].idx].id)} · 1 birim. <button onClick={() => raceId && transferToSimulator({ betType: easyBet as BetType, raceIds: [raceId], selections: [[hs[vp.picks[0].idx].id]] })} className="ml-1 px-2 py-1 rounded bg-slate-700 text-white font-black">Uygula</button></div>
-        ) : (
-          <div data-testid="easy-pick-off" className="text-xs"><b>Bu koşuda oynamayı önermiyoruz.</b> {approved.length ? 'Bu koşuda pozitif beklenen değerli at yok.' : `Hiçbir bahis türü geçmiş testte güvenilir biçimde kâr göstermedi (${VB.easy.approvalRuleTr})`} Aynı strateji testte: {E.races} bahis, isabet %{E.hitPct ?? '—'}, ROI %{E.roiPct ?? '—'}, en uzun kayıp serisi {E.longestLosingStreak} ({E.period}).</div>
-        )}
-      </div>
       {/* Analiz bilgisi */}
       {res?.ok && (
         <div data-testid="analysis-info" className="rounded-2xl border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-950 flex flex-col gap-1">
           <b className="text-sm">Analiz bilgisi</b>
+          <div data-testid="ai-hit">Bu kuponun isabet olasılığı: <b>%{f1(hitP! * 100)}</b></div>
+          <div data-testid="ai-ev">Beklenen kâr/zarar ({units} birim): {evCoupon != null ? <b className={evCoupon > 0 ? 'text-emerald-700' : 'text-rose-700'}>{f1(evCoupon, 2)} birim</b> : <Dash why={pay.why || 'veri yok'} />}</div>
+          {best && <div data-testid="ai-best" className="text-emerald-800">Önerilen bahis türü: <b>{label(best.betType)}</b> · isabet %{f1(best.hitProb! * 100)}{best.ev! <= 0 ? ' (bu koşuda hiçbir tür kâr beklentisi göstermiyor)' : ''}</div>}
+          <details data-testid="ai-details" className="mt-1">
+          <summary className="font-bold cursor-pointer">Ayrıntılar</summary>
           <div data-testid="ai-random">Rastgele bir atın kazanma şansı ({n} at): {n ? <b>%{f1(100 / n)}</b> : <Dash why="at listesi yok" />}</div>
           <div data-testid="ai-fav">Favorinin gerçek kazanma oranı (bu büyüklükte koşular): {bucket?.favWinPct != null ? <b>%{f1(bucket.favWinPct)} <span className="font-normal">({bucket.races} koşu)</span></b> : <Dash why="bu katılımcı sayısı için veri yok" />}</div>
-          <div data-testid="ai-hit">Bu kuponun model isabet olasılığı: <b>%{f1(hitP! * 100)}</b></div>
           <div data-testid="ai-pay">Ortalama gerçek ikramiye (1 birim): {pay.v != null ? <b>{f1(pay.v, 2)} ₺</b> : <Dash why={pay.why || 'veri yok'} />}</div>
-          <div data-testid="ai-ev">Beklenen kâr/zarar (isabet × ikramiye − {units} birim): {evCoupon != null ? <b className={evCoupon > 0 ? 'text-emerald-700' : 'text-rose-700'}>{f1(evCoupon, 2)} birim</b> : <Dash why={pay.why || 'veri yok'} />}</div>
           <div data-testid="ai-ranking" className="mt-1">
             <div className="font-black">Bahis türü karşılaştırması (beklenen kâr = isabet × ort. ikramiye − maliyet; en olası sıralamayla, 1 kombinasyon)</div>
-            {best && <div data-testid="ai-best" className="text-emerald-800">Önerilen bahis türü: <b>{label(best.betType)}</b> · isabet %{f1(best.hitProb! * 100)} · beklenen kazanç {f1(best.ev, 2)} birim{best.ev! <= 0 ? ' (negatif: bu koşuda hiçbir tür kâr beklentisi göstermiyor)' : ''}</div>}
             <table className="w-full text-left"><tbody>{ranked.map((r) => (
               <tr key={r.betType} data-testid="ai-rank-row"><td>{label(r.betType)}</td><td>{r.hitProb != null ? `%${f1(r.hitProb * 100)}` : '—'}</td><td>{r.avgPayout != null ? `${f1(r.avgPayout, 2)} ₺` : '—'}</td><td>{r.ev != null ? `${f1(r.ev, 2)}` : <Dash why={r.reason || 'veri yok'} />}</td></tr>))}</tbody></table>
           </div>
           <p className="mt-1">Çok atlı koşularda %25 ve üzeri isabet aslında yüksektir (14 atta rastgele şans ~%7). Asıl önemli olan isabet ile ikramiyenin birlikte kâr bırakıp bırakmadığıdır: sık tutan ama az ödeyen kupon da, nadir tutan ama çok ödeyen kupon da uzun vadede zarar ettirebilir.</p>
           <p className="text-[10px] text-gray-600">İkramiye ortalamaları {VB.period.all} arası {VB.races.all} gerçek TJK koşusunun tüm sonuçlarından alınır, seçtiğiniz atlara özel değildir. {VB.caveatTr}</p>
+          </details>
           <p className="text-[10px] text-amber-800 font-bold">{RISK}</p>
         </div>
       )}
