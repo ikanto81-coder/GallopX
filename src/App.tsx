@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useRef, useLayoutEffect } from "react";
 import axios from "axios";
 import { calculateRisk } from "./utils/riskCalculator";
 import { clearScrollHolds } from "./lib/pin-scroll";
+import { adminSignInEntry } from "./lib/admin-entry";
 import { HorseList } from "./components/HorseList";
 import { HorseProfileView } from "./components/HorseProfileView";
 import { Sidebar } from "./components/Sidebar";
@@ -400,10 +401,10 @@ export default function App() {
       adminAutoEntered.current = true;
       pendingEnterAfterAuth.current = false;
       wasAuthenticated.current = true;
-      enterApp({ welcome: false, upsell: false });
-      // Google owner admin sign-in lands directly on the admin panel
+      const entry = adminSignInEntry();
+      enterApp({ welcome: entry.welcome, upsell: entry.upsell });
+      // Admin lands in the app; the admin panel (a blocking modal) opens only from the sidebar button.
       setShowAuthModal(false);
-      setShowAdminDashboard(true);
       return;
     }
     // Auth completed while the auth modal was open (e.g. opened from landing

@@ -153,12 +153,13 @@ export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, 
 
   return (
     <div ref={rootRef} data-testid="coupon-prob" className="bg-white rounded-3xl border border-indigo-200 p-6 shadow-sm flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="font-black text-gray-900 text-xl flex items-center gap-2"><Calculator size={22} className="text-indigo-500" /> Kupon isabet olasılığı</h3>
+      {/* Narrow screens: the label goes under the title so the heading keeps the full width (was squeezed to ~110px at 412). */}
+      <div data-testid="cp-header" className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-3">
+        <div className="min-w-0 sm:flex-1">
+          <h3 data-testid="cp-title" className="font-black text-gray-900 text-xl flex items-center gap-2"><Calculator size={22} className="text-indigo-500 shrink-0" /> Kupon isabet olasılığı</h3>
           <p data-testid="cp-step-help" className="text-xs font-bold text-indigo-900">Bahis türünü seçin → atlar otomatik işaretlenir → Hesapla ya da “Uygula ve simüle et”.</p>
         </div>
-        <span data-testid="prob-label" className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 shrink-0">{LABEL}</span>
+        <span data-testid="prob-label" className="self-start text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 shrink-0">{LABEL}</span>
       </div>
       {tier !== 'guest' && <AnalysisModePicker tier={premium ? 'premium' : tier === 'standard' ? 'standard' : 'free'} />}
       {premium && pref.motor && pref.motor !== 'harville' && <p className="text-[11px] text-amber-700">Kalibrasyon tablosu İstatistik motoruyla ölçüldü; seçili motor için ayrıca ölçülmedi.</p>}
