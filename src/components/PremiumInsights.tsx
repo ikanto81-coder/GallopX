@@ -31,7 +31,7 @@ interface Props {
 }
 
 export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSubscription }: Props) {
-  const { t, L, language } = useLanguage();
+  const { t, L, language, pc } = useLanguage();
   const [state, setState] = useState<'loading' | 'locked' | 'ok' | 'error'>('loading');
   const [rows, setRows] = useState<any[]>([]);
   const [stats, setStats] = useState<any>(null);
@@ -146,13 +146,13 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
             <tbody>{engines.engines.map((e: any) => (
               <tr key={e.id} className={`border-t border-gray-50 cursor-pointer ${engine === e.id ? 'bg-indigo-50 text-indigo-900 font-bold' : ''}`} onClick={() => setEngine(e.id)} data-testid={`engine-${e.id}`}>
                 <td className="px-1"><input type="radio" readOnly checked={engine === e.id} /></td><td className="px-1" title={e.desc}>{motorLabel(e.id, e.tr, language)}</td>
-                <td className="px-1 text-right">%{e.measured.top1WinPct}</td><td className="px-1 text-right">%{e.measured.top1InTop3Pct}</td><td className="px-1 text-right">{e.measured.logLoss}</td>
+                <td className="px-1 text-right">{pc(e.measured.top1WinPct)}</td><td className="px-1 text-right">{pc(e.measured.top1InTop3Pct)}</td><td className="px-1 text-right">{e.measured.logLoss}</td>
               </tr>))}
               <tr className={`border-t border-gray-50 cursor-pointer ${engine === 'karma' ? 'bg-indigo-50 text-indigo-900 font-bold' : ''}`} onClick={() => setEngine('karma')} data-testid="engine-karma">
                 <td className="px-1"><input type="radio" readOnly checked={engine === 'karma'} /></td><td className="px-1" title={L('İstatistik + AGF + Form ortalaması', 'Statistics + AGF + Form average')}>{L('Karma', 'Blend')}</td>
                 <td className="px-1 text-right text-gray-400" colSpan={3}>{L('ölçülmedi (ayrı test yok)', 'not measured (no separate test)')}</td>
               </tr>
-              <tr className="border-t border-gray-50 text-gray-400"><td></td><td className="px-1">{L('Rastgele (karşılaştırma)', 'Random (comparison)')}</td><td className="px-1 text-right">%{engines.backtest.engines.random.top1WinPct}</td><td className="px-1 text-right">%{engines.backtest.engines.random.top1InTop3Pct}</td><td className="px-1 text-right">{engines.backtest.engines.random.logLoss}</td></tr>
+              <tr className="border-t border-gray-50 text-gray-400"><td></td><td className="px-1">{L('Rastgele (karşılaştırma)', 'Random (comparison)')}</td><td className="px-1 text-right">{pc(engines.backtest.engines.random.top1WinPct)}</td><td className="px-1 text-right">{pc(engines.backtest.engines.random.top1InTop3Pct)}</td><td className="px-1 text-right">{engines.backtest.engines.random.logLoss}</td></tr>
             </tbody></table></div>
           <p className="text-[11px] text-amber-700 mt-1 break-words">{language === 'tr' ? engines.backtest.caveatTr : ''} {L('Motorlar arasındaki farklar bu örnekte küçüktür.', 'The differences between engines are small in this sample.')}</p>
         </div>
@@ -171,8 +171,8 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
                 <td className="px-1 py-1 font-bold text-gray-500">{r.rank}</td>
                 <td className="px-1 font-semibold text-gray-900">{r.programNo ? `${r.programNo}. ` : ''}{r.horseName}</td>
                 <td className="px-1 text-gray-500">{r.gateNumber ?? '–'}</td>
-                <td className="px-1 text-right font-bold text-indigo-700">%{pct(r.winProb)}</td>
-                <td className="px-1 text-right text-gray-700">%{pct(r.top3Prob)}</td>
+                <td className="px-1 text-right font-bold text-indigo-700">{pc(pct(r.winProb))}</td>
+                <td className="px-1 text-right text-gray-700">{pc(pct(r.top3Prob))}</td>
                 {showRest && <td className="px-1 text-right text-[11px] text-gray-500" data-testid="rest-cell">{r.restLoad?.daysSinceLast != null ? `${r.restLoad.daysSinceLast}g · ${r.restLoad.runs30}k${r.restLoad.distanceChangeM ? ` · ${r.restLoad.distanceChangeM > 0 ? '+' : ''}${r.restLoad.distanceChangeM}m` : ''}` : '–'}</td>}
                 {alertsOk && (
                   <td className="px-1 text-center">
@@ -212,11 +212,11 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
               <>
                 <ol className="space-y-1">
                   {coupon.coupon.legs.map((l: any, i: number) => (
-                    <li key={l.raceId} className="break-words"><span className="font-bold">{i + 1}. {t('premium.coupon.leg')}:</span> {l.picks.map((p: any) => p.programNo ?? p.horseName).join(', ')} <span className="text-gray-400">(%{pct(l.legProb)})</span></li>
+                    <li key={l.raceId} className="break-words"><span className="font-bold">{i + 1}. {t('premium.coupon.leg')}:</span> {l.picks.map((p: any) => p.programNo ?? p.horseName).join(', ')} <span className="text-gray-400">({pc(pct(l.legProb))})</span></li>
                   ))}
                 </ol>
                 <p className="mt-2 text-xs text-gray-600 break-words">
-                  {coupon.coupon.combinations} {t('premium.coupon.combos')} × {coupon.coupon.unitPrice.toFixed(2)} TL × {coupon.coupon.misli} {L('misli', 'multiplier')} = <b>{coupon.coupon.ticketCost.toFixed(2)} TL</b> · {t('premium.coupon.prob')}: <b>%{pct(coupon.coupon.hitProb)}</b>
+                  {coupon.coupon.combinations} {t('premium.coupon.combos')} × {coupon.coupon.unitPrice.toFixed(2)} TL × {coupon.coupon.misli} {L('misli', 'multiplier')} = <b>{coupon.coupon.ticketCost.toFixed(2)} TL</b> · {t('premium.coupon.prob')}: <b>{pc(pct(coupon.coupon.hitProb))}</b>
                 </p>
                 <p className="mt-1 text-[11px] text-gray-400 break-words">{t('premium.coupon.assumptions')}</p>
               </>
@@ -232,9 +232,9 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
             {t('premium.stats.sample').replace('{races}', String(stats.races)).replace('{days}', String(stats.raceDays)).replace('{from}', stats.periodFrom).replace('{to}', stats.periodTo)}
           </p>
           <ul className="mt-1 list-disc pl-5 space-y-0.5">
-            <li>{t('premium.stats.top1')}: <b>%{stats.top1WinPct}</b> ({t('premium.stats.random')} %{stats.randomTop1Pct})</li>
-            <li>{t('premium.stats.top1in3')}: <b>%{stats.top1InTop3Pct}</b></li>
-            <li>{t('premium.stats.winIn3')}: <b>%{stats.winnerInTop3PicksPct}</b></li>
+            <li>{t('premium.stats.top1')}: <b>{pc(stats.top1WinPct)}</b> ({t('premium.stats.random')} {pc(stats.randomTop1Pct)})</li>
+            <li>{t('premium.stats.top1in3')}: <b>{pc(stats.top1InTop3Pct)}</b></li>
+            <li>{t('premium.stats.winIn3')}: <b>{pc(stats.winnerInTop3PicksPct)}</b></li>
             <li>{t('premium.stats.altili')}: {Object.entries(stats.altiliOptimizer).map(([b, v]: any) => `${b} TL → ${v.hits}/${v.coupons}`).join(' · ')}</li>
           </ul>
           <p className="mt-2 text-amber-700 break-words">{t('premium.stats.caveat')}</p>

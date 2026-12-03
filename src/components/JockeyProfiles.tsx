@@ -11,7 +11,7 @@ interface Props {
 }
 
 export function JockeyProfiles({ jockeys, onNavigateToHorseName, limit, dataSource = 'demo' }: Props) {
-  const { t } = useLanguage();
+  const { t, pc } = useLanguage();
   
   // Exclude apprentices to avoid duplication
   const professionalJockeys = jockeys.filter((j: any) => !j.isApprentice);
@@ -60,7 +60,7 @@ export function JockeyProfiles({ jockeys, onNavigateToHorseName, limit, dataSour
             <div className="grid grid-cols-2 gap-2 mb-4">
               <div className="bg-gray-50 rounded-xl p-3 flex justify-between items-center">
                 <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">{t('jockey.win')}</span>
-                <span className="text-sm font-black text-emerald-600">%{(jockey.winRate || 0).toString()}</span>
+                <span className="text-sm font-black text-emerald-600">{pc((jockey.winRate || 0).toString())}</span>
               </div>
               <div className="bg-gray-50 rounded-xl p-3 flex justify-between items-center">
                 <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">{t('jockey.race')}</span>

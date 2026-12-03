@@ -1,4 +1,5 @@
 import { BET_SPECS } from './coupon-prob';
+import { fmtPct } from './locale-case';
 import { betName } from '../i18n/values';
 import { horseNameGroupsFromTicket, legacyLegObjects, type SavedTicket } from './saved-ticket';
 
@@ -42,8 +43,8 @@ export function probDetailText(p: { prob: number; ciLow: number; ciHigh: number;
   const name = betName(betId, lang, betId);
   const sims = p.sims.toLocaleString(locale(lang));
   return lang === 'tr'
-    ? `${name} · ${sims} simülasyon · %95 aralık %${pctText(p.ciLow)}–%${pctText(p.ciHigh)}`
-    : `${name} · ${sims} simulations · 95% interval %${pctText(p.ciLow)}–%${pctText(p.ciHigh)}`;
+    ? `${name} · ${sims} simülasyon · %95 aralık ${fmtPct(pctText(p.ciLow), lang)}–${fmtPct(pctText(p.ciHigh), lang)}`
+    : `${name} · ${sims} simulations · 95% interval ${fmtPct(pctText(p.ciLow), lang)}–${fmtPct(pctText(p.ciHigh), lang)}`;
 }
 
 export function createdAtMs(c: unknown): number | null {
@@ -83,7 +84,7 @@ export function savedTicketView(
       serial: r.serial || '—',
       betLine,
       legs: r.legs.map((l) => ({ key: l.i, label: legLabel(l.i, r.ordered, lang, legWord), horseName: l.horseName })),
-      probValue: r.prob ? `%${pctText(r.prob.prob)}` : '—',
+      probValue: r.prob ? fmtPct(pctText(r.prob.prob), lang) : '—',
       probDetail: r.prob ? probDetailText(r.prob, betId, lang) : '',
       maxWin: r.maxWin == null ? '—' : `${r.maxWin} TL`,
     };

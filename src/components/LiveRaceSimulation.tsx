@@ -52,7 +52,7 @@ const COLORS = [
 ];
 
 export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selectedRace, liveWeather, recentResults }: Props) {
-  const { t, language } = useLanguage();
+  const { t, language, pc } = useLanguage();
   const [distance, setDistance] = useState<number>(1400);
   const [isRunning, setIsRunning] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
@@ -498,7 +498,7 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
                               <span className={`w-3.5 h-3.5 rounded flex items-center justify-center text-[9px] text-white ${runner.color.split(' ')[0]}`}>{idx + 1}</span>
                               <span>{runner.name}</span>
                               {couponIds.has(runner.id) && <span data-testid="coupon-runner" title="Kuponunuzdaki at">🎫</span>}
-                              {typeof runner.winPercent === 'number' && <span className="opacity-60 font-mono">%{runner.winPercent.toFixed(1)}</span>}
+                              {typeof runner.winPercent === 'number' && <span className="opacity-60 font-mono">{pc(runner.winPercent.toFixed(1))}</span>}
                             </div>
                             {isRunning && (
                               <div data-testid="speed-line" className="hidden sm:flex items-center gap-2 mt-0.5 pt-0.5 border-t border-black/10 w-full justify-between text-[8px] opacity-80 uppercase tracking-widest font-mono">

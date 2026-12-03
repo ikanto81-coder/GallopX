@@ -12,7 +12,7 @@ import { betName, betDesc, raceNameL } from '../i18n/values';
 import { CouponProbability, requestCouponProb, errTr, labelL } from './CouponProbability';
 import { saveCoupon, betTypeForLegs } from '../lib/coupon-store';
 import { saveTicketLocal } from '../lib/saved-ticket';
-import { upperL } from '../lib/locale-case';
+import { fmtPct, upperL } from '../lib/locale-case';
 import { db, auth } from '../lib/firebase';
 import { collection, doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import {
@@ -445,7 +445,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
     serial: simMeta.serial || '—',
     betLine: betFormat === 'pari-mutuel' ? bn(spec.id, spec.tr) : getBetType(validLegCount),
     legs: ticketLegs.map((l) => ({ key: l.leg, label: l.label, horseName: l.horseName })),
-    probValue: ticketProb == null ? '…' : ticketProb.ok ? `%${pctText(ticketProb.prob)}` : '—',
+    probValue: ticketProb == null ? '…' : ticketProb.ok ? fmtPct(pctText(ticketProb.prob), language) : '—',
     probDetail: ticketProb?.ok ? probDetailText(ticketProb, cardBetId, language) : ticketProb?.message || '',
     maxWin: isOrdered ? '—' : `${potentialWin} TL`,
   };

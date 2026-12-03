@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { htmlLangOf } from '../lib/locale-case';
+import { fmtPct, htmlLangOf } from '../lib/locale-case';
 import { tvalue } from '../i18n/values';
 
 type Language = 'tr' | 'en' | 'es';
@@ -1821,6 +1821,8 @@ type LanguageContextType = {
   L: (tr: string, en: string) => string;
   /** Data value (track surface, weather, wind ...) in the active language. */
   tv: (value: unknown) => string;
+  /** Locale-aware percent: TR '%55.3', EN '55.3%'. */
+  pc: (value: string | number | null | undefined) => string;
 };
 
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
@@ -1840,9 +1842,10 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   const L = (tr: string, en: string): string => (language === 'tr' ? tr : en);
   const tv = (value: unknown): string => tvalue(value, language);
+  const pc = (value: string | number | null | undefined): string => fmtPct(value, language);
 
   return (
-    <LanguageContext.Provider value={{ language, setLanguage, t, L, tv }}>
+    <LanguageContext.Provider value={{ language, setLanguage, t, L, tv, pc }}>
       {children}
     </LanguageContext.Provider>
   );
