@@ -119,7 +119,7 @@ const translations: Translations = {
     // Landing Page
     'landing.newSlogan': 'Sıkıcı listelerden, karmaşık bültenlerden yorulmadın mı?',
     'landing.title1': 'GallopX Intelligence',
-    'landing.title2': 'Çok Ülkeli At Yarışı Analiz & Simülasyon',
+    'landing.title2': 'Çok ülkeli at yarışı analizi & koşu simülasyonu',
     'landing.revolution': 'Yarış Analizinde GallopX Devrimi',
     'landing.subtitle': 'Milyonlarca veri noktasını saniyeler içinde analiz edin. Risk ve olasılığı şeffaf modelleyin — eğitim ve sanal simülasyon.',
     'landing.slogan.title.prefix': 'Binlerce veri',
@@ -719,7 +719,7 @@ const translations: Translations = {
     // Landing Page
     'landing.newSlogan': 'Tired of boring lists and complex bulletins?',
     'landing.title1': 'GallopX Intelligence',
-    'landing.title2': 'Multi-country Horse Racing Analysis & Simulation',
+    'landing.title2': 'Multi-country horse racing analysis & race simulation',
     'landing.revolution': 'GallopX Revolution in Race Analysis',
     'landing.subtitle': 'Analyze thousands of data points in seconds. See risk and probability modelled transparently — education and virtual simulation.',
     'landing.slogan.title.prefix': 'Don\'t drown in',
@@ -1319,7 +1319,7 @@ const translations: Translations = {
     // Landing Page
     'landing.newSlogan': '¿Cansado de listas aburridas y boletines complejos?',
     'landing.title1': 'GallopX Intelligence',
-    'landing.title2': 'Análisis y Simulación de Carreras Multi-país',
+    'landing.title2': 'Análisis de carreras de caballos multipaís y simulación de carreras',
     'landing.revolution': 'La revolución GallopX en el análisis de carreras',
     'landing.subtitle': 'Analiza miles de datos en segundos. Riesgo y probabilidad modelados de forma transparente — educación y simulación virtual.',
     'landing.slogan.title.prefix': 'No te ahogues en',
