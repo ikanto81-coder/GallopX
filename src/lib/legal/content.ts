@@ -858,7 +858,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: 'GallopX nedir?',
           p: [
-            'GallopX Intelligence, Türkiye at yarışı programı ve ilgili kamuya açık veriler üzerinde istatistiksel analiz, risk göstergeleri ve sanal olasılık simülasyonu sunan bir yazılım platformudur. Amacımız veriye dayalı okuma ve olasılık okuryazarlığını kolaylaştırmaktır.',
+            'GallopX Intelligence, çok ülkeli at yarışı programları ve ilgili kamuya açık veriler üzerinde istatistiksel analiz, risk göstergeleri ve sanal olasılık simülasyonu sunan bir yazılım platformudur. Amacımız veriye dayalı okuma ve olasılık okuryazarlığını kolaylaştırmaktır.',
           ],
         },
         {
@@ -885,7 +885,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         {
           h: 'What is GallopX?',
           p: [
-            'GallopX Intelligence is a software platform providing statistical analysis, risk indicators and virtual probability simulation on the Turkish horse racing programme and related public data. Our goal is to make data-driven reading and probability literacy easier.',
+            'GallopX Intelligence is a software platform providing statistical analysis, risk indicators and virtual probability simulation on multi-country horse racing programmes and related public data. Our goal is to make data-driven reading and probability literacy easier.',
           ],
         },
         {
