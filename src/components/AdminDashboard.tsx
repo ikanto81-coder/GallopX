@@ -79,7 +79,7 @@ export function AdminDashboard({ onClose, onLogout, systemErrors, onClearErrors 
   }, [activeTab]);
 
   return (
-    <div className="fixed inset-0 bg-gray-900/90 z-50 flex items-center justify-center p-4 lg:p-12 backdrop-blur-md">
+    <div className="fixed inset-0 bg-gray-900/90 z-[60] flex items-center justify-center p-4 lg:p-12 backdrop-blur-md">
       <div className="bg-white rounded-[2rem] w-full max-w-6xl h-full max-h-[900px] flex flex-col shadow-2xl overflow-hidden border border-gray-200">
         
         {/* Header */}
