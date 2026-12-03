@@ -25,9 +25,11 @@ function envTrim(name: string): string {
 /** Owner account: always admin + Premium (Ismail). Env lists are added on top. */
 export const OWNER_ADMIN_EMAILS = ['ikanto81@gmail.com'];
 
-/** Admin allowlist: owner only (Ismail rule). Env lists (ADMIN_GOOGLE_EMAILS etc.) no longer grant admin. */
-export function getAdminGoogleEmails(_env: Record<string, string | undefined> = process.env): string[] {
-  return OWNER_ADMIN_EMAILS.map((e) => e.trim().toLowerCase());
+/** Admin allowlist (server-side only, never sent to the client): env ADMIN_OWNER_EMAILS (comma list) when set,
+ * else the built-in owner. Other env lists (ADMIN_GOOGLE_EMAILS etc.) do not grant admin. */
+export function getAdminGoogleEmails(env: Record<string, string | undefined> = process.env): string[] {
+  const fromEnv = (env.ADMIN_OWNER_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+  return fromEnv.length ? fromEnv : OWNER_ADMIN_EMAILS.map((e) => e.trim().toLowerCase());
 }
 
 /** Allowlisted Google admin. Requires a VERIFIED email from a verified Firebase ID token

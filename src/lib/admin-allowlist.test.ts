@@ -21,6 +21,13 @@ describe('Google admin allowlist', () => {
     expect(isAdminGoogleEmail('c@x.com', true, env)).toBe(false);
     expect(isAdminGoogleEmail(OWNER_ADMIN_EMAILS[0], true, env)).toBe(true);
   });
+  it('ADMIN_OWNER_EMAILS (server env) replaces the built-in owner list; verified email still required', () => {
+    const env = { ADMIN_OWNER_EMAILS: 'Boss@Example.test, two@example.test' };
+    expect(getAdminGoogleEmails(env)).toEqual(['boss@example.test', 'two@example.test']);
+    expect(isAdminGoogleEmail('BOSS@example.test', true, env)).toBe(true);
+    expect(isAdminGoogleEmail('boss@example.test', false, env)).toBe(false);
+    expect(isAdminGoogleEmail('other@example.test', true, env)).toBe(false);
+  });
   it('admin tier gets every premium entitlement', () => {
     expect(hasPremiumTools('admin')).toBe(true);
     expect(hasFullRaceDetail('admin')).toBe(true);
