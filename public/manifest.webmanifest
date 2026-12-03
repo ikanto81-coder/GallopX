@@ -1,7 +1,7 @@
 {
   "name": "GallopX Intelligence",
   "short_name": "GallopX",
-  "description": "Çok ülkeli at yarışı analizi & koşu simülasyonu",
+  "description": "Çok ülkeli at yarışı analizi & koşu ve kupon simülatörü",
   "lang": "tr",
   "start_url": "/",
   "scope": "/",
