@@ -15,13 +15,42 @@ interface AdminDashboardProps {
 }
 
 export function AdminDashboard({ onClose, onLogout, systemErrors, onClearErrors }: AdminDashboardProps) {
-  const { t } = useLanguage();
+  const { t, L } = useLanguage();
   const [activeTab, setActiveTab] = useState('errors');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
   // API State
   const [hybridData, setHybridData] = useState<any>(null);
   const [hybridLoading, setHybridLoading] = useState(false);
+
+  const [tp, setTp] = useState<{ enabled: boolean; active: boolean; endsAt: string | null } | null>(null);
+  const [tpEnd, setTpEnd] = useState('');
+  const [tpMsg, setTpMsg] = useState('');
+  const tpHeaders = async () => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const tok = await auth.currentUser?.getIdToken().catch(() => undefined);
+    if (tok) headers.Authorization = `Bearer ${tok}`;
+    return headers;
+  };
+  const loadTp = async () => {
+    try {
+      const res = await fetch(apiUrl('/api/admin/test-premium'), { credentials: 'include', headers: await tpHeaders() });
+      const d = await res.json();
+      if (d.ok) setTp({ enabled: !!d.enabled, active: !!d.active, endsAt: d.endsAt || null });
+    } catch { /* ignore */ }
+  };
+  const saveTp = async (enabled: boolean) => {
+    setTpMsg('');
+    try {
+      const body: Record<string, unknown> = { enabled };
+      if (enabled && tpEnd) body.endsAt = new Date(tpEnd).toISOString();
+      const res = await fetch(apiUrl('/api/admin/test-premium'), { method: 'POST', credentials: 'include', headers: await tpHeaders(), body: JSON.stringify(body) });
+      const d = await res.json();
+      if (d.ok) { setTp({ enabled: !!d.enabled, active: !!d.active, endsAt: d.endsAt || null }); setTpMsg(L('Kaydedildi', 'Saved')); }
+      else setTpMsg(String(d.error || 'error'));
+    } catch { setTpMsg('error'); }
+  };
+  useEffect(() => { if (activeTab === 'testpremium') void loadTp(); }, [activeTab]);
 
   const [preorders, setPreorders] = useState<{ count: number; items: PreorderRow[] } | null>(null);
   useEffect(() => {
@@ -108,6 +137,13 @@ export function AdminDashboard({ onClose, onLogout, systemErrors, onClearErrors 
             >
               {t('admin.preorders')} ({preorders?.count ?? '…'})
             </button>
+            <button
+              onClick={() => { setActiveTab('testpremium'); setIsSidebarOpen(false); }}
+              data-testid="admin-testpremium-tab"
+              className={`flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-colors whitespace-nowrap ${activeTab === 'testpremium' ? 'bg-sky-100 text-sky-700' : 'text-gray-600 hover:bg-gray-200'}`}
+            >
+              Test Premium
+            </button>
             <button 
               onClick={() => { setActiveTab('db'); setIsSidebarOpen(false); }}
               className={`flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-colors whitespace-nowrap ${activeTab === 'db' ? 'bg-blue-100 text-blue-700' : 'text-gray-600 hover:bg-gray-200'}`}
@@ -133,6 +169,20 @@ export function AdminDashboard({ onClose, onLogout, systemErrors, onClearErrors 
 
           {/* Main Panel */}
           <div className="flex-1 bg-white p-8 overflow-y-auto">
+            {activeTab === 'testpremium' && (
+              <div data-testid="admin-testpremium-panel" className="max-w-md">
+                <h3 className="text-2xl font-black text-gray-900 mb-2">Test Premium</h3>
+                <p className="text-sm text-gray-600 mb-4">{L('Açıkken giriş yapmış her kullanıcı premium özelliklere sahip olur. Süre dolunca otomatik kapanır.', 'While on, every logged-in user gets premium features. Switches off automatically when the end date passes.')}</p>
+                <div className="mb-4 text-sm font-bold">{tp?.active ? L('Durum: AÇIK', 'Status: ON') : L('Durum: KAPALI', 'Status: OFF')}{tp?.endsAt ? ` — ${L('bitiş', 'ends')}: ${new Date(tp.endsAt).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}` : ''}</div>
+                <label className="block text-xs font-bold text-gray-500 mb-1">{L('Bitiş tarihi (boş = 30 gün)', 'End date (empty = 30 days)')}</label>
+                <input type="datetime-local" value={tpEnd} onChange={(e) => setTpEnd(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 mb-4 text-sm" />
+                <div className="flex gap-2">
+                  <button type="button" data-testid="admin-testpremium-on" onClick={() => void saveTp(true)} className="px-4 py-2 rounded-lg bg-emerald-600 text-white font-bold text-sm">{L('Aç', 'Turn on')}</button>
+                  <button type="button" data-testid="admin-testpremium-off" onClick={() => void saveTp(false)} className="px-4 py-2 rounded-lg bg-gray-200 text-gray-800 font-bold text-sm">{L('Kapat', 'Turn off')}</button>
+                </div>
+                {tpMsg && <div className="mt-3 text-sm text-gray-600">{tpMsg}</div>}
+              </div>
+            )}
             {activeTab === 'preorders' && (
               <div>
                 <h3 className="text-2xl font-black text-gray-900 mb-4">{t('admin.preorders')}: {preorders?.count ?? 0}</h3>

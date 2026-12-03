@@ -12,6 +12,7 @@ import { readAdminSession, isAdminGoogleEmail } from './adminAuth.js';
 import { verifyFirebaseIdToken, getFirebaseAdmin, loadFirebaseAdmin, resolveFirestore } from './stripe-billing.js';
 import { resolveEffectivePlan } from './subscription.js';
 import { countryForTrack, DEFAULT_COUNTRIES } from './tjk-scraper.js';
+import { testPremium } from './test-premium.js';
 
 export type Tier = 'guest' | 'free' | 'standard' | 'premium' | 'admin';
 export type TierEnv = Record<string, string | undefined>;
@@ -53,7 +54,13 @@ export function countryAllowed(country: string | undefined, allowed: Set<string>
   return allowed.has(c);
 }
 
-export type TierInfo = { tier: Tier; plan: string; uid?: string };
+export type TierInfo = { tier: Tier; plan: string; uid?: string; testPremium?: boolean };
+
+/** Test Premium (server switch): a verified logged-in user resolves to premium while it is active. */
+export function liftForTestPremium(info: TierInfo, active: boolean = testPremium.active()): TierInfo {
+  if (!active || !info.uid || info.tier === 'guest' || info.tier === 'admin' || info.tier === 'premium') return info;
+  return { ...info, tier: 'premium', plan: 'premium', testPremium: true };
+}
 
 export async function resolveTier(req: Request): Promise<TierInfo> {
   const h = String(req.headers.authorization || '');
@@ -71,14 +78,14 @@ export async function resolveTier(req: Request): Promise<TierInfo> {
   if (isAdminGoogleEmail(id.email, id.emailVerified)) return { tier: 'admin', plan: 'premium', uid: id.uid };
   try {
     const app = await getFirebaseAdmin();
-    if (!app) return { tier: 'free', plan: 'free', uid: id.uid };
+    if (!app) return liftForTestPremium({ tier: 'free', plan: 'free', uid: id.uid });
     const admin = await loadFirebaseAdmin();
     const snap = await resolveFirestore(admin, app).collection('users').doc(id.uid).get();
     const d = snap.exists ? snap.data() || {} : {};
     const plan = resolveEffectivePlan(d.subscriptionPlan, d.subscriptionExpiresAt);
-    return { tier: tierForPlan(plan), plan, uid: id.uid };
+    return liftForTestPremium({ tier: tierForPlan(plan), plan, uid: id.uid });
   } catch {
-    return { tier: 'free', plan: 'free', uid: id.uid };
+    return liftForTestPremium({ tier: 'free', plan: 'free', uid: id.uid });
   }
 }
 
