@@ -55,6 +55,17 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
   const [statusLoaded, setStatusLoaded] = useState(false);
   /** Pre-registration mode unless the server says SALES_ENABLED=true. */
   const [salesOpen, setSalesOpen] = useState(false);
+  /** Server Test Premium switch (public flag). Paid plans show 'currently unavailable' only while it is active; auto-clears at expiry. */
+  const [tpActive, setTpActive] = useState(false);
+  useEffect(() => {
+    let off = false;
+    fetch(apiUrl('/api/test-premium/status'), { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((j) => { if (!off) setTpActive(j?.active === true); })
+      .catch(() => { if (!off) setTpActive(false); });
+    return () => { off = true; };
+  }, []);
+  const paidClosed = !salesOpen && tpActive;
   const [preorderPlan, setPreorderPlan] = useState<string | null>(() => {
     try { return sessionStorage.getItem(PREORDER_PENDING_KEY); } catch { return null; }
   });
@@ -203,7 +214,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
   const preorderCardProps = (plan: SubscriptionPlan) =>
     salesOpen
       ? {}
-      : plan !== 'free'
+      : plan !== 'free' && paidClosed
       ? { 'aria-disabled': true, 'data-testid': `paid-closed-card-${plan}`, style: { opacity: 0.7 } }
       : {
           onClick: (e: ReactMouseEvent) => {
@@ -694,15 +705,15 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
 
           <div className="flex flex-col gap-3">
             <button 
-              disabled={!salesOpen || (GROWTH_MODE && salesOpen) || currentPlan === 'standard' || busy('standard')}
+              disabled={paidClosed || (GROWTH_MODE && salesOpen) || currentPlan === 'standard' || busy('standard')}
               onClick={() => handlePaidPlan('standard')}
               className={`w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 ${currentPlan === 'standard' ? 'bg-amber-100 text-amber-800 cursor-default shadow-inner' : 'bg-amber-50 text-amber-700 hover:bg-amber-100'}`}
             >
               {busy('standard') && <Loader2 size={16} className="animate-spin" />}
-              {salesOpen ? paidLabel(currentPlan === 'standard', true, priceLabel.standard) : <span data-testid="paid-closed-label">{L('Şu an kapalı', 'Currently unavailable')}</span>}
+              {!paidClosed ? paidLabel(currentPlan === 'standard', true, priceLabel.standard) : <span data-testid="paid-closed-label">{L('Şu an kapalı', 'Currently unavailable')}</span>}
             </button>
             <button 
-              disabled={!salesOpen || (GROWTH_MODE && salesOpen) || currentPlan === 'standard_annual' || busy('standard_annual')}
+              disabled={paidClosed || (GROWTH_MODE && salesOpen) || currentPlan === 'standard_annual' || busy('standard_annual')}
               onClick={() => handlePaidPlan('standard_annual')}
               className={`w-full py-3.5 rounded-xl font-bold transition-all relative flex items-center justify-center gap-2 ${currentPlan === 'standard_annual' ? 'bg-amber-50 text-amber-700 cursor-default' : 'bg-amber-500 text-white hover:bg-amber-600 shadow-md shadow-amber-200'}`}
             >
@@ -710,7 +721,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
                 {L('365 gün', '365 days')}
               </div>
               {busy('standard_annual') && <Loader2 size={16} className="animate-spin" />}
-              {salesOpen ? paidLabel(currentPlan === 'standard_annual', false, priceLabel.standard_annual) : <span data-testid="paid-closed-label">{L('Şu an kapalı', 'Currently unavailable')}</span>}
+              {!paidClosed ? paidLabel(currentPlan === 'standard_annual', false, priceLabel.standard_annual) : <span data-testid="paid-closed-label">{L('Şu an kapalı', 'Currently unavailable')}</span>}
             </button>
           </div>
         </div>
@@ -770,15 +781,15 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
 
           <div className="flex flex-col gap-3">
             <button 
-              disabled={!salesOpen || (GROWTH_MODE && salesOpen) || currentPlan === 'premium' || busy('premium')}
+              disabled={paidClosed || (GROWTH_MODE && salesOpen) || currentPlan === 'premium' || busy('premium')}
               onClick={() => handlePaidPlan('premium')}
               className={`w-full py-3.5 rounded-xl font-bold transition-all flex items-center justify-center gap-2 ${currentPlan === 'premium' ? 'bg-gray-800 text-sky-400 cursor-default shadow-inner' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}`}
             >
               {busy('premium') && <Loader2 size={16} className="animate-spin" />}
-              {salesOpen ? paidLabel(currentPlan === 'premium', true, priceLabel.premium) : <span data-testid="paid-closed-label">{L('Şu an kapalı', 'Currently unavailable')}</span>}
+              {!paidClosed ? paidLabel(currentPlan === 'premium', true, priceLabel.premium) : <span data-testid="paid-closed-label">{L('Şu an kapalı', 'Currently unavailable')}</span>}
             </button>
             <button 
-              disabled={!salesOpen || (GROWTH_MODE && salesOpen) || currentPlan === 'premium_annual' || busy('premium_annual')}
+              disabled={paidClosed || (GROWTH_MODE && salesOpen) || currentPlan === 'premium_annual' || busy('premium_annual')}
               onClick={() => handlePaidPlan('premium_annual')}
               className={`w-full py-3.5 rounded-xl font-bold transition-all relative flex items-center justify-center gap-2 ${currentPlan === 'premium_annual' ? 'bg-gray-800 text-sky-400 cursor-default' : 'bg-sky-500 text-white hover:bg-sky-600 shadow-md shadow-sky-500/20'}`}
             >
@@ -786,7 +797,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
                 {L('365 gün', '365 days')}
               </div>
               {busy('premium_annual') && <Loader2 size={16} className="animate-spin" />}
-              {salesOpen ? paidLabel(currentPlan === 'premium_annual', false, priceLabel.premium_annual) : <span data-testid="paid-closed-label">{L('Şu an kapalı', 'Currently unavailable')}</span>}
+              {!paidClosed ? paidLabel(currentPlan === 'premium_annual', false, priceLabel.premium_annual) : <span data-testid="paid-closed-label">{L('Şu an kapalı', 'Currently unavailable')}</span>}
             </button>
           </div>
         </div>

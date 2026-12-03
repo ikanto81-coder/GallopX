@@ -61,6 +61,8 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const googleProvider = new GoogleAuthProvider();
+// Always show the normal Google account chooser; never pre-fill or hint any account (no login_hint / hd).
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 /** Clear TR message when Firebase authorizedDomains lacks this host. */
 const UNAUTHORIZED_DOMAIN_TR =
@@ -221,7 +223,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!cancelled && data?.ok && data?.admin) {
           isAdminRef.current = true;
           setIsAdmin(true);
-          setAdminEmail(typeof data.email === 'string' ? data.email : null);
+          setAdminEmail(null);
           setSubscriptionPlanState('premium');
           setSubscriptionExpiresAt(null);
         }
@@ -262,7 +264,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (typeof data.token === 'string') setAdminToken(data.token);
           isAdminRef.current = true;
           setIsAdmin(true);
-          setAdminEmail(typeof data.email === 'string' ? data.email : user.email);
+          setAdminEmail(user.email ?? null);
           setSubscriptionPlanState('premium');
           setSubscriptionExpiresAt(null);
         }

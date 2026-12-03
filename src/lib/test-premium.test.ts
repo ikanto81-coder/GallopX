@@ -66,3 +66,18 @@ describe('tier lift while test premium is active', () => {
     expect(lifted.access.premiumTools).toBe(true);
   });
 });
+
+describe('expiry at 2027-01-31 23:59 TRT (20:59:00Z)', () => {
+  const st = { enabled: true, endsAt: '2027-01-31T20:59:00.000Z' };
+  it('active before, off from endsAt on, stays off after', () => {
+    expect(isTestPremiumActive(st, Date.parse('2027-01-31T20:58:59.999Z'))).toBe(true);
+    expect(isTestPremiumActive(st, Date.parse('2027-01-31T20:59:00.000Z'))).toBe(false);
+    expect(isTestPremiumActive(st, Date.parse('2027-02-15T00:00:00Z'))).toBe(false);
+  });
+  it('file-backed store flips to inactive by itself when time passes', () => {
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tp-')), 't.json');
+    const store = new TestPremiumStore(f); store.set(st);
+    expect(store.active(Date.parse('2027-01-31T20:00:00Z'))).toBe(true);
+    expect(new TestPremiumStore(f).active(Date.parse('2027-02-01T00:00:00Z'))).toBe(false);
+  });
+});

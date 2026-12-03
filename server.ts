@@ -2350,7 +2350,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     res.setHeader("Cache-Control", "no-store");
     const session = readAdminSession(req);
     if (session) {
-      return res.json({ ok: true, admin: true, email: session.email });
+      return res.json({ ok: true, admin: true });
     }
     // Google sign-in admins: verified Firebase ID token + ADMIN_GOOGLE_EMAILS allowlist
     const authHeader = req.headers.authorization || "";
@@ -2360,7 +2360,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
         const identity = await verifyFirebaseIdToken(idToken);
         if (identity?.uid && isAdminGoogleEmail(identity.email, identity.emailVerified)) {
           const token = createAdminToken(String(identity.email).toLowerCase());
-          return res.json({ ok: true, admin: true, email: identity.email, token, via: "google" });
+          return res.json({ ok: true, admin: true, token, via: "google" });
         }
       } catch (e) {
         console.warn("[auth/admin-session] google check failed", (e as Error).message);
