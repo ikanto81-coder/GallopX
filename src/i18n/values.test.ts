@@ -26,6 +26,10 @@ describe('TJK age / sex / colour', () => {
     expect(ageSexColourL('4y e b', 'en')).toBe('4yo h b');
     expect(ageSexColourL('3y e d', 'en')).toBe('3yo c dk b');
     expect(ageSexColourL('5y d k', 'en')).toBe('5yo m gr');
+    // real live TJK values
+    expect(ageSexColourL('3y a e', 'en')).toBe('3yo h br');
+    expect(ageSexColourL('2y d d', 'en')).toBe('2yo f dk b');
+    expect(ageSexColourL('3y k e', 'en')).toBe('3yo f br');
   });
 });
 

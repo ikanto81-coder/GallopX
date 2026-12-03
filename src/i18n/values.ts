@@ -82,9 +82,9 @@ export function raceLabelL(label: string, lang?: string): string {
  * TJK age / sex / colour cell, e.g. "2y k a" = 2 years, kısrak (female), alazan (chestnut).
  * TR keeps the TJK source text unchanged. EN uses racing abbreviations: "2yo f ch".
  * Sex: a=aygır → h (horse), e=erkek → c (colt, ≤3yo) / h, k|d=kısrak/dişi → f (filly, ≤4yo) / m (mare).
- * Colour: a=alazan ch, b=bay b, d=doru dk b, k=kır gr, y=yağız bl.
+ * Colour: a=alazan ch, b=bay b, d=doru dk b, e=esmer br, k=kır gr, y=yağız bl.
  */
-const COLOUR_EN: Record<string, string> = { a: 'ch', b: 'b', d: 'dk b', k: 'gr', y: 'bl' };
+const COLOUR_EN: Record<string, string> = { a: 'ch', b: 'b', d: 'dk b', e: 'br', k: 'gr', y: 'bl' };
 export function ageSexColourL(raw: unknown, lang?: string): string {
   const s = String(raw ?? '').replace(/\s+/g, ' ').trim();
   if (!s || isTr(lang)) return s;
