@@ -47,6 +47,8 @@ interface AuthContextValue {
   authError: string | null;
   clearAuthError: () => void;
   subscriptionPlan: SubscriptionPlan;
+  /** Server "Test Premium" switch is on and applies to this logged-in user (plan above is already effective). */
+  testPremium: boolean;
   subscriptionExpiresAt: string | null;
   setSubscriptionPlan: (plan: SubscriptionPlan) => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
@@ -156,6 +158,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [subscriptionExpiresAt, setSubscriptionExpiresAt] = useState<
     string | null
   >(null);
+  const [testPremium, setTestPremium] = useState(false);
   const wroteBackRef = useRef<string | null>(null);
   const isAdminRef = useRef(false);
   const firebaseReadyRef = useRef(false);
@@ -496,11 +499,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Server-side Test Premium (Play closed testing): the server already lifts the tier; this mirrors it in the UI.
+  useEffect(() => {
+    if (!user?.uid) { setTestPremium(false); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const tok = await user.getIdToken();
+        const r = await fetch(apiUrl('/api/test-premium/status'), { headers: { Authorization: `Bearer ${tok}` }, cache: 'no-store' });
+        const j = await r.json();
+        if (!cancelled) setTestPremium(j?.active === true);
+      } catch { if (!cancelled) setTestPremium(false); }
+    })();
+    return () => { cancelled = true; };
+  }, [user?.uid]);
+
   const displayEmail = user?.email ?? adminEmail;
   const isAuthenticated = !!user || isAdmin;
   // Growth unlock is feature-side (standard-only via canUseStandardFeatures); normal users stay on Firestore free plan.
   // Admin remains premium for ops; do not auto-upgrade free users during growth.
-  const effectivePlan: SubscriptionPlan = isAdmin
+  const testPremiumOn = testPremium && !!user && !isAdmin;
+  const effectivePlan: SubscriptionPlan = isAdmin || testPremiumOn
     ? 'premium'
     : subscriptionPlan;
 
@@ -515,6 +534,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         authError,
         clearAuthError,
         subscriptionPlan: effectivePlan,
+        testPremium: testPremiumOn,
         subscriptionExpiresAt,
         setSubscriptionPlan,
         login,

@@ -1,6 +1,7 @@
 import { LayoutDashboard, Users, Trophy, Settings, Activity, Crown, Ticket, Layers, ShieldAlert } from 'lucide-react';
 import { SubscriptionPlan } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 import { APP_IMAGES } from '../assets/images';
 
 export function Sidebar({ 
@@ -22,7 +23,8 @@ export function Sidebar({
   onOpenAdmin: () => void,
   isAdmin?: boolean
 }) {
-  const { t } = useLanguage();
+  const { t, L } = useLanguage();
+  const { testPremium } = useAuth();
   
   // MVP #9: international-only tabs (yearly bulletin / world map) removed from sidebar
   const menuItems = [
@@ -120,6 +122,7 @@ export function Sidebar({
               <span className={`text-xs font-semibold ${subscriptionPlan === 'premium' ? 'text-sky-400' : subscriptionPlan === 'standard' ? 'text-amber-500' : 'text-emerald-400'} uppercase tracking-widest text-[10px]`}>
                 {subscriptionPlan === 'premium' ? t('app.premiumPlan') : subscriptionPlan === 'standard' ? t('app.standardPlan') : t('app.freePlan')}
               </span>
+              {testPremium && <span data-testid="test-premium-note" className="text-[10px] font-medium text-gray-400 truncate">{L('Test süresince premium açık', 'Premium unlocked during testing')}</span>}
             </div>
           </div>
         </div>

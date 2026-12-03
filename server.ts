@@ -93,6 +93,7 @@ import {
 } from './src/lib/adminAuth.js';
 import axios from 'axios';
 import { salesEnabled, PreorderStore, preorderFile } from './src/lib/preorder.js';
+import { testPremium, isTestPremiumActive, nextTestPremiumState } from './src/lib/test-premium.js';
 
 const STATIC_HIPPODROMES = MVP_TURKEY_ONLY ? TURKEY_HIPPODROMES : HIPPODROMES;
 const STATIC_HORSES = MVP_TURKEY_ONLY ? TURKEY_HORSES : INTERNATIONAL_HORSES;
@@ -1631,6 +1632,36 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     if (!ok) return res.status(403).json({ ok: false, error: "admin_only" });
     const list = preorders.list().slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return res.json({ ok: true, count: list.length, salesEnabled: salesEnabled(), items: list.map(({ name, email, plan, createdAt }) => ({ name, email, plan, createdAt })) });
+  });
+
+  // --- Test Premium switch (Play closed testing): admin-only toggle, public read-only active flag ---
+  const testPremiumAdmin = async (req: any): Promise<string | null> => {
+    const sess = readAdminSession(req)?.email;
+    if (sess) return String(sess);
+    const authHeader = req.headers.authorization || "";
+    const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const identity = idToken ? await verifyFirebaseIdToken(idToken).catch(() => null) : null;
+    return identity?.uid && isAdminGoogleEmail(identity.email, identity.emailVerified) ? String(identity.email || "admin") : null;
+  };
+  apiRouter.get("/test-premium/status", (_req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.json({ active: testPremium.active() });
+  });
+  apiRouter.get("/admin/test-premium", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (!(await testPremiumAdmin(req))) return res.status(403).json({ ok: false, error: "admin_only" });
+    const st = testPremium.get();
+    return res.json({ ok: true, ...st, active: isTestPremiumActive(st) });
+  });
+  apiRouter.post("/admin/test-premium", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const by = await testPremiumAdmin(req);
+    if (!by) return res.status(403).json({ ok: false, error: "admin_only" });
+    const r = nextTestPremiumState(testPremium.get(), { enabled: req.body?.enabled, endsAt: req.body?.endsAt }, Date.now(), by);
+    if ("error" in r) return res.status(400).json({ ok: false, error: r.error });
+    testPremium.set(r.state);
+    console.log(`[test-premium] enabled=${r.state.enabled} endsAt=${r.state.endsAt} by=${by}`);
+    return res.json({ ok: true, ...r.state, active: isTestPremiumActive(r.state) });
   });
 
   apiRouter.post("/billing/checkout", async (req, res) => {
