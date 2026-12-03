@@ -87,7 +87,7 @@ export function AnalizPage() {
 
       <SeoSection title="TJK analiz ile ilişki">
         <p>
-          TJK programı ve resmi alan bilgisi, Türkiye at yarışı analizinin omurgasıdır.{" "}
+          TJK programı ve resmi alan bilgisi, çok ülkeli at yarışı analizinin omurgalarından biridir.{" "}
           {ADS_HEADLINES.brandFull} bu omurgaya AI destekli risk ve sanal simülasyon katmanı ekler.
           Kaynak göstergeyi kopyalayıp “ipucu sitesi” gibi sunmak yerine, okuryazarlık ve şeffaf
           model dili hedeflenir.

@@ -428,7 +428,7 @@ export function LandingPage({ onEnterApp }: Props) {
           <a href="/agf-analizi" className="hover:text-blue-400 transition">AGF Analizi</a>
           <a href="/sanal-kupon" className="hover:text-blue-400 transition">Sanal Kupon</a>
         </nav>
-        <p className="font-bold text-slate-300 mb-1">GallopX Intelligence — Türkiye At Yarışı Analiz &amp; Simülasyon</p>
+        <p className="font-bold text-slate-300 mb-1">GallopX Intelligence — {t('landing.title2')}</p>
         <p>&copy; {new Date().getFullYear()} GallopX Intelligence. {t('landing.footer')}</p>
         <LegalFooterLinks className="mt-4" />
       </footer>
