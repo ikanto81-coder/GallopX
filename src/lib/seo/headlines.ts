@@ -9,6 +9,6 @@ export const ADS_HEADLINES = {
   couponSim: "Kupon Simülatörü",
   liveClash: "Canlı Yarış Çarpıştırıcısı",
   advantages: "Sistemin Avantajları ve Algoritma",
-  brandFull: "GallopX Intelligence — Çok Ülkeli At Yarışı Analiz & Simülasyon",
-  brandShort: "GallopX Intelligence — Çok Ülkeli At Yarışı Analiz",
+  brandFull: "GallopX Intelligence — Çok ülkeli at yarışı analizi & koşu simülasyonu",
+  brandShort: "GallopX Intelligence — Çok ülkeli at yarışı analizi & koşu simülasyonu",
 } as const;
