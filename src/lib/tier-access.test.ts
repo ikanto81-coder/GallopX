@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyTierLimits, tierCountries, tierForPlan, freeRaceIds, raceLockedForTier, hasPremiumTools, isAdFree, hasFullRaceDetail } from './tier-access';
+import { applyTierLimits, tierCountries, tierForPlan, freeRaceIds, raceLockedForTier, hasPremiumTools, isAdFree, hasFullRaceDetail, isGrowthMode } from './tier-access';
 import { resolveEffectivePlan, isPaidPlan, DEFAULT_TRY_AMOUNTS } from './subscription';
 
 const mkRace = (id: string, hip: string, n: number, country = 'TR', horses = [`${id}_h1`, `${id}_h2`]) => ({
@@ -44,7 +44,7 @@ describe('plan → tier (Lifetime removed; legacy lifetime docs → premium)', (
     expect(resolveEffectivePlan('premium', '2000-01-01T00:00:00Z')).toBe('free');
   });
   it('capability matrix', () => {
-    expect([hasFullRaceDetail('guest'), hasFullRaceDetail('free'), hasFullRaceDetail('standard'), hasFullRaceDetail('premium'), hasFullRaceDetail('admin')]).toEqual([false, false, true, true, true]);
+    expect([hasFullRaceDetail('guest', {}), hasFullRaceDetail('free', {}), hasFullRaceDetail('standard', {}), hasFullRaceDetail('premium', {}), hasFullRaceDetail('admin', {})]).toEqual([false, false, true, true, true]);
     expect([hasPremiumTools('free'), hasPremiumTools('standard'), hasPremiumTools('premium'), hasPremiumTools('admin')]).toEqual([false, false, true, true]);
     expect([isAdFree('guest'), isAdFree('free'), isAdFree('standard'), isAdFree('premium'), isAdFree('admin')]).toEqual([false, false, true, true, true]);
   });
@@ -115,5 +115,45 @@ describe('per-tier countries ∩ ENABLED_COUNTRIES (TR,GB,US by default)', () =>
   it('global ALL + tier ALL → ALL; admin follows global', () => {
     expect(tierCountries('premium', { ENABLED_COUNTRIES: 'ALL', TIER_COUNTRIES_PREMIUM: 'ALL' })).toBe('ALL');
     expect(tierCountries('admin', { ENABLED_COUNTRIES: 'TR,CL' })).toEqual(new Set(['TR', 'CL']));
+  });
+});
+
+describe('growth mode unlocks full cards for guest/free (standard unlock)', () => {
+  it('is off unless GROWTH_MODE is 1/true', () => {
+    expect(isGrowthMode({})).toBe(false);
+    expect(isGrowthMode({ GROWTH_MODE: '0' })).toBe(false);
+    expect(isGrowthMode({ GROWTH_MODE: '1' })).toBe(true);
+    expect(isGrowthMode({ GROWTH_MODE: 'true' })).toBe(true);
+  });
+  it('guest/free keep every race horse list when growth is on; paid/admin always do', () => {
+    const env = { ...TR, GROWTH_MODE: '1' };
+    for (const tier of ['guest', 'free', 'standard', 'premium', 'admin'] as const) {
+      const out = applyTierLimits(payload(), tier, env);
+      expect(out.data.races.every((r: any) => !r.locked && r.horseIds.length === 2)).toBe(true);
+      expect(out.access.fullRaceDetail).toBe(true);
+      expect(out.access.premiumTools).toBe(tier === 'premium' || tier === 'admin');
+    }
+  });
+  it('admin/paid keep all 17-race card horses (not a one-race-day strip)', () => {
+    const races = [];
+    const horses = [];
+    for (const [hip, n, start] of [['tr_izm', 8, 6], ['tr_ant', 9, 11]] as const) {
+      for (let i = 1; i <= n; i++) {
+        const id = `${hip}_${i}`;
+        const ids = Array.from({ length: i === 1 ? start : 8 + (i % 5) }, (_, k) => `${id}_h${k + 1}`);
+        races.push(mkRace(id, hip, i, 'TR', ids));
+        ids.forEach((hid) => horses.push({ id: hid, name: hid }));
+      }
+    }
+    const raw = { success: true, source: 'tjk-html', data: { program: [], races, horses, tracks: [], agf: [], results: [], hippodromes: [] } };
+    const guest = applyTierLimits(raw, 'guest', TR);
+    expect(guest.data.races.filter((r: any) => !r.locked).length).toBe(2);
+    expect(guest.data.races.filter((r: any) => r.locked).every((r: any) => r.horseCount > 0 && r.horseIds.length === 0)).toBe(true);
+    for (const tier of ['standard', 'premium', 'admin'] as const) {
+      const out = applyTierLimits(raw, tier, TR);
+      expect(out.data.races.length).toBe(17);
+      expect(out.data.races.every((r: any) => !r.locked && r.horseIds.length > 0)).toBe(true);
+      expect(out.data.horses.length).toBe(horses.length);
+    }
   });
 });
