@@ -871,7 +871,7 @@ export default function App() {
           />
 
           <main className="flex-1 overflow-hidden relative">
-            <div ref={tabScrollRef} data-testid="tab-scroll" className="h-full overflow-y-auto p-4 lg:p-8">
+            <div ref={tabScrollRef} data-testid="tab-scroll" className="h-full overflow-y-auto p-4 lg:p-8" style={{ overflowAnchor: 'none' }}>
               <div className="max-w-7xl mx-auto w-full">
                 <AdSlot
                   subscriptionPlan={subscriptionPlan}
@@ -1388,7 +1388,7 @@ export default function App() {
                       allHorses={apiHorses}
                       liveWeather={liveWeather}
                     />
-                    <MyTickets races={apiRaces} />
+                    <MyTickets races={apiRaces} horses={apiHorses} />
                   </div>
                 )}
 

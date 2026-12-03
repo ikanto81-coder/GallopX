@@ -8,12 +8,15 @@ import { BET_SPECS } from '../lib/coupon-prob';
 import {
   deleteLocalTicket,
   listLocalTickets,
+  horseNameGroupsFromTicket,
   openSavedCoupon,
   requestOpenSaved,
+  type ProgramHorse,
+  type ProgramRace,
   type SavedTicket,
 } from '../lib/saved-ticket';
 
-export function MyTickets({ races = [] }: { races?: { id: string; datetime?: string; name?: string }[] }) {
+export function MyTickets({ races = [], horses = [] }: { races?: ProgramRace[]; horses?: ProgramHorse[] }) {
   const { t } = useLanguage();
   const { user, isAdmin, loading: authLoading } = useAuth();
   const [tickets, setTickets] = useState<SavedTicket[]>([]);
@@ -84,7 +87,7 @@ export function MyTickets({ races = [] }: { races?: { id: string; datetime?: str
   };
 
   const openTicket = (ticket: SavedTicket) => {
-    const r = openSavedCoupon(ticket, races || []);
+    const r = openSavedCoupon(ticket, races || [], Date.now(), horses || []);
     if (!r.ok) { setOpenError(r.message); return; }
     setOpenError(r.message || null);
     requestOpenSaved(r);
@@ -92,7 +95,8 @@ export function MyTickets({ races = [] }: { races?: { id: string; datetime?: str
 
   const legCells = (ticket: SavedTicket) => {
     const sel = Array.isArray(ticket.selections) ? ticket.selections : (Array.isArray(ticket.legs) && Array.isArray((ticket.legs as any)[0]) ? ticket.legs as string[][] : []);
-    return sel;
+    if (sel.length) return sel;
+    return horseNameGroupsFromTicket(ticket) || [];
   };
 
   const typeLabel = (ticket: SavedTicket) => {

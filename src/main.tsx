@@ -13,15 +13,26 @@ import { CookieConsent } from './components/legal/CookieConsent';
 if (API_BASE) {
   axios.defaults.baseURL = API_BASE;
 }
-// Attach the Firebase ID token to our own /api calls so the server can apply tier limits.
+axios.defaults.withCredentials = true;
+// Attach the Firebase ID token (and admin header) so /api/data/races returns the paid/admin card.
 axios.interceptors.request.use(async (config) => {
   const url = String(config.url || '');
   if (url.startsWith('/api/') || (API_BASE && url.startsWith(API_BASE))) {
+    const setH = (k: string, v: string) => {
+      const h: any = config.headers || {};
+      if (typeof h.set === 'function') h.set(k, v);
+      else h[k] = v;
+      config.headers = h;
+    };
     try {
       const { auth } = await import('./lib/firebase');
       const tok = await auth.currentUser?.getIdToken();
-      if (tok) config.headers.set('Authorization', `Bearer ${tok}`);
+      if (tok) setH('Authorization', `Bearer ${tok}`);
     } catch { /* guest */ }
+    try {
+      const adm = localStorage.getItem('gallopx_admin_token');
+      if (adm) setH('X-GallopX-Admin', adm);
+    } catch { /* */ }
   }
   return config;
 });

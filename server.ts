@@ -787,7 +787,7 @@ async function startServer() {
     const q = await parseCouponReq(req, res, t); if (!q) return;
     const sel: string[][] = (Array.isArray(req.body?.selections) ? req.body.selections : []).slice(0, 7).map((x: any) => (Array.isArray(x) ? x.map(String).slice(0, 30) : []));
     const slots = q.spec.legs > 1 ? q.spec.legs : q.spec.positions;
-    if (sel.length !== slots || sel.some((x) => !x.length)) return res.status(400).json({ ok: false, error: 'bad_selections', need: slots });
+    if (sel.length !== slots || sel.some((x) => !x.length)) return res.status(400).json({ ok: false, error: 'bad_selections', need: slots, message: 'Her sıraya ve her ayağa en az bir at seçin. Eksik seçimle bu bahis hesaplanamaz.' });
     const c = { betType: q.bt, sel };
     const r = simulateCoupon(c, q.legs, q.rm.sims, 20261013);
     res.json({ ok: true, label: PROB_LABEL_TR, betType: q.bt, betLabel: q.spec.tr, engine: q.engine, mode: { id: q.rm.mode, label: q.rm.tr, motorLabel: MOTORS[q.rm.motor].tr, locked: q.rm.locked }, ...r, combinations: couponCombos(c), unitTL: unitPriceFor(q.bt, q.hip), costTL: couponCost(c, q.hip),
@@ -1229,8 +1229,12 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
   });
 
   // Program-backed data: browser/CDN may reuse 30s, then serve stale up to 60s while revalidating.
-  const programCacheHeaders = (_req: any, res: any, next: any) => {
-    res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60, stale-if-error=600");
+  const programCacheHeaders = (req: any, res: any, next: any) => {
+    const authed = !!(req.headers?.authorization || req.headers?.cookie);
+    // Tiered payloads must not be stored as a public body; nginx keys only on URI.
+    res.setHeader("Cache-Control", authed
+      ? "private, no-store"
+      : "public, max-age=30, stale-while-revalidate=60, stale-if-error=600");
     next();
   };
   apiRouter.use(["/data/horses", "/data/races", "/data/tracks"], programCacheHeaders);

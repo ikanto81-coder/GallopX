@@ -22,7 +22,13 @@ export function tierForPlan(plan: string | null | undefined): Exclude<Tier, 'gue
   return 'free';
 }
 
-export const hasFullRaceDetail = (t: Tier) => t === 'standard' || t === 'premium' || t === 'admin';
+/** Server GROWTH_MODE=1/true unlocks standard-tier full race cards for guest/free. Default off unless env says so. */
+export function isGrowthMode(env: TierEnv = process.env): boolean {
+  const raw = String(env.GROWTH_MODE ?? '').trim().toLowerCase();
+  return raw === '1' || raw === 'true';
+}
+export const hasFullRaceDetail = (t: Tier, env: TierEnv = process.env) =>
+  t === 'standard' || t === 'premium' || t === 'admin' || ((t === 'guest' || t === 'free') && isGrowthMode(env));
 export const hasPremiumTools = (t: Tier) => t === 'premium' || t === 'admin';
 export const isAdFree = (t: Tier) => t === 'standard' || t === 'premium' || t === 'admin';
 
@@ -100,7 +106,7 @@ export function applyTierLimits<T extends { data: any }>(payload: T, tier: Tier,
   const allowedHip = new Set<string>((Array.isArray(program) ? program : []).map((t: any) => t.hippodromeId));
   const raceCountryOk = (r: any) => (r.country ? countryAllowed(r.country, allowed) : allowedHip.has(r.hippodromeId) || !Array.isArray(program));
   let races: any[] = (d.races || []).filter(raceCountryOk);
-  const full = hasFullRaceDetail(tier);
+  const full = hasFullRaceDetail(tier, env);
   const open = full ? new Set(races.map((r) => r.id)) : freeRaceIds(races);
   const hipName = new Map<string, string>((Array.isArray(program) ? program : []).map((t: any) => [t.hippodromeId, t.name]));
   const openKeys = new Set<string>(); // "track|raceNumber"
