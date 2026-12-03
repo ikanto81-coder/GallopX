@@ -7,7 +7,7 @@ interface Props {
 }
 
 export function CountdownTimer({ targetDate }: Props) {
-  const { t } = useLanguage();
+  const { t, L } = useLanguage();
   const [timeLeft, setTimeLeft] = useState(() => calculateTimeLeft(targetDate));
 
   useEffect(() => {
@@ -45,7 +45,7 @@ export function CountdownTimer({ targetDate }: Props) {
     return (
       <div className="flex items-center gap-2 bg-rose-100 text-rose-600 px-4 py-2 rounded-xl border border-rose-200 shadow-sm font-bold animate-pulse">
         <Clock size={18} />
-        <span>Yarış Başladı</span>
+        <span>{L('Yarış Başladı', 'Race Started')}</span>
       </div>
     );
   }

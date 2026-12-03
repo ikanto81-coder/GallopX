@@ -10,12 +10,16 @@ import { saveCoupon, requestWatch, takeTransfer, navigateTab, colliderOrderFor }
 import { takeSavedOpen, lockedFollowingCount, multiLegLockReason } from '../lib/saved-ticket';
 import { fillForBetType, couponFromOrder, autoPickCoupon, aiPickLabel, aiPickUnavailableReason, altBetCandidates, pickBestAlternative, BET_SPECS, betAvailable, betUnavailableReason, altSuggestionText, type BetType } from '../lib/coupon-prob';
 import { missingSelectionMessage } from '../lib/missing-selection';
+import { useLanguage } from '../context/LanguageContext';
+import { betName, betDesc, raceNameL } from '../i18n/values';
+import { PROB_LABEL_EN } from '../lib/coupon-prob';
 /** POST /api/coupon/probability; returns parsed json (ok false + error on refusal). */
 export async function requestCouponProb(body: { betType: string; raceIds: string[]; selections: string[][] }): Promise<any> {
   try { const r = await fetch('/api/coupon/probability', { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify({ ...getModePref(), engine: getModePref().motor || undefined, ...body }) }); return await r.json(); } catch { return { ok: false, error: 'network' }; }
 }
 
 export const LABEL = 'Olasılık tahminidir, garanti değildir';
+export const labelL = (lang?: string) => (lang && lang !== 'tr' ? PROB_LABEL_EN : LABEL);
 type Bet = { id: string; tr: string; legs: number; positions: number; ordered: boolean; unitTL: number; desc: string; tier: 'standard' | 'premium' };
 export const pct = (p: number) => (p >= 0.9995 ? '>99.9' : p < 0.0005 ? '<0.1' : (p * 100).toFixed(1));
 export async function hdrs(): Promise<Record<string, string>> {
@@ -24,7 +28,9 @@ export async function hdrs(): Promise<Record<string, string>> {
   try { const id = await auth.currentUser?.getIdToken(); if (id) h.Authorization = `Bearer ${id}`; } catch { /* */ }
   return h;
 }
-export const errTr = (e: string) => e === 'premium_required' ? 'Bu özellik Premium pakette.' : e === 'standard_required' ? 'Kupon olasılığı Standart ve Premium üyelere açık. Giriş yapın / paket seçin.' : e === 'bad_leg_count' ? 'Bu bahis için yeterli ardışık koşu yok.' : e === 'bad_selections' ? 'Her sıraya ve her ayağa en az bir at seçin. Eksik seçimle bu bahis hesaplanamaz.' : 'Hesaplanamadı.';
+export const errTr = (e: string, lang: string = 'tr') => lang !== 'tr'
+  ? (e === 'premium_required' ? 'This feature is part of the Premium plan.' : e === 'standard_required' ? 'Coupon probability is available to Standard and Premium members. Log in / choose a plan.' : e === 'bad_leg_count' ? 'Not enough consecutive races for this bet.' : e === 'bad_selections' ? 'Pick at least one horse for every position and leg. This bet cannot be calculated with a missing selection.' : 'Could not be calculated.')
+  : (e === 'premium_required' ? 'Bu özellik Premium pakette.' : e === 'standard_required' ? 'Kupon olasılığı Standart ve Premium üyelere açık. Giriş yapın / paket seçin.' : e === 'bad_leg_count' ? 'Bu bahis için yeterli ardışık koşu yok.' : e === 'bad_selections' ? 'Her sıraya ve her ayağa en az bir at seçin. Eksik seçimle bu bahis hesaplanamaz.' : 'Hesaplanamadı.');
 
 export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType: btProp, onBetTypeChange, applySel, onSelChange, onApplySimulate }: {
   legRaces: { race: Race | null; horses: Horse[] }[];
@@ -41,6 +47,8 @@ export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType
   /** 'Uygula ve simüle et': hand this coupon to the AI Kupon Simülatörü below and run its simulation. */
   onApplySimulate?: (sel: string[][], betType: string) => void;
 }) {
+  const { language, L } = useLanguage();
+  const bn = (b: { id: string; tr: string }) => betName(b.id, language, b.tr);
   const [bets, setBets] = useState<Bet[]>([]);
   const [tier, setTier] = useState('guest');
   const [btState, setBtState] = useState(btProp || 'ganyan');
@@ -65,8 +73,8 @@ export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType
   const avail = (b: string) => !why(b);
   const why = (b: string) => {
     const spec = BET_SPECS[b as BetType];
-    const locked = spec ? multiLegLockReason(spec.legs, legsAvail, lockInfo.lockedFollowing) : null;
-    return locked || betUnavailableReason(b as BetType, fieldSize, legsAvail);
+    const locked = spec ? multiLegLockReason(spec.legs, legsAvail, lockInfo.lockedFollowing, language) : null;
+    return locked || betUnavailableReason(b as BetType, fieldSize, legsAvail, language);
   };
   const [pref] = useModePref();
   useEffect(() => { setRes(null); setResKey(''); setTgt(null); }, [pref.mode, pref.motor]);
@@ -129,13 +137,13 @@ export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType
   const raceIds = useMemo(() => (bet ? (bet.legs > 1 ? legRaces.slice(0, bet.legs) : legRaces.slice(0, 1)).map((l) => l.race?.id).filter(Boolean) as string[] : []), [bet, legRaces]);
   const enoughLegs = !!bet && raceIds.length === bet.legs;
   const selFilled = enoughLegs && sel.length === slots && sel.every((x) => x.length);
-  const missingMsg = enoughLegs && bet ? missingSelectionMessage(sel, slots, bet.ordered ? 'sıra' : 'ayak') : null;
+  const missingMsg = enoughLegs && bet ? missingSelectionMessage(sel, slots, bet.ordered ? 'sıra' : 'ayak', language) : null;
   const stale = !!res && resKey !== JSON.stringify(sel);
   const toggle = (i: number, id: string) => { setSel((s) => s.map((x, j) => (j === i ? (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]) : x))); };
   const call = async (path: string, body: any) => {
     setBusy(true); setErr(null);
-    try { const r = await fetch(path, { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify({ mode: pref.mode, engine: premium ? pref.motor || undefined : undefined, ...body }) }); const j = await r.json(); if (!j.ok) { setErr(errTr(j.error)); return null; } return j; }
-    catch { setErr('Hesaplanamadı.'); return null; } finally { setBusy(false); }
+    try { const r = await fetch(path, { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify({ mode: pref.mode, engine: premium ? pref.motor || undefined : undefined, ...body }) }); const j = await r.json(); if (!j.ok) { setErr(errTr(j.error, language)); return null; } return j; }
+    catch { setErr(L('Hesaplanamadı.', 'Could not be calculated.')); return null; } finally { setBusy(false); }
   };
   // Each Hesapla starts from a clean result; an older, slower answer never overwrites a newer one.
   const titlePinY = useRef<number | null>(null);
@@ -153,7 +161,7 @@ export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType
   };
   useLayoutEffect(() => { restoreTitle(); const id = requestAnimationFrame(() => restoreTitle()); return () => cancelAnimationFrame(id); }, [res, err, busy]);
   const compute = async () => {
-    if (!selFilled) { setErr('Her sıraya ve her ayağa en az bir at seçin. Eksik seçimle bu bahis hesaplanamaz.'); return; }
+    if (!selFilled) { setErr(errTr('bad_selections', language)); return; }
     const title = rootRef.current?.querySelector('[data-testid="cp-title"]') as HTMLElement | null;
     titlePinY.current = title ? title.getBoundingClientRect().top : null;
     pinScroll(title || rootRef.current, 8000);
@@ -178,11 +186,11 @@ export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType
     return fb.map((ids, i) => (src[i] && src[i].length ? src[i] : ids));
   };
   const aiRanked = mergedRanked();
-  const aiReason = bet ? aiPickUnavailableReason(bt as BetType, aiRanked, fieldSize, legsAvail) : null;
+  const aiReason = bet ? aiPickUnavailableReason(bt as BetType, aiRanked, fieldSize, legsAvail, language) : null;
   const applyAiPick = () => {
     const ranked = mergedRanked();
     const s = autoPickCoupon(bt as BetType, ranked);
-    if (!s) { setErr(why(bt) || 'Bu bahis için yeterli at veya ardışık koşu yok.'); return; }
+    if (!s) { setErr(why(bt) || L('Bu bahis için yeterli at veya ardışık koşu yok.', 'Not enough horses or consecutive races for this bet.')); return; }
     setSel(s); setRes(null); setResKey(''); setTgt(null); setErr(null); setXfer(null);
   };
   const onSelRef = useRef(onSelChange); onSelRef.current = onSelChange;
@@ -216,56 +224,56 @@ export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType
   const applyAlt = () => { if (alt) { setRes(null); setResKey(''); loadTop(alt.b, alt.s); } };
   const altTxt = (b: BetType, s: string[][]) => (BET_SPECS[b].ordered ? s.map((x, i) => `${i + 1}. ${hName(x[0])}`).join(' → ') : s[0].map(hName).join(' + '));
   const clearXfer = () => { setXfer(null); setSel(Array.from({ length: slots }, () => [])); setRes(null); setResKey(''); setTgt(null); setErr(null); setAlt(null); };
-  const selText = () => (bet?.legs && bet.legs > 1 ? sel.map((x, i) => `${i + 1}. ayak: ${x.map((id) => { const h = legRaces[i]?.horses.find((y) => y.id === id); return h ? `${h.programNo ? h.programNo + ' ' : ''}${h.name}` : id; }).join(', ')}`).join(' · ') : bet?.ordered ? sel.map((x, i) => `${i + 1}. ${x.map(hName).join(', ')}`).join(' → ') : (sel[0] || []).map(hName).join(' + '));
-  const posLabel = (i: number) => (bet && bet.legs > 1 ? `${i + 1}. ayak · ${legRaces[i]?.race?.name || ''}` : bet?.ordered ? `${i + 1}. sıra` : 'Atlar');
+  const selText = () => (bet?.legs && bet.legs > 1 ? sel.map((x, i) => `${i + 1}. ${L('ayak', 'leg')}: ${x.map((id) => { const h = legRaces[i]?.horses.find((y) => y.id === id); return h ? `${h.programNo ? h.programNo + ' ' : ''}${h.name}` : id; }).join(', ')}`).join(' · ') : bet?.ordered ? sel.map((x, i) => `${i + 1}. ${x.map(hName).join(', ')}`).join(' → ') : (sel[0] || []).map(hName).join(' + '));
+  const posLabel = (i: number) => (bet && bet.legs > 1 ? `${i + 1}. ${L('ayak', 'leg')} · ${raceNameL(legRaces[i]?.race?.name || '', language)}` : bet?.ordered ? (language === 'tr' ? `${i + 1}. sıra` : `Position ${i + 1}`) : L('Atlar', 'Horses'));
 
   return (
     <div ref={rootRef} data-testid="coupon-prob" className="bg-white rounded-3xl border border-indigo-200 p-6 shadow-sm flex flex-col gap-4" style={{ overflowAnchor: 'none' }}>
       {/* Narrow screens: the label goes under the title so the heading keeps the full width (was squeezed to ~110px at 412). */}
       <div data-testid="cp-header" className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-3" style={{ overflowAnchor: 'auto' }}>
         <div className="min-w-0 sm:flex-1">
-          <h3 data-testid="cp-title" className="font-black text-gray-900 text-xl flex items-center gap-2"><Calculator size={22} className="text-indigo-500 shrink-0" /> Kupon isabet olasılığı</h3>
-          <p data-testid="cp-step-help" className="text-xs font-bold text-indigo-900">Bahis türünü seçin → atlar otomatik işaretlenir → Hesapla ya da “Uygula ve simüle et”.</p>
+          <h3 data-testid="cp-title" className="font-black text-gray-900 text-xl flex items-center gap-2"><Calculator size={22} className="text-indigo-500 shrink-0" /> {L('Kupon isabet olasılığı', 'Coupon hit probability')}</h3>
+          <p data-testid="cp-step-help" className="text-xs font-bold text-indigo-900">{L('Bahis türünü seçin → atlar otomatik işaretlenir → Hesapla ya da “Uygula ve simüle et”.', 'Choose a bet type → horses are marked automatically → press Calculate or “Apply and simulate”.')}</p>
         </div>
-        <span data-testid="prob-label" className="self-start text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 shrink-0">{LABEL}</span>
+        <span data-testid="prob-label" className="self-start text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 shrink-0">{labelL(language)}</span>
       </div>
       {tier !== 'guest' && <AnalysisModePicker tier={premium ? 'premium' : tier === 'standard' ? 'standard' : 'free'} />}
-      {premium && pref.motor && pref.motor !== 'harville' && <p className="text-[11px] text-amber-700">Kalibrasyon tablosu İstatistik motoruyla ölçüldü; seçili motor için ayrıca ölçülmedi.</p>}
-      {premium && !pref.motor && pref.mode !== 'basit' && <p className="text-[11px] text-amber-700">Kalibrasyon tablosu İstatistik motoruyla ölçüldü; Karma için ayrıca ölçülmedi.</p>}
+      {premium && pref.motor && pref.motor !== 'harville' && <p className="text-[11px] text-amber-700">{L('Kalibrasyon tablosu İstatistik motoruyla ölçüldü; seçili motor için ayrıca ölçülmedi.', 'The calibration table was measured with the Statistics engine; the selected engine was not measured separately.')}</p>}
+      {premium && !pref.motor && pref.mode !== 'basit' && <p className="text-[11px] text-amber-700">{L('Kalibrasyon tablosu İstatistik motoruyla ölçüldü; Karma için ayrıca ölçülmedi.', 'The calibration table was measured with the Statistics engine; Blend was not measured separately.')}</p>}
       <div className="flex flex-wrap gap-2" data-testid="bet-types">
         {bets.filter((b) => !why(b.id)).map((b) => { const reason = why(b.id); return (
-          <button key={b.id} data-testid={`bt-${b.id}`} disabled={!!reason} title={reason || b.desc} aria-disabled={!!reason} onClick={(e) => { pinScroll(e.currentTarget, 4000); setBt(b.id); }} className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${reason ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed' : bt === b.id ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-indigo-50 text-indigo-800 border-indigo-100'}`}>
-            {b.tr} · {b.unitTL.toLocaleString('tr-TR')} TL{b.tier === 'premium' && !premium ? ' 🔒' : ''}{reason ? ' ⦸' : ''}
+          <button key={b.id} data-testid={`bt-${b.id}`} disabled={!!reason} title={reason || betDesc(b.id, language, b.desc)} aria-disabled={!!reason} onClick={(e) => { pinScroll(e.currentTarget, 4000); setBt(b.id); }} className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${reason ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed' : bt === b.id ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-indigo-50 text-indigo-800 border-indigo-100'}`}>
+            {bn(b)} · {b.unitTL.toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US')} TL{b.tier === 'premium' && !premium ? ' 🔒' : ''}{reason ? ' ⦸' : ''}
           </button>
         ); })}
       </div>
-      {bets.some((b) => why(b.id)) && <div data-testid="bet-unavailable-list" className="text-[11px] text-gray-600">Yalnız bu koşuda oynanabilen türler gösterilir ({bets.filter((b) => why(b.id)).length} tür gizli).</div>}
-      {lockInfo.lockedFollowing > 0 && <div data-testid="bet-tier-lock" className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2">Çifte ve 3–7'li ganyan için sonraki koşuların at listesi gerekir. Ücretsiz planda her hipodromun yalnızca ilk koşusu açık; bu yüzden o bahis düğmeleri kilitli görünür. Standart veya Premium ile açılır.</div>}
+      {bets.some((b) => why(b.id)) && <div data-testid="bet-unavailable-list" className="text-[11px] text-gray-600">{L(`Yalnız bu koşuda oynanabilen türler gösterilir (${bets.filter((b) => why(b.id)).length} tür gizli).`, `Only the bet types playable in this race are shown (${bets.filter((b) => why(b.id)).length} hidden).`)}</div>}
+      {lockInfo.lockedFollowing > 0 && <div data-testid="bet-tier-lock" className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2">{L("Çifte ve 3–7'li ganyan için sonraki koşuların at listesi gerekir. Ücretsiz planda her hipodromun yalnızca ilk koşusu açık; bu yüzden o bahis düğmeleri kilitli görünür. Standart veya Premium ile açılır.", 'Daily Double and Pick 3–7 need the horse lists of the following races. On the free plan only the first race of each racecourse is open, so those bet buttons look locked. Standard or Premium unlocks them.')}</div>}
       {savedMsg && <div data-testid="saved-coupon-msg" className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2">{savedMsg}</div>}
       {bet && <div className="flex flex-wrap items-center gap-2">
-        <button type="button" data-testid="cp-ai-pick" onClick={(e) => { pinScroll(e.currentTarget); applyAiPick(); }} disabled={!!aiReason} aria-disabled={!!aiReason} title={aiReason || undefined} className={`px-4 py-2 rounded-xl font-black text-sm flex items-center gap-2 ${aiReason ? 'bg-slate-200 text-slate-700 border-2 border-dashed border-slate-400 cursor-not-allowed' : 'bg-amber-500 text-white'}`}><Bot size={16} /> {aiPickLabel(bt as BetType, 'tr')}</button>
+        <button type="button" data-testid="cp-ai-pick" onClick={(e) => { pinScroll(e.currentTarget); applyAiPick(); }} disabled={!!aiReason} aria-disabled={!!aiReason} title={aiReason || undefined} className={`px-4 py-2 rounded-xl font-black text-sm flex items-center gap-2 ${aiReason ? 'bg-slate-200 text-slate-700 border-2 border-dashed border-slate-400 cursor-not-allowed' : 'bg-amber-500 text-white'}`}><Bot size={16} /> {aiPickLabel(bt as BetType, language)}</button>
         {aiReason ? <span data-testid="cp-ai-reason" className="text-[11px] font-bold text-rose-900 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">{aiReason}</span>
           : null}
       </div>}
       {xfer && bet && (
         <div data-testid="cp-transfer-banner" className="rounded-2xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950 flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <b data-testid="cp-transfer-title">{xfer.from === 'value' ? 'Değer analizinden aktarıldı' : 'Çarpıştırıcıdan aktarıldı'}: {bet.tr} · {legRaces[0]?.race?.name || ''}</b>
-            <button data-testid="cp-transfer-clear" onClick={clearXfer} className="px-3 py-1 rounded-lg border border-emerald-400 bg-white text-emerald-900 text-xs font-black dark:bg-slate-700 dark:text-slate-100">Temizle</button>
+            <b data-testid="cp-transfer-title">{xfer.from === 'value' ? L('Değer analizinden aktarıldı', 'Imported from value analysis') : L('Çarpıştırıcıdan aktarıldı', 'Imported from the collider')}: {bn(bet)} · {raceNameL(legRaces[0]?.race?.name || '', language)}</b>
+            <button data-testid="cp-transfer-clear" onClick={clearXfer} className="px-3 py-1 rounded-lg border border-emerald-400 bg-white text-emerald-900 text-xs font-black dark:bg-slate-700 dark:text-slate-100">{L('Temizle', 'Clear')}</button>
           </div>
           <div data-testid="cp-transfer-sel" className="text-xs">{selText()}</div>
-          <div className="text-[11px]">Kupona yazıldı. Bahis türünü değiştirirseniz atlar bu sıralamaya göre yeniden işaretlenir.</div>
+          <div className="text-[11px]">{L('Kupona yazıldı. Bahis türünü değiştirirseniz atlar bu sıralamaya göre yeniden işaretlenir.', 'Written to the coupon. If you change the bet type, the horses are re-marked according to this order.')}</div>
           {alt && (
             <div data-testid="order-suggestion-alt" className="rounded-xl border border-emerald-300 bg-emerald-100 p-2 text-xs text-emerald-950 flex flex-wrap items-center gap-2">
-              <span data-testid="order-suggestion-alt-text"><b>{altSuggestionText(alt.b as BetType, alt.prob, sugP?.prob)}</b> — {altTxt(alt.b, alt.s)} · {Number(alt.costTL).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL</span>
-              <button data-testid="order-suggestion-alt-apply" disabled={busy} onClick={applyAlt} className="px-3 py-1 rounded-lg bg-emerald-700 text-white text-xs font-black disabled:opacity-50">Uygula</button>
+              <span data-testid="order-suggestion-alt-text"><b>{altSuggestionText(alt.b as BetType, alt.prob, sugP?.prob, language)}</b> — {altTxt(alt.b, alt.s)} · {Number(alt.costTL).toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US', { minimumFractionDigits: 2 })} TL</span>
+              <button data-testid="order-suggestion-alt-apply" disabled={busy} onClick={applyAlt} className="px-3 py-1 rounded-lg bg-emerald-700 text-white text-xs font-black disabled:opacity-50">{L('Uygula', 'Apply')}</button>
             </div>
           )}
         </div>
       )}
-      {bet && bet.tier === 'premium' && !premium && <div data-testid="bet-locked" className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 flex items-center gap-2"><Lock size={14} /> {bet.tr} Premium pakette. <button data-testid="bet-upgrade" onClick={() => navigateTab('subscription')} className="font-bold underline">Premium'a yükselt</button></div>}
-      {bet && <div className="text-xs text-gray-600">{bet.desc} · birim {bet.unitTL.toLocaleString('tr-TR')} TL</div>}
-      {bet && !enoughLegs && <div className="text-sm text-rose-600">Bu bahis için seçili koşudan itibaren {bet.legs} ardışık koşu gerekiyor.</div>}
+      {bet && bet.tier === 'premium' && !premium && <div data-testid="bet-locked" className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 flex items-center gap-2"><Lock size={14} /> {bn(bet)} {L('Premium pakette.', 'is part of the Premium plan.')} <button data-testid="bet-upgrade" onClick={() => navigateTab('subscription')} className="font-bold underline">{L("Premium'a yükselt", 'Upgrade to Premium')}</button></div>}
+      {bet && <div className="text-xs text-gray-600">{betDesc(bet.id, language, bet.desc)} · {L('birim', 'unit')} {bet.unitTL.toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US')} TL</div>}
+      {bet && !enoughLegs && <div className="text-sm text-rose-600">{L(`Bu bahis için seçili koşudan itibaren ${bet.legs} ardışık koşu gerekiyor.`, `This bet needs ${bet.legs} consecutive races starting from the selected race.`)}</div>}
       {bet && enoughLegs && Array.from({ length: slots }).map((_, i) => (
         <div key={i} className="flex flex-col gap-1">
           <div className="text-[11px] font-bold text-indigo-500 truncate">{posLabel(i)}</div>
@@ -279,10 +287,10 @@ export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType
         </div>
       ))}
       <div className="flex flex-wrap items-center gap-2">
-        <button data-testid="cp-compute" disabled={busy || !selFilled} aria-describedby={missingMsg ? 'cp-sel-missing' : undefined} onMouseDown={(e) => e.preventDefault()} onClick={compute} className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-black text-sm disabled:opacity-50 flex items-center gap-2">{busy ? <Loader2 size={16} className="animate-spin" /> : <Calculator size={16} />} Hesapla</button>
-        {onApplySimulate && <button data-testid="cp-apply-sim" disabled={!enoughLegs || !sel.length || !sel.every((x) => x.length)} onClick={() => onApplySimulate(sel.map((x) => x.slice()), bt)} className="px-4 py-2 rounded-xl bg-emerald-700 text-white font-black text-sm disabled:opacity-50">Uygula ve simüle et</button>}
-        <button data-testid="cp-watch" disabled={!enoughLegs || !sel.some((x) => x.length)} onClick={watch} className="px-4 py-2 rounded-xl bg-amber-500 text-white font-black text-sm disabled:opacity-50">Çarpıştırıcıda izle</button>
-        <span className="text-xs font-bold text-gray-500 ml-2 flex items-center gap-1"><Target size={14} /> Hedef olasılık:</span>
+        <button data-testid="cp-compute" disabled={busy || !selFilled} aria-describedby={missingMsg ? 'cp-sel-missing' : undefined} onMouseDown={(e) => e.preventDefault()} onClick={compute} className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-black text-sm disabled:opacity-50 flex items-center gap-2">{busy ? <Loader2 size={16} className="animate-spin" /> : <Calculator size={16} />} {L('Hesapla', 'Calculate')}</button>
+        {onApplySimulate && <button data-testid="cp-apply-sim" disabled={!enoughLegs || !sel.length || !sel.every((x) => x.length)} onClick={() => onApplySimulate(sel.map((x) => x.slice()), bt)} className="px-4 py-2 rounded-xl bg-emerald-700 text-white font-black text-sm disabled:opacity-50">{L('Uygula ve simüle et', 'Apply and simulate')}</button>}
+        <button data-testid="cp-watch" disabled={!enoughLegs || !sel.some((x) => x.length)} onClick={watch} className="px-4 py-2 rounded-xl bg-amber-500 text-white font-black text-sm disabled:opacity-50">{L('Çarpıştırıcıda izle', 'Watch in the collider')}</button>
+        <span className="text-xs font-bold text-gray-500 ml-2 flex items-center gap-1"><Target size={14} /> {L('Hedef olasılık:', 'Target probability:')}</span>
         {[0.4, 0.5, 0.6].map((t) => (
           <button key={t} data-testid={`cp-target-${t * 100}`} disabled={busy || !enoughLegs} onClick={() => target(t)} className="px-3 py-1.5 rounded-lg text-xs font-black border border-emerald-300 bg-emerald-50 text-emerald-800 disabled:opacity-50">%{t * 100}{!premium ? ' 🔒' : ''}</button>
         ))}
@@ -292,53 +300,53 @@ export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType
       {err && <div data-testid="cp-err" className="text-sm text-rose-600 flex items-center gap-1"><Lock size={14} /> {err}</div>}
       {res && (
         <div data-testid="cp-result" data-stale={stale ? 'true' : 'false'} className={`rounded-2xl bg-indigo-50 border border-indigo-100 p-4 grid grid-cols-2 sm:grid-cols-4 gap-3 ${stale ? 'opacity-60' : ''}`}>
-          {stale && <div data-testid="cp-result-stale" className="col-span-full text-xs font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">Güncel değil — seçim değişti; yeniden Hesapla.</div>}
-          <div><div className="text-[10px] font-bold text-indigo-400 uppercase">Tahmini isabet olasılığı</div><div className="text-2xl font-black text-indigo-700">%{pct(res.prob)}</div>
-            <div className="text-[10px] text-gray-500">%95 aralık %{pct(res.ciLow)}–%{pct(res.ciHigh)} · {res.sims.toLocaleString('tr-TR')} simülasyon</div></div>
-          <div><div className="text-[10px] font-bold text-indigo-400 uppercase">Kombinasyon</div><div className="text-xl font-black text-indigo-900">{res.combinations}</div></div>
-          <div><div className="text-[10px] font-bold text-indigo-400 uppercase">Birim fiyat</div><div className="text-xl font-black text-indigo-900">{Number(res.unitTL).toLocaleString('tr-TR')} TL</div></div>
-          <div><div className="text-[10px] font-bold text-indigo-400 uppercase">Kupon bedeli</div><div className="text-xl font-black text-indigo-900">{Number(res.costTL).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL</div></div>
-          {tgt && <div data-testid="cp-target-result" className="col-span-full text-xs text-emerald-800">Hedef %{tgt.target * 100}: en ucuz bulunan kombinasyon yukarıda işaretlendi — {tgt.reached ? 'hedefe ulaşıldı' : 'bütçe sınırında hedefe ulaşılamadı'} (ulaşılan %{pct(tgt.prob)}, {Number(tgt.costTL).toLocaleString('tr-TR')} TL).</div>}
-          <div className="col-span-full text-[10px] text-gray-500">Aralık yalnız simülasyon hatasını gösterir; modelin kendi hatası dahil değildir. {LABEL}.</div>
+          {stale && <div data-testid="cp-result-stale" className="col-span-full text-xs font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">{L('Güncel değil — seçim değişti; yeniden Hesapla.', 'Out of date — the selection changed; calculate again.')}</div>}
+          <div><div className="text-[10px] font-bold text-indigo-400 uppercase">{L('Tahmini isabet olasılığı', 'Estimated hit probability')}</div><div className="text-2xl font-black text-indigo-700">%{pct(res.prob)}</div>
+            <div className="text-[10px] text-gray-500">{L('%95 aralık', '95% interval')} %{pct(res.ciLow)}–%{pct(res.ciHigh)} · {res.sims.toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US')} {L('simülasyon', 'simulations')}</div></div>
+          <div><div className="text-[10px] font-bold text-indigo-400 uppercase">{L('Kombinasyon', 'Combinations')}</div><div className="text-xl font-black text-indigo-900">{res.combinations}</div></div>
+          <div><div className="text-[10px] font-bold text-indigo-400 uppercase">{L('Birim fiyat', 'Unit price')}</div><div className="text-xl font-black text-indigo-900">{Number(res.unitTL).toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US')} TL</div></div>
+          <div><div className="text-[10px] font-bold text-indigo-400 uppercase">{L('Kupon bedeli', 'Coupon cost')}</div><div className="text-xl font-black text-indigo-900">{Number(res.costTL).toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US', { minimumFractionDigits: 2 })} TL</div></div>
+          {tgt && <div data-testid="cp-target-result" className="col-span-full text-xs text-emerald-800">{L('Hedef', 'Target')} %{tgt.target * 100}: {L('en ucuz bulunan kombinasyon yukarıda işaretlendi', 'the cheapest combination found is marked above')} — {tgt.reached ? L('hedefe ulaşıldı', 'target reached') : L('bütçe sınırında hedefe ulaşılamadı', 'target not reached within the budget')} ({L('ulaşılan', 'reached')} %{pct(tgt.prob)}, {Number(tgt.costTL).toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US')} TL).</div>}
+          <div className="col-span-full text-[10px] text-gray-500">{L('Aralık yalnız simülasyon hatasını gösterir; modelin kendi hatası dahil değildir.', 'The interval only shows simulation error; the model’s own error is not included.')} {labelL(language)}.</div>
         </div>
       )}
-      {!res && <div data-testid="cp-result-empty" className="min-h-[12.5rem] rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/50 flex items-center px-4 text-sm font-medium text-indigo-800/80">Hesap sonucu burada görünür.</div>}
+      {!res && <div data-testid="cp-result-empty" className="min-h-[12.5rem] rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/50 flex items-center px-4 text-sm font-medium text-indigo-800/80">{L('Hesap sonucu burada görünür.', 'The result appears here.')}</div>}
       </div>
       <div data-testid="cp-below-result" style={{ overflowAnchor: 'none' }}>
       {(tier === 'standard' || premium) && bet && bet.legs === 1 && legRaces[0]?.race && <ValueAnalysis raceId={legRaces[0].race.id} horses={legRaces[0].horses} betType={bt} res={res} sel={sel} country={(legRaces[0].race as any).country} />}
       {top?.ok && (
         <div data-testid="cp-top" className="flex flex-col gap-2">
-          <div className="font-black text-indigo-900 text-sm">Sanal yarışlarda en olası kuponlar <span className="font-medium text-xs text-gray-500">({top.sims.toLocaleString('tr-TR')} sanal yarış, tek kombinasyon · {LABEL})</span></div>
+          <div className="font-black text-indigo-900 text-sm">{L('Sanal yarışlarda en olası kuponlar', 'Most likely coupons in virtual races')} <span className="font-medium text-xs text-gray-500">({top.sims.toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US')} {L('sanal yarış, tek kombinasyon', 'virtual races, single combination')} · {labelL(language)})</span></div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             {top.lists.map((l: any) => (
               <div key={l.betType} className="rounded-xl border border-indigo-100 bg-indigo-50 p-2 text-indigo-950">
-                <div className="text-xs font-black mb-1">{l.betLabel}</div>
+                <div className="text-xs font-black mb-1">{betName(l.betType, language, l.betLabel)}</div>
                 {l.coupons.map((c: any, i: number) => (
                   <button key={i} data-testid="cp-top-row" onClick={() => loadTop(l.betType, c.sel)} className="w-full flex justify-between gap-2 text-[11px] py-0.5 hover:bg-indigo-100 rounded text-left">
                     <span className="truncate">{c.names.map((x: string[]) => x.join(' + ')).join(' → ')}</span>
-                    <span className="shrink-0 font-bold">%{pct(c.prob)} · {Number(c.costTL).toLocaleString('tr-TR')} TL</span>
+                    <span className="shrink-0 font-bold">%{pct(c.prob)} · {Number(c.costTL).toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US')} TL</span>
                   </button>
                 ))}
               </div>
             ))}
           </div>
-          {top.lockedBets?.length > 0 && <div className="text-[11px] text-gray-500">Tabela listesi Premium pakette.</div>}
+          {top.lockedBets?.length > 0 && <div className="text-[11px] text-gray-500">{L('Tabela listesi Premium pakette.', 'The Superfecta list is part of the Premium plan.')}</div>}
         </div>
       )}
-      {top && !top.ok && top.error === 'standard_required' && <div className="text-xs text-gray-500">En olası sanal kuponlar Standart ve Premium üyelere açık.</div>}
+      {top && !top.ok && top.error === 'standard_required' && <div className="text-xs text-gray-500">{L('En olası sanal kuponlar Standart ve Premium üyelere açık.', 'The most likely virtual coupons are available to Standard and Premium members.')}</div>}
       </div>
       {cal && (
         <details data-testid="cp-calibration" className="text-xs text-gray-600">
-          <summary className="font-bold text-indigo-700 cursor-pointer">Kalibrasyon: tahmin edilen ve gerçekleşen isabet (TR geçmişi {cal.period}, {cal.races} koşu)</summary>
+          <summary className="font-bold text-indigo-700 cursor-pointer">{L('Kalibrasyon: tahmin edilen ve gerçekleşen isabet', 'Calibration: predicted vs. actual hit rate')} ({L('TR geçmişi', 'TR history')} {cal.period}, {cal.races} {L('koşu', 'races')})</summary>
           <p className="mt-1 text-amber-700">{cal.caveatTr}</p>
-          <p className="mt-1">Brier skoru {cal.overall.brier} (sabit oran tahmini {cal.overall.brierBaseline}; düşük daha iyi). Ortalama tahmin %{cal.overall.meanPred}, gerçekleşen %{cal.overall.actual}.</p>
+          <p className="mt-1">{L('Brier skoru', 'Brier score')} {cal.overall.brier} ({L('sabit oran tahmini', 'constant-rate baseline')} {cal.overall.brierBaseline}; {L('düşük daha iyi', 'lower is better')}). {L('Ortalama tahmin', 'Mean prediction')} %{cal.overall.meanPred}, {L('gerçekleşen', 'actual')} %{cal.overall.actual}.</p>
           {cal.detail ? (
             <table className="mt-2 w-full text-left">
-              <thead><tr className="text-indigo-500"><th>Tahmin kovası</th><th>Kupon</th><th>Tahmin ort.</th><th>Gerçekleşen</th></tr></thead>
+              <thead><tr className="text-indigo-500"><th>{L('Tahmin kovası', 'Prediction bucket')}</th><th>{L('Kupon', 'Coupons')}</th><th>{L('Tahmin ort.', 'Avg. prediction')}</th><th>{L('Gerçekleşen', 'Actual')}</th></tr></thead>
               <tbody>{cal.overall.rows.map((r: any) => <tr key={r.bucket}><td>%{r.bucket}</td><td>{r.n}</td><td>%{r.predPct}</td><td>%{r.actualPct}</td></tr>)}</tbody>
             </table>
-          ) : <p className="mt-1">Kova bazlı tablo ve bahis türü detayları Premium’da.</p>}
-          {cal.detail && <p className="mt-1">Hedef modu: %40 → gerçekleşen %{cal.targetMode.target40.actualPct}, %50 → %{cal.targetMode.target50.actualPct}, %60 → %{cal.targetMode.target60.actualPct}.</p>}
+          ) : <p className="mt-1">{L('Kova bazlı tablo ve bahis türü detayları Premium’da.', 'The bucket table and per-bet-type details are in Premium.')}</p>}
+          {cal.detail && <p className="mt-1">{L('Hedef modu', 'Target mode')}: %40 → {L('gerçekleşen', 'actual')} %{cal.targetMode.target40.actualPct}, %50 → %{cal.targetMode.target50.actualPct}, %60 → %{cal.targetMode.target60.actualPct}.</p>}
         </details>
       )}
     </div>

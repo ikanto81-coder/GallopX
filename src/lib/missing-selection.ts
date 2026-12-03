@@ -27,9 +27,16 @@ export function missingSelectionMessage(
   sel: string[][] | undefined | null,
   slots: number,
   unit: SelSlotUnit,
+  lang: string = 'tr',
 ): string | null {
   const missing = missingSlotNumbers(sel, slots);
   if (!missing.length) return null;
+  if (lang !== 'tr') {
+    if (slots <= 1 && unit === 'ayak') return 'Select a horse';
+    const nums = missing.map((n) => `${n}.`);
+    const list = nums.length === 1 ? nums[0] : nums.length === 2 ? `${nums[0]} and ${nums[1]}` : `${nums.slice(0, -1).join(', ')} and ${nums[nums.length - 1]}`;
+    return `Select a horse for ${unit === 'sıra' ? 'position' : 'leg'} ${list}`;
+  }
   if (slots <= 1 && unit === 'ayak') return 'At seçin';
   const loc = unit === 'sıra' ? 'sırada' : 'ayakta';
   return `${joinTrList(missing.map((n) => `${n}.`))} ${loc} at seçin`;

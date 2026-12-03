@@ -15,7 +15,7 @@ interface Props {
 }
 
 export function HorseProfileView({ horse, analysis, onBack, onNext, onPrev }: Props) {
-  const { t, language } = useLanguage();
+  const { t, language, L } = useLanguage();
   const localeDate = language === 'tr' ? 'tr-TR' : language === 'es' ? 'es-ES' : 'en-US';
 
   return (
@@ -95,7 +95,7 @@ export function HorseProfileView({ horse, analysis, onBack, onNext, onPrev }: Pr
         {/* Core Scores */}
         {analysis.noData ? (
         <div data-testid="scores-nodata" className="p-4 rounded-2xl border border-dashed border-gray-300 bg-white text-sm font-medium text-gray-700">
-          Bu at için TJK'da geçmiş yarış kaydı bulunamadı (ilk koşusu olabilir). Risk, güven ve potansiyel skoru gerçek veri olmadan hesaplanmıyor.
+          {L("Bu at için TJK'da geçmiş yarış kaydı bulunamadı (ilk koşusu olabilir). Risk, güven ve potansiyel skoru gerçek veri olmadan hesaplanmıyor.", 'No past race record was found for this horse at TJK (it may be its first race). Risk, confidence and potential scores are not calculated without real data.')}
         </div>) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <ScoreWidget label={t('profile.confScore')} score={analysis.confidenceScore} icon={<CheckCircle2 size={18} />} higherIsBetter={true} />

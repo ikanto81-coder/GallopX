@@ -5,6 +5,7 @@ import { useModePref, modeQuery } from '../lib/mode-store';
 import { Crown, Lock, Loader2, Star } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { useLanguage } from '../context/LanguageContext';
+import { motorLabel } from '../i18n/values';
 
 const pct = (p: number) => (p >= 0.995 ? '>99' : p < 0.001 ? '<0.1' : (p * 100).toFixed(1));
 
@@ -30,7 +31,7 @@ interface Props {
 }
 
 export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSubscription }: Props) {
-  const { t } = useLanguage();
+  const { t, L, language } = useLanguage();
   const [state, setState] = useState<'loading' | 'locked' | 'ok' | 'error'>('loading');
   const [rows, setRows] = useState<any[]>([]);
   const [stats, setStats] = useState<any>(null);
@@ -52,7 +53,7 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
   const loadComment = async () => {
     if (!raceId) return; setCommentLoading(true);
     try { const r = await fetch(`/api/premium/commentary/${encodeURIComponent(raceId)}?mode=${pref.mode}`, { headers: await premiumHeaders(), credentials: 'include' }); setComment(await r.json()); }
-    catch { setComment({ ok: false, message: 'Yorum şu an kullanılamıyor', label: 'Yapay zekâ yorumu, tahmin garantisi değildir' }); }
+    catch { setComment({ ok: false, message: L('Yorum şu an kullanılamıyor', 'Commentary is not available right now'), label: L('Yapay zekâ yorumu, tahmin garantisi değildir', 'AI commentary, not a guarantee of the outcome') }); }
     finally { setCommentLoading(false); }
   };
   const foreign = String(country || 'TR').toUpperCase() !== 'TR';
@@ -139,21 +140,21 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
       <div className="mb-3"><AnalysisModePicker tier="premium" /></div>
       {engines && (
         <div data-testid="engine-selector" className="mb-3">
-          <div className="text-xs font-bold text-gray-700 mb-1">Motor seçimi · ölçülen sonuçlar (TR, ayrılmış test günleri {engines.backtest.period.test.replace(/(\d{4})(\d{2})(\d{2})/g, '$3.$2.$1')}, {engines.backtest.testRaces} koşu)</div>
+          <div className="text-xs font-bold text-gray-700 mb-1">{L('Motor seçimi · ölçülen sonuçlar (TR, ayrılmış test günleri', 'Engine choice · measured results (TR, held-out test days')} {engines.backtest.period.test.replace(/(\d{4})(\d{2})(\d{2})/g, '$3.$2.$1')}, {engines.backtest.testRaces} {L('koşu)', 'races)')}</div>
           <div className="overflow-x-auto"><table className="w-full text-[11px] min-w-[420px]">
-            <thead><tr className="text-gray-400 text-left"><th className="px-1"></th><th className="px-1">Motor</th><th className="px-1 text-right">1. tercih kazandı</th><th className="px-1 text-right">1. tercih ilk 3</th><th className="px-1 text-right">log-loss ↓</th></tr></thead>
+            <thead><tr className="text-gray-400 text-left"><th className="px-1"></th><th className="px-1">{L('Motor', 'Engine')}</th><th className="px-1 text-right">{L('1. tercih kazandı', '1st pick won')}</th><th className="px-1 text-right">{L('1. tercih ilk 3', '1st pick top 3')}</th><th className="px-1 text-right">log-loss ↓</th></tr></thead>
             <tbody>{engines.engines.map((e: any) => (
               <tr key={e.id} className={`border-t border-gray-50 cursor-pointer ${engine === e.id ? 'bg-indigo-50 text-indigo-900 font-bold' : ''}`} onClick={() => setEngine(e.id)} data-testid={`engine-${e.id}`}>
-                <td className="px-1"><input type="radio" readOnly checked={engine === e.id} /></td><td className="px-1" title={e.desc}>{e.tr}</td>
+                <td className="px-1"><input type="radio" readOnly checked={engine === e.id} /></td><td className="px-1" title={e.desc}>{motorLabel(e.id, e.tr, language)}</td>
                 <td className="px-1 text-right">%{e.measured.top1WinPct}</td><td className="px-1 text-right">%{e.measured.top1InTop3Pct}</td><td className="px-1 text-right">{e.measured.logLoss}</td>
               </tr>))}
               <tr className={`border-t border-gray-50 cursor-pointer ${engine === 'karma' ? 'bg-indigo-50 text-indigo-900 font-bold' : ''}`} onClick={() => setEngine('karma')} data-testid="engine-karma">
-                <td className="px-1"><input type="radio" readOnly checked={engine === 'karma'} /></td><td className="px-1" title="İstatistik + AGF + Form ortalaması">Karma</td>
-                <td className="px-1 text-right text-gray-400" colSpan={3}>ölçülmedi (ayrı test yok)</td>
+                <td className="px-1"><input type="radio" readOnly checked={engine === 'karma'} /></td><td className="px-1" title={L('İstatistik + AGF + Form ortalaması', 'Statistics + AGF + Form average')}>{L('Karma', 'Blend')}</td>
+                <td className="px-1 text-right text-gray-400" colSpan={3}>{L('ölçülmedi (ayrı test yok)', 'not measured (no separate test)')}</td>
               </tr>
-              <tr className="border-t border-gray-50 text-gray-400"><td></td><td className="px-1">Rastgele (karşılaştırma)</td><td className="px-1 text-right">%{engines.backtest.engines.random.top1WinPct}</td><td className="px-1 text-right">%{engines.backtest.engines.random.top1InTop3Pct}</td><td className="px-1 text-right">{engines.backtest.engines.random.logLoss}</td></tr>
+              <tr className="border-t border-gray-50 text-gray-400"><td></td><td className="px-1">{L('Rastgele (karşılaştırma)', 'Random (comparison)')}</td><td className="px-1 text-right">%{engines.backtest.engines.random.top1WinPct}</td><td className="px-1 text-right">%{engines.backtest.engines.random.top1InTop3Pct}</td><td className="px-1 text-right">{engines.backtest.engines.random.logLoss}</td></tr>
             </tbody></table></div>
-          <p className="text-[11px] text-amber-700 mt-1 break-words">{engines.backtest.caveatTr} Motorlar arasındaki farklar bu örnekte küçüktür.</p>
+          <p className="text-[11px] text-amber-700 mt-1 break-words">{language === 'tr' ? engines.backtest.caveatTr : ''} {L('Motorlar arasındaki farklar bu örnekte küçüktür.', 'The differences between engines are small in this sample.')}</p>
         </div>
       )}
       <div className="overflow-x-auto -mx-1">
@@ -161,7 +162,7 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
           <thead><tr className="text-[10px] uppercase tracking-wider text-gray-400 text-left">
             <th className="px-1 py-1">#</th><th className="px-1">{t('premium.col.horse')}</th><th className="px-1">St</th>
             <th className="px-1 text-right">{t('premium.col.win')}</th><th className="px-1 text-right">{t('premium.col.top3')}</th>
-            {showRest && <th className="px-1 text-right" title="Dinlenme / yük: son koşudan gün · son 30 günde koşu · mesafe değişimi">Dinlenme</th>}
+            {showRest && <th className="px-1 text-right" title={L('Dinlenme / yük: son koşudan gün · son 30 günde koşu · mesafe değişimi', 'Rest / load: days since last race · races in the last 30 days · distance change')}>{L('Dinlenme', 'Rest')}</th>}
             {alertsOk && <th className="px-1 text-center" title={t('alerts.follow')}>★</th>}
           </tr></thead>
           <tbody>
@@ -190,8 +191,8 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
         <p data-testid="alerts-explainer" className="mt-2 text-[11px] text-gray-500 break-words">★ {t('alerts.explainer')}</p>
       )}
       {favErr && <p className="text-xs text-red-600 mt-1">{favErr}</p>}
-      {showRest && <p data-testid="rest-note" className="mt-2 text-[11px] text-gray-500 break-words"><b>Dinlenme / yük göstergesi</b> (g = son koşudan gün, k = son 30 günde koşu, m = mesafe değişimi; idman verisi yok): {meta?.restVerdict}</p>}
-      {!showComm && <p data-testid="derin-hint" className="mt-2 text-[11px] text-gray-500">Dinlenme/yük bilgisi <b>Derin araştırma</b> modunda gösterilir.</p>}
+      {showRest && <p data-testid="rest-note" className="mt-2 text-[11px] text-gray-500 break-words"><b>{L('Dinlenme / yük göstergesi', 'Rest / load indicator')}</b> {L('(g = son koşudan gün, k = son 30 günde koşu, m = mesafe değişimi; idman verisi yok)', '(g = days since last race, k = races in the last 30 days, m = distance change; no training data)')}: {language === 'tr' ? meta?.restVerdict : ''}</p>}
+      {!showComm && <p data-testid="derin-hint" className="mt-2 text-[11px] text-gray-500">{L('Dinlenme/yük bilgisi', 'Rest/load information is shown in')} <b>{L('Derin araştırma', 'Deep research')}</b> {L('modunda gösterilir.', 'mode.')}</p>}
       {foreign && (
         <p data-testid="foreign-note" className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 break-words">{t('premium.foreign.note')}</p>
       )}
@@ -215,7 +216,7 @@ export function PremiumInsights({ raceId, hippodromeId, country = 'TR', onOpenSu
                   ))}
                 </ol>
                 <p className="mt-2 text-xs text-gray-600 break-words">
-                  {coupon.coupon.combinations} {t('premium.coupon.combos')} × {coupon.coupon.unitPrice.toFixed(2)} TL × {coupon.coupon.misli} misli = <b>{coupon.coupon.ticketCost.toFixed(2)} TL</b> · {t('premium.coupon.prob')}: <b>%{pct(coupon.coupon.hitProb)}</b>
+                  {coupon.coupon.combinations} {t('premium.coupon.combos')} × {coupon.coupon.unitPrice.toFixed(2)} TL × {coupon.coupon.misli} {L('misli', 'multiplier')} = <b>{coupon.coupon.ticketCost.toFixed(2)} TL</b> · {t('premium.coupon.prob')}: <b>%{pct(coupon.coupon.hitProb)}</b>
                 </p>
                 <p className="mt-1 text-[11px] text-gray-400 break-words">{t('premium.coupon.assumptions')}</p>
               </>

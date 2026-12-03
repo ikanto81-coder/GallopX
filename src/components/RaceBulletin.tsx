@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { Horse, Jockey, Race } from '../types';
 import { Layers, Search } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import { ageSexColourL } from '../i18n/values';
 
 export type BulletinDataSource = 'tjk-api' | 'tjk-html' | 'demo' | string;
 
@@ -15,7 +16,7 @@ interface Props {
 }
 
 export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse, dataSource = 'demo', sourceWarning }: Props) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
 
   const getFormaColor = (index: number) => {
     const colors = [
@@ -26,9 +27,10 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
     return colors[index % colors.length];
   };
 
-  const getAgeString = (age: number) => {
-    const genders = ['y a a', 'y d a', 'y k a'];
-    return `${age}${genders[age % 3]}`;
+  // TJK "Yaş" hücresi (örn. "2y k a"): gerçek veri varsa o gösterilir; EN'de kısaltmalar çevrilir ("2yo f ch").
+  const getAgeString = (horse: Horse) => {
+    if (horse.ageStr) return ageSexColourL(horse.ageStr, language);
+    return language === 'tr' ? `${horse.age}y` : `${horse.age}yo`;
   };
 
   const getRandomOwner = (id: string, name: string) => {
@@ -99,7 +101,7 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-sm text-left">
+        <table className="w-full block md:table text-sm text-left">
           <thead className="bg-[#124d77] text-white font-bold text-xs uppercase shadow-inner block md:table-header-group">
             <tr className="block md:table-row border-b md:border-none border-blue-800">
               <th className="px-3 py-3 text-center w-12 hidden md:table-cell">{t('bulletin.no')}</th>
@@ -128,9 +130,9 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
                 <td className="px-3 py-4 md:flex justify-center items-center h-full hidden">
                   <div className={`w-8 h-8 rounded-full ${getFormaColor(idx)} border-2 border-white shadow-sm flex-shrink-0`}></div>
                 </td>
-                <td className="px-4 py-2 md:py-4 flex md:table-cell items-center justify-between">
+                <td className="px-4 py-2 md:py-4 flex md:table-cell items-center gap-2">
                   {/* Mobile header view */}
-                  <div className="md:hidden flex items-center gap-2 mb-1">
+                  <div className="md:hidden flex items-center gap-2 shrink-0">
                     <span className="font-black text-gray-600 text-xs bg-gray-100 px-1.5 py-0.5 rounded">{idx + 1}</span>
                     <div className={`w-4 h-4 rounded-full ${getFormaColor(idx)} border border-gray-300`}></div>
                   </div>
@@ -141,7 +143,7 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
                 </td>
                 <td className="px-4 py-1 md:py-4 md:table-cell text-gray-600 font-medium">
                   <span className="md:hidden text-xs text-gray-400 font-normal w-16 inline-block">{t('bulletin.age')}:</span>
-                  {getAgeString(horse.age)}
+                  <span className="whitespace-nowrap">{getAgeString(horse)}</span>
                 </td>
                 <td className="px-4 py-1 md:py-4 md:table-cell text-center font-bold text-gray-800">
                   <span className="md:hidden inline-block w-16 text-left text-xs text-gray-400 font-normal">{t('bulletin.weight')}:</span>

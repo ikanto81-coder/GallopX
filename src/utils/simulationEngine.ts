@@ -548,7 +548,9 @@ export function geminiFallbackAnalysis(
   horse: SimHorseInput,
   race?: Partial<Race> | { name?: string; trackType?: string },
   weather?: { condition?: string; temp?: number; moisture?: string; precipitation?: number },
+  lang: string = 'tr',
 ): { score: number; analysisText: string; recommendation: string; source: 'heuristic' } {
+  const en = lang !== 'tr';
   const ctx: SimContext = {
     trackType: (race as Race)?.trackType,
     precipitation: weather?.precipitation,
@@ -561,27 +563,28 @@ export function geminiFallbackAnalysis(
   );
 
   const bits: string[] = [];
-  if (components.form >= 15) bits.push('son formu olumlu');
-  else if (components.form <= 6) bits.push('son formu zayıf görünüyor');
-  if (components.agf >= 8) bits.push('AGF desteği var');
-  if (components.odds >= 12) bits.push('piyasa oranı favori sinyali veriyor');
-  if (components.weather >= 6) bits.push('zemin/hava uyumu iyi');
-  else if (components.weather <= -6) bits.push('zemin uyumu riskli');
-  if (components.jockey >= 5) bits.push('jokey katkısı pozitif');
-  if (components.calibration > 0) bits.push('yakın sonuç kalibrasyonu destekliyor');
+  if (components.form >= 15) bits.push(en ? 'recent form is positive' : 'son formu olumlu');
+  else if (components.form <= 6) bits.push(en ? 'recent form looks weak' : 'son formu zayıf görünüyor');
+  if (components.agf >= 8) bits.push(en ? 'there is AGF support' : 'AGF desteği var');
+  if (components.odds >= 12) bits.push(en ? 'market odds signal a favourite' : 'piyasa oranı favori sinyali veriyor');
+  if (components.weather >= 6) bits.push(en ? 'good ground/weather fit' : 'zemin/hava uyumu iyi');
+  else if (components.weather <= -6) bits.push(en ? 'ground fit is risky' : 'zemin uyumu riskli');
+  if (components.jockey >= 5) bits.push(en ? 'jockey contribution is positive' : 'jokey katkısı pozitif');
+  if (components.calibration > 0) bits.push(en ? 'recent-result calibration supports it' : 'yakın sonuç kalibrasyonu destekliyor');
 
   const summary =
     bits.length > 0
       ? bits.join('; ')
-      : 'mevcut program alanlarıyla nötr bir profil';
+      : en ? 'a neutral profile with the available programme fields' : 'mevcut program alanlarıyla nötr bir profil';
 
-  const analysisText =
-    `Sanal heuristik (Gemini kapalı/hata): ${horse.name} için skor %${score}. ` +
+  const analysisText = en
+    ? `Virtual heuristic (Gemini off/error): score ${score}% for ${horse.name}. ` + `${summary}. This is a virtual simulation analysis; it is not a real TPD sensor or a bet.`
+    : `Sanal heuristik (Gemini kapalı/hata): ${horse.name} için skor %${score}. ` +
     `${summary}. Bu bir sanal simülasyon analizidir; gerçek TPD sensörü veya bahis değildir.`;
 
-  let recommendation = '🟡 Standart Uyum';
-  if (score >= 75) recommendation = '🟢 Güçlü Uyum (sanal)';
-  else if (score <= 40) recommendation = '🔴 Zayıf Uyum (sanal)';
+  let recommendation = en ? '🟡 Standard fit' : '🟡 Standart Uyum';
+  if (score >= 75) recommendation = en ? '🟢 Strong fit (virtual)' : '🟢 Güçlü Uyum (sanal)';
+  else if (score <= 40) recommendation = en ? '🔴 Weak fit (virtual)' : '🔴 Zayıf Uyum (sanal)';
 
   return { score, analysisText, recommendation, source: 'heuristic' };
 }

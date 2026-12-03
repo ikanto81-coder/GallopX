@@ -11,7 +11,7 @@ interface Props {
 }
 
 export function RiskCard({ analysis, horse, onClose }: Props) {
-  const { t } = useLanguage();
+  const { t, L } = useLanguage();
 
   return (
     <motion.div 
@@ -49,7 +49,7 @@ export function RiskCard({ analysis, horse, onClose }: Props) {
       <div className="p-6 md:p-8 flex flex-col gap-7 border-b border-gray-100">
         {analysis.noData ? (
         <div data-testid="scores-nodata" className="p-4 rounded-2xl border border-dashed border-gray-300 bg-white text-sm font-medium text-gray-700">
-          Bu at için TJK'da geçmiş yarış kaydı bulunamadı (ilk koşusu olabilir). Risk, güven ve potansiyel skoru gerçek veri olmadan hesaplanmıyor.
+          {L("Bu at için TJK'da geçmiş yarış kaydı bulunamadı (ilk koşusu olabilir). Risk, güven ve potansiyel skoru gerçek veri olmadan hesaplanmıyor.", 'No past race record was found for this horse at TJK (it may be its first race). Risk, confidence and potential scores are not calculated without real data.')}
         </div>) : (<>
         <ScoreRow 
           label={t('horse_list.riskLvl')} 

@@ -39,6 +39,8 @@ import {
 import { AnimatePresence } from "motion/react";
 import { Horse, Jockey, Race } from "./types";
 import { useLanguage } from "./context/LanguageContext";
+import { upperL } from "./lib/locale-case";
+import { raceLabelL, conditionL, hippodromeL } from "./i18n/values";
 import { useAuth } from "./context/AuthContext";
 import { AuthModal } from "./components/AuthModal";
 import { PremiumUpsellBanner } from "./components/PremiumUpsellBanner";
@@ -65,7 +67,7 @@ async function getWithRetry(url: string, attempts = 3) {
 }
 
 export default function App() {
-  const { t, language } = useLanguage();
+  const { t, language, L, tv } = useLanguage();
   const [showLandingPage, setShowLandingPage] = useState(true);
   const [showWelcome, setShowWelcome] = useState(false);
   const [activeTab, setActiveTab] = useState("dashboard");
@@ -623,7 +625,7 @@ export default function App() {
             <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
               <button
                 onClick={() => setSidebarOpen(true)}
-                aria-label="Menüyü aç"
+                aria-label={L("Menüyü aç", "Open menu")}
                 data-testid="menu-open"
                 className="p-2 -ml-2 shrink-0 rounded-lg text-gray-500 hover:bg-gray-100 lg:hidden"
               >
@@ -654,8 +656,8 @@ export default function App() {
                         hour: "2-digit",
                         minute: "2-digit",
                       })}{" "}
-                      - {race.name} (
-                      {apiTracks.find((t) => t.id === race.hippodromeId)?.name})
+                      - {raceLabelL(race.name, language)} (
+                      {hippodromeL(apiTracks.find((t) => t.id === race.hippodromeId)?.name || "", language)})
                       {(race as any).locked ? " 🔒" : ""}
                     </option>
                   ))}
@@ -768,7 +770,7 @@ export default function App() {
                     className="w-8 h-8 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 flex items-center justify-center text-white font-bold text-xs ring-2 ring-transparent focus:ring-indigo-300 transition-all"
                     title={displayEmail || undefined}
                   >
-                    {(displayEmail || (isAdmin ? "A" : "U")).slice(0, 2).toUpperCase()}
+                    {upperL((displayEmail || (isAdmin ? "A" : "U")).slice(0, 2), language)}
                   </button>
                 ) : (
                   <button
@@ -890,7 +892,7 @@ export default function App() {
                         className="px-5 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 shadow-sm text-sm font-bold text-indigo-700 hover:bg-indigo-100 transition-all shrink-0 flex items-center gap-2"
                       >
                         <MapPin size={16} />
-                        Türkiye Hipodromları
+                        {L("Türkiye Hipodromları", "Turkish Racecourses")}
                       </button>
                       {([["GB", "🇬🇧 Birleşik Krallık (YD)"], ["US", "🇺🇸 ABD (YD)"]] as const).map(([cc, lbl]) =>
                         tracksForCountry(apiTracks, cc).length > 0 ? (
@@ -943,17 +945,17 @@ export default function App() {
                         <div>
                           <div className="flex items-center gap-2 mb-1">
                             <span className="bg-indigo-600 text-white text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md">
-                              Seçili Koşu
+                              {L("Seçili Koşu", "Selected Race")}
                             </span>
                             <h3 className="text-xl font-black text-indigo-900">
-                              {selectedRace.name}
+                              {raceLabelL(selectedRace.name, language)}
                             </h3>
                           </div>
                           <p className="text-sm text-indigo-700 font-medium flex items-center gap-2">
                             <span>
                               {new Date(
                                 selectedRace.datetime,
-                              ).toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul" })}{" "}
+                              ).toLocaleDateString(language === "tr" ? "tr-TR" : "en-GB", { timeZone: "Europe/Istanbul" })}{" "}
                               {new Date(
                                 selectedRace.datetime,
                               ).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", 
@@ -963,16 +965,16 @@ export default function App() {
                             </span>
                             <span className="w-1 h-1 rounded-full bg-indigo-300" />
                             <span>
-                              {selectedRace.distance}m {selectedRace.trackType}
+                              {selectedRace.distance}m {tv(selectedRace.trackType)}
                             </span>
                             <span className="w-1 h-1 rounded-full bg-indigo-300" />
                             <span>
-                              İkramiye: {selectedRace.prize.toLocaleString()} ₺
+                              {L("İkramiye", "Prize")}: {selectedRace.prize.toLocaleString()} ₺
                             </span>
                           </p>
                         </div>
                         <div className="text-indigo-700 bg-white border border-indigo-100 px-4 py-2 rounded-xl text-sm font-bold shadow-sm self-start md:self-auto">
-                          Şart: {selectedRace.condition}
+                          {L("Şart", "Conditions")}: {conditionL(selectedRace.condition, language)}
                         </div>
                       </div>
                     )}
@@ -1105,12 +1107,10 @@ export default function App() {
                           <div className="flex flex-col items-center justify-center p-20 text-center bg-white rounded-3xl border border-gray-200">
                             <Activity className="w-12 h-12 text-indigo-500 mb-4 animate-bounce" />
                             <h3 className="text-xl font-black text-gray-900 mb-2">
-                              Yarış verisi yükleniyor...
+                              {L("Yarış verisi yükleniyor...", "Loading race data...")}
                             </h3>
                             <p className="text-gray-500 max-w-md">
-                              Aktif koşu için safkan profilleri, jokey
-                              değişiklikleri ve geçmiş koşu verileri sunucudan
-                              alınıyor. Lütfen bekleyin.
+                              {L("Aktif koşu için safkan profilleri, jokey değişiklikleri ve geçmiş koşu verileri sunucudan alınıyor. Lütfen bekleyin.", "Thoroughbred profiles, jockey changes and past race data for the active race are being fetched from the server. Please wait.")}
                             </p>
                           </div>
                         ) : (
@@ -1149,13 +1149,13 @@ export default function App() {
                                 className="bg-emerald-600 text-white hover:bg-emerald-700 px-8 py-4 rounded-2xl font-black text-lg transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 group w-full sm:w-auto"
                               >
                                 <Layers size={20} />
-                                Yarış Bülteni (Program)
+                                {L("Yarış Bülteni (Program)", "Race Bulletin (Program)")}
                               </button>
                               <button
                                 onClick={() => setActiveTab("profiles")}
                                 className="bg-white text-indigo-700 border-2 border-indigo-200 hover:border-indigo-400 hover:bg-indigo-50 px-8 py-4 rounded-2xl font-black text-lg transition-all shadow-sm hover:shadow flex items-center justify-center gap-2 group w-full sm:w-auto"
                               >
-                                At, Jokey ve Apranti Profilleri
+                                {L("At, Jokey ve Apranti Profilleri", "Horse, Jockey and Apprentice Profiles")}
                                 <ExternalLink
                                   size={20}
                                   className="group-hover:translate-x-1 transition-transform"
@@ -1165,7 +1165,7 @@ export default function App() {
                                 onClick={() => setActiveTab("analysis")}
                                 className="bg-indigo-600 text-white hover:bg-indigo-700 px-8 py-4 rounded-2xl font-black text-lg transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 group w-full sm:w-auto"
                               >
-                                Sistem Analizine Git
+                                {L("Sistem Analizine Git", "Go to System Analysis")}
                                 <ExternalLink
                                   size={20}
                                   className="group-hover:translate-x-1 transition-transform"
@@ -1249,8 +1249,8 @@ export default function App() {
                               <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 text-center">
                                 <p className="text-xs text-gray-400">
                                   {newsLoaded
-                                    ? "Şu anda gösterilecek güncel haber yok."
-                                    : "Haberler yükleniyor..."}
+                                    ? L("Şu anda gösterilecek güncel haber yok.", "There is no current news to show right now.")
+                                    : L("Haberler yükleniyor...", "Loading news...")}
                                 </p>
                               </div>
                             )}
@@ -1309,20 +1309,19 @@ export default function App() {
                     )}
                     {(selectedRace as any)?.locked && (
                       <div data-testid="race-locked" className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-900">
-                        <h3 className="font-black text-lg">🔒 Bu koşunun detayları kilitli</h3>
+                        <h3 className="font-black text-lg">🔒 {L("Bu koşunun detayları kilitli", "The details of this race are locked")}</h3>
                         <p className="text-sm mt-1">
-                          {selectedRace?.name} · {selectedRace?.distance}m {selectedRace?.trackType} ·{" "}
-                          {(selectedRace as any).horseCount ?? 0} at
+                          {raceLabelL(selectedRace?.name || "", language)} · {selectedRace?.distance}m {tv(selectedRace?.trackType)} ·{" "}
+                          {(selectedRace as any).horseCount ?? 0} {L("at", "horses")}
                         </p>
                         <p className="text-sm mt-2">
-                          Ücretsiz planda her hipodromun günün ilk koşusu tam detaylıdır. Diğer koşuların at listesi,
-                          AGF, jokey/kilo ve analizleri Standart veya Premium üyelikte açılır.
+                          {L("Ücretsiz planda her hipodromun günün ilk koşusu tam detaylıdır. Diğer koşuların at listesi, AGF, jokey/kilo ve analizleri Standart veya Premium üyelikte açılır.", "On the free plan the first race of the day at each racecourse is fully detailed. The horse list, AGF, jockey/weight and analyses of the other races open with a Standard or Premium membership.")}
                         </p>
                         <button
                           onClick={() => setActiveTab("subscription")}
                           className="mt-3 px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-sm"
                         >
-                          Paketleri gör
+                          {L("Paketleri gör", "See plans")}
                         </button>
                       </div>
                     )}
@@ -1426,10 +1425,10 @@ export default function App() {
                                 : statFilterModal === "trusted"
                                   ? t("stats.trusted")
                                   : t("stats.surprise")}{" "}
-                            Profilleri
+                            {L("Profilleri", "Profiles")}
                           </h3>
                           <p className="text-sm font-medium text-gray-500 mt-1">
-                            Bu kritere uyan atlar listeleniyor.
+                            {L("Bu kritere uyan atlar listeleniyor.", "Horses matching this criterion are listed.")}
                           </p>
                         </div>
                         <button
@@ -1463,17 +1462,17 @@ export default function App() {
                           <h3 className="text-xl font-black text-gray-900 dark:text-white">
                             {countryFlow.country} -{" "}
                             {countryFlow.step === "hippodromes"
-                              ? "Hipodromlar"
+                              ? L("Hipodromlar", "Racecourses")
                               : countryFlow.step === "races"
-                                ? "Yarış Takvimi"
-                                : "Koşan Atlar"}
+                                ? L("Yarış Takvimi", "Race Calendar")
+                                : L("Koşan Atlar", "Runners")}
                           </h3>
                           <p className="text-sm font-medium text-gray-500 mt-1">
                             {countryFlow.step === "hippodromes"
-                              ? "Lütfen yarışların listesini görmek için bir hipodrom seçin."
+                              ? L("Lütfen yarışların listesini görmek için bir hipodrom seçin.", "Please choose a racecourse to see its races.")
                               : countryFlow.step === "races"
-                                ? "Atları, koşanları ve istatistikleri görmek için bir yarış seçin."
-                                : "Yarşı simüle etmek veya tekli at analizini görmek için seçim yapın."}
+                                ? L("Atları, koşanları ve istatistikleri görmek için bir yarış seçin.", "Choose a race to see the horses, runners and statistics.")
+                                : L("Yarşı simüle etmek veya tekli at analizini görmek için seçim yapın.", "Choose to simulate the race or see a single-horse analysis.")}
                           </p>
                         </div>
                         <div className="flex gap-2">
@@ -1533,8 +1532,7 @@ export default function App() {
                               ))}
                             {tracksForCountry(apiTracks, countryFlow.country).length === 0 && (
                               <div className="col-span-full py-12 text-center text-gray-500">
-                                Bu ülkede şu an sisteme kayıtlı aktif hipodrom
-                                bulunamadı.
+                                {L("Bu ülkede şu an sisteme kayıtlı aktif hipodrom bulunamadı.", "No active racecourse is registered for this country right now.")}
                               </div>
                             )}
                           </div>
@@ -1565,7 +1563,7 @@ export default function App() {
                                 >
                                   <div>
                                     <h4 className="font-bold text-lg text-gray-900">
-                                      {race.name}
+                                      {raceLabelL(race.name, language)}
                                     </h4>
                                     <div className="flex items-center gap-3 text-sm text-gray-500 mt-1">
                                       <span>
@@ -1578,15 +1576,15 @@ export default function App() {
                                       </span>
                                       <span className="w-1 h-1 rounded-full bg-gray-300"></span>
                                       <span>
-                                        {race.distance}m {race.trackType}
+                                        {race.distance}m {tv(race.trackType)}
                                       </span>
                                       <span className="w-1 h-1 rounded-full bg-gray-300"></span>
-                                      <span>{race.condition}</span>
+                                      <span>{conditionL(race.condition, language)}</span>
                                       {isForeignRace(race as any) && (<><span className="w-1 h-1 rounded-full bg-gray-300"></span><span data-testid="race-foreign" className="text-sky-700 font-bold">{(race as any).country} · {FOREIGN_NOTE_TR}</span></>)}
                                     </div>
                                   </div>
                                   <div className="bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg text-sm font-bold">
-                                    Atları Gör
+                                    {L("Atları Gör", "See horses")}
                                   </div>
                                 </button>
                               ))}
@@ -1596,7 +1594,7 @@ export default function App() {
                                 countryFlow.selectedHippodromeId,
                             ).length === 0 && (
                               <div className="text-center py-12 text-gray-500">
-                                Bu hipodromda bugün yarış bulunmuyor.
+                                {L("Bu hipodromda bugün yarış bulunmuyor.", "There are no races at this racecourse today.")}
                               </div>
                             )}
                           </div>
@@ -1607,12 +1605,10 @@ export default function App() {
                             <div className="bg-indigo-50 rounded-2xl p-4 border border-indigo-100 flex flex-col md:flex-row justify-between items-center gap-4">
                               <div>
                                 <h4 className="font-bold text-indigo-900">
-                                  Yarış Seçildi
+                                  {L("Yarış Seçildi", "Race selected")}
                                 </h4>
                                 <p className="text-sm text-indigo-700">
-                                  Seçtiğiniz yarış global olarak aktif.
-                                  İsterseniz bu yarış için otomatik simülasyon
-                                  başlatabilirsiniz.
+                                  {L("Seçtiğiniz yarış global olarak aktif. İsterseniz bu yarış için otomatik simülasyon başlatabilirsiniz.", "The race you chose is now active everywhere. You can start an automatic simulation for this race.")}
                                 </p>
                               </div>
                               <div className="flex gap-2 w-full md:w-auto">
@@ -1623,7 +1619,7 @@ export default function App() {
                                   }}
                                   className="flex-1 md:flex-none whitespace-nowrap bg-indigo-600 text-white px-4 py-2 rounded-xl font-bold shadow-sm hover:bg-indigo-700 transition"
                                 >
-                                  Kuponu Simüle Et
+                                  {L("Kuponu Simüle Et", "Simulate Coupon")}
                                 </button>
                                 <button
                                   onClick={() => {
@@ -1632,20 +1628,20 @@ export default function App() {
                                   }}
                                   className="flex-1 md:flex-none whitespace-nowrap bg-white text-indigo-600 border border-indigo-200 px-4 py-2 rounded-xl font-bold shadow-sm hover:bg-indigo-50 transition"
                                 >
-                                  Geniş Analiz
+                                  {L("Geniş Analiz", "Full Analysis")}
                                 </button>
                               </div>
                             </div>
 
                             <div>
                               <h4 className="font-black text-gray-900 mb-4 px-1">
-                                Koşacak Atlar
+                                {L("Koşacak Atlar", "Runners")}
                               </h4>
                               {isGeneratingHorses ? (
                                 <div className="py-20 flex flex-col items-center justify-center text-center">
                                   <Activity className="w-12 h-12 text-indigo-500 mb-4 animate-bounce" />
                                   <p className="font-bold text-gray-700">
-                                    At listesi oluşturuluyor...
+                                    {L("At listesi oluşturuluyor...", "Building the horse list...")}
                                   </p>
                                 </div>
                               ) : (

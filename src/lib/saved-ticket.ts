@@ -365,11 +365,58 @@ export function lockedFollowingCount(
   return { openLegs, lockedFollowing, calendarFollowing };
 }
 
-export function multiLegLockReason(legsNeeded: number, openLegs: number, lockedFollowing: number): string | null {
+export function multiLegLockReason(legsNeeded: number, openLegs: number, lockedFollowing: number, lang: string = 'tr'): string | null {
   if (legsNeeded <= 1) return null;
   if (openLegs >= legsNeeded) return null;
   if (openLegs + lockedFollowing >= legsNeeded) {
+    if (lang !== 'tr') return `This bet needs ${legsNeeded} consecutive races. The horse lists of the following races are locked on the free plan — Standard or Premium unlocks all bet types.`;
     return `Bu bahis için ${legsNeeded} ardışık koşu gerekir. Sonraki koşuların at listesi ücretsiz planda kilitli — Standart veya Premium ile tüm bahis türleri açılır.`;
   }
   return null;
+}
+
+/** Same coupon stored twice (older versions saved a local copy and a cloud copy under different ids). */
+export function isSameCoupon(a: SavedTicket, b: SavedTicket): boolean {
+  if (a === b) return true;
+  if (!a.betType || a.betType !== b.betType) return false;
+  const sa = JSON.stringify(a.selections ?? a.legs ?? null);
+  const sb = JSON.stringify(b.selections ?? b.legs ?? null);
+  if (sa !== sb || sa === 'null') return false;
+  const ms = (c: unknown): number | null => {
+    const o = c as any;
+    if (!o) return null;
+    if (typeof o.toMillis === 'function') return o.toMillis();
+    if (typeof o.seconds === 'number') return o.seconds * 1000;
+    const v = Date.parse(String(o));
+    return Number.isFinite(v) ? v : null;
+  };
+  const ta = ms(a.createdAt); const tb = ms(b.createdAt);
+  return ta != null && tb != null && Math.abs(ta - tb) <= 120_000;
+}
+
+export type DeleteSavedOutcome = { ok: true; removedIds: string[] } | { ok: false; error: string };
+
+/**
+ * Really removes a saved coupon: from the cloud first (only if it exists there and the user is signed in),
+ * then from this device. If the cloud delete fails nothing is removed locally, so it cannot "come back" later.
+ * Duplicate copies of the same coupon (local + cloud) go with it.
+ */
+export async function deleteSavedTicket(
+  ticket: SavedTicket,
+  all: SavedTicket[],
+  deps: { signedIn: boolean; deleteCloud: (id: string) => Promise<void>; deleteLocal?: (id: string) => void },
+): Promise<DeleteSavedOutcome> {
+  const targets = all.filter((o) => o === ticket || (ticket.id && o.id === ticket.id) || isSameCoupon(ticket, o));
+  if (!targets.includes(ticket)) targets.unshift(ticket);
+  const ids = [...new Set(targets.map((o) => o.id).filter((x): x is string => !!x))];
+  const cloudIds = ids.filter((id) => !id.startsWith('local-'));
+  if (cloudIds.length && !deps.signedIn) return { ok: false, error: 'not_signed_in' };
+  try {
+    for (const id of cloudIds) await deps.deleteCloud(id);
+  } catch (e) {
+    return { ok: false, error: String((e as any)?.code || (e as any)?.message || e) };
+  }
+  const delLocal = deps.deleteLocal || deleteLocalTicket;
+  for (const id of ids) delLocal(id);
+  return { ok: true, removedIds: ids };
 }

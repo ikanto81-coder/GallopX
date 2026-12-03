@@ -14,7 +14,7 @@ interface Props {
 }
 
 export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan, isAdmin = false }: Props) {
-  const { t, language, setLanguage } = useLanguage();
+  const { t, language, setLanguage, L } = useLanguage();
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   
   const handleSave = () => {
@@ -44,7 +44,7 @@ export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan, 
           </h3>
           <div className="space-y-5">
             <AnalysisModePicker tier={(isPremium || isAdmin) ? 'premium' : subscriptionPlan === 'standard' ? 'standard' : 'free'} />
-            <p className="text-[11px] text-amber-700">Olasılık tahminidir, garanti değildir. Motorların geriye dönük test sonuçları Premium analiz kartında gösterilir.</p>
+            <p className="text-[11px] text-amber-700">{L('Olasılık tahminidir, garanti değildir. Motorların geriye dönük test sonuçları Premium analiz kartında gösterilir.', 'Probability estimate, not a guarantee. The engines’ backtest results are shown in the Premium analysis card.')}</p>
             <div>
               <label className="block text-sm font-bold text-gray-700 mb-2">{t('settings.riskFactors')}</label>
               <div className="space-y-2">

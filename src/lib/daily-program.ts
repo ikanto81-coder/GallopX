@@ -57,6 +57,8 @@ export interface NormalizedHorse {
   liveOdds?: number;
   lastSix?: string;
   owner?: string;
+  /** TJK age / sex / colour cell, e.g. "2y k a" */
+  ageStr?: string;
   scratched?: boolean;
   /** TJK program number (No) */
   programNo?: number;
@@ -124,6 +126,7 @@ function horseDefaults(partial: Partial<NormalizedHorse> & { id: string; name: s
     liveOdds: partial.liveOdds,
     lastSix: partial.lastSix,
     owner: partial.owner,
+    ageStr: partial.ageStr,
     scratched: partial.scratched,
     programNo: partial.programNo,
     gateNumber: partial.gateNumber,
@@ -195,6 +198,7 @@ export function normalizeFromHtml(program: DailyProgramResult): {
             id,
             name: h.horseName,
             age: h.age,
+            ageStr: h.ageStr,
             jockey: h.jockey,
             trainer: h.trainer,
             weight: h.weight,
