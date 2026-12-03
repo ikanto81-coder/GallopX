@@ -302,7 +302,7 @@ export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType
           <div className="col-span-full text-[10px] text-gray-500">Aralık yalnız simülasyon hatasını gösterir; modelin kendi hatası dahil değildir. {LABEL}.</div>
         </div>
       )}
-      {!res && missingMsg && <div data-testid="cp-sel-missing-slot" className="text-sm font-bold text-rose-800">{missingMsg}</div>}
+      {!res && <div data-testid="cp-result-empty" className="min-h-[12.5rem] rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/50 flex items-center px-4 text-sm font-medium text-indigo-800/80">Hesap sonucu burada görünür.</div>}
       </div>
       <div data-testid="cp-below-result" style={{ overflowAnchor: 'none' }}>
       {(tier === 'standard' || premium) && bet && bet.legs === 1 && legRaces[0]?.race && <ValueAnalysis raceId={legRaces[0].race.id} horses={legRaces[0].horses} betType={bt} res={res} sel={sel} country={(legRaces[0].race as any).country} />}
