@@ -7,6 +7,7 @@ import { pinScroll } from '../lib/pin-scroll';
 import { ValueAnalysis } from './ValueAnalysis';
 import { getModePref, useModePref, modeQuery } from '../lib/mode-store';
 import { saveCoupon, requestWatch, takeTransfer, navigateTab, colliderOrderFor } from '../lib/coupon-store';
+import { takeSavedOpen, lockedFollowingCount, multiLegLockReason } from '../lib/saved-ticket';
 import { fillForBetType, couponFromOrder, autoPickCoupon, aiPickLabel, aiPickUnavailableReason, altBetCandidates, pickBestAlternative, BET_SPECS, betAvailable, betUnavailableReason, altSuggestionText, type BetType } from '../lib/coupon-prob';
 /** POST /api/coupon/probability; returns parsed json (ok false + error on refusal). */
 export async function requestCouponProb(body: { betType: string; raceIds: string[]; selections: string[][] }): Promise<any> {
@@ -24,8 +25,10 @@ export async function hdrs(): Promise<Record<string, string>> {
 }
 export const errTr = (e: string) => e === 'premium_required' ? 'Bu özellik Premium pakette.' : e === 'standard_required' ? 'Kupon olasılığı Standart ve Premium üyelere açık. Giriş yapın / paket seçin.' : e === 'bad_leg_count' ? 'Bu bahis için yeterli ardışık koşu yok.' : e === 'bad_selections' ? 'Her sıraya/ayağa en az bir at seçin.' : 'Hesaplanamadı.';
 
-export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, onBetTypeChange, applySel, onSelChange, onApplySimulate }: {
+export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType: btProp, onBetTypeChange, applySel, onSelChange, onApplySimulate }: {
   legRaces: { race: Race | null; horses: Horse[] }[];
+  /** Full day card (includes tier-locked later races) so multi-leg lock reasons can be honest. */
+  allRaces?: { id: string; hippodromeId?: string; datetime?: string; locked?: boolean; horseIds?: string[] }[];
   /** Horses in each consecutive race, ranked best-first by the AI win-probability engine. */
   rankedIdsPerLeg?: string[][];
   betType?: string;
@@ -49,18 +52,26 @@ export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, 
   const [cal, setCal] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const runRef = useRef(0);
   const bet = bets.find((b) => b.id === bt);
   const slots = bet ? (bet.legs > 1 ? bet.legs : bet.positions) : 1;
   const premium = tier === 'premium' || tier === 'admin';
   const fieldSize = legRaces[0]?.horses?.length || 0;
   const legsAvail = legRaces.filter((l) => l.race).length;
-  const avail = (b: string) => betAvailable(b as BetType, fieldSize, legsAvail);
-  const why = (b: string) => betUnavailableReason(b as BetType, fieldSize, legsAvail);
+  const lockInfo = lockedFollowingCount(legRaces[0]?.race?.id, allRaces || []);
+  const avail = (b: string) => !why(b);
+  const why = (b: string) => {
+    const spec = BET_SPECS[b as BetType];
+    const locked = spec ? multiLegLockReason(spec.legs, legsAvail, lockInfo.lockedFollowing) : null;
+    return locked || betUnavailableReason(b as BetType, fieldSize, legsAvail);
+  };
   const [pref] = useModePref();
   useEffect(() => { setRes(null); setTgt(null); }, [pref.mode, pref.motor]);
   useEffect(() => { (async () => { try { const r = await fetch('/api/coupon/meta', { headers: await hdrs(), credentials: 'include' }); const j = await r.json(); setBets(j.bets || []); setTier(j.tier || 'guest'); } catch { /* */ } })(); }, []);
   useEffect(() => { (async () => { try { const r = await fetch('/api/coupon/calibration', { headers: await hdrs(), credentials: 'include' }); if (r.ok) setCal(await r.json()); } catch { /* */ } })(); }, [tier]);
   const pending = useRef<{ sel: string[][]; auto: boolean } | null>(null);
+  const savedAuto = useRef(false);
   const [top, setTop] = useState<any>(null);
   /** Coupon that arrived from the collider (or value analysis): shown as one banner with Temizle. */
   const [xfer, setXfer] = useState<{ betType: string; from: string } | null>(null);
@@ -75,7 +86,7 @@ export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, 
     const empty = Array.from({ length: slots }, () => [] as string[]);
     let next = s0 && s0.sel.length === slots ? s0.sel : empty;
     if (!s0 && switched) { const f = fillRef.current(bt); if (f && f.length === slots) next = f; }
-    setSel(next); setRes(null); setTgt(null); setErr(null); if (s0?.auto) setAutoRun(true);
+    runRef.current++; setBusy(false); setSel(next); setRes(null); setTgt(null); setErr(null); if (s0?.auto) setAutoRun(true);
   }, [bt, slots, legRaces[0]?.race?.id]);
   const [autoRun, setAutoRun] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -83,10 +94,34 @@ export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, 
   useEffect(() => { const f = (e: Event) => { const id = (e as CustomEvent).detail; if (typeof id === 'string') setBt(id); /* no scrollIntoView: switching bet type never moves the page */ }; window.addEventListener('gx-bet', f); return () => window.removeEventListener('gx-bet', f); }, []);
   // collider → simulator transfer
   useEffect(() => {
-    if (!bets.length) return; const rid = legRaces[0]?.race?.id; const c = takeTransfer(rid);
-    if (c && c.raceIds[0] === rid) { setXfer({ betType: c.betType, from: c.from || 'collider' }); pending.current = { sel: c.selections, auto: c.auto }; if (c.betType === bt) { setSel(c.selections); if (c.auto) setAutoRun(true); pending.current = null; } else setBt(c.betType); }
+    if (!bets.length) return; const rid = legRaces[0]?.race?.id;
+    const saved = takeSavedOpen(rid);
+    if (saved && saved.raceIds[0] === rid) {
+      setSavedMsg(saved.message || null);
+      savedAuto.current = !saved.finished;
+      pending.current = { sel: saved.selections, auto: !saved.finished };
+      if (saved.betType === bt) { setSel(saved.selections); if (!saved.finished) setAutoRun(true); pending.current = null; } else setBt(saved.betType);
+      return;
+    }
+    const c = takeTransfer(rid);
+    if (c && c.raceIds[0] === rid) { setSavedMsg(null); setXfer({ betType: c.betType, from: c.from || 'collider' }); pending.current = { sel: c.selections, auto: c.auto }; if (c.betType === bt) { setSel(c.selections); if (c.auto) setAutoRun(true); pending.current = null; } else setBt(c.betType); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bets.length, legRaces[0]?.race?.id]);
+  useEffect(() => {
+    const on = () => {
+      const rid = legRaces[0]?.race?.id; const saved = takeSavedOpen(rid);
+      if (saved && saved.raceIds[0] === rid) {
+        setSavedMsg(saved.message || null);
+        savedAuto.current = !saved.finished;
+        pending.current = { sel: saved.selections, auto: !saved.finished };
+        if (saved.betType === bt) { setSel(saved.selections); if (!saved.finished) setAutoRun(true); pending.current = null; } else setBt(saved.betType);
+      }
+    };
+    window.addEventListener('gx-open-saved', on);
+    return () => window.removeEventListener('gx-open-saved', on);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bt, bets.length, legRaces[0]?.race?.id]);
+
   useEffect(() => { (async () => { const rid = legRaces[0]?.race?.id; setTop(null); if (!rid) return; try { const r = await fetch(`/api/coupon/top/${encodeURIComponent(rid)}?k=5&mode=${pref.mode}${premium && pref.motor ? `&engine=${pref.motor}` : ''}`, { headers: await hdrs(), credentials: 'include' }); setTop(await r.json()); } catch { /* */ } })(); }, [legRaces[0]?.race?.id, tier, pref.mode, pref.motor]);
   const slotHorses = (i: number) => (bet && bet.legs > 1 ? legRaces[i]?.horses : legRaces[0]?.horses) || [];
   const raceIds = useMemo(() => (bet ? (bet.legs > 1 ? legRaces.slice(0, bet.legs) : legRaces.slice(0, 1)).map((l) => l.race?.id).filter(Boolean) as string[] : []), [bet, legRaces]);
@@ -97,7 +132,6 @@ export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, 
     try { const r = await fetch(path, { method: 'POST', headers: await hdrs(), credentials: 'include', body: JSON.stringify({ mode: pref.mode, engine: premium ? pref.motor || undefined : undefined, ...body }) }); const j = await r.json(); if (!j.ok) { setErr(errTr(j.error)); return null; } return j; }
     catch { setErr('Hesaplanamadı.'); return null; } finally { setBusy(false); }
   };
-  const runRef = useRef(0);
   // Each Hesapla starts from a clean result; an older, slower answer never overwrites a newer one.
   const compute = async () => { const run = ++runRef.current; setRes(null); setTgt(null); const j = await call('/api/coupon/probability', { betType: bt, raceIds, selections: sel }); if (run !== runRef.current) return; if (j) { setRes(j); saveCoupon({ betType: bt, raceIds, selections: sel }); } };
   const fallbackRanked = () => (bet && bet.legs > 1 ? legRaces.slice(0, bet.legs) : [legRaces[0]]).map((l) => {
@@ -120,7 +154,7 @@ export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, 
   const onSelRef = useRef(onSelChange); onSelRef.current = onSelChange;
   useEffect(() => { onSelRef.current?.(sel, bt); }, [sel]);
   useEffect(() => { if (applySel && applySel.length) { setSel(applySel); setRes(null); setTgt(null); setErr(null); setXfer(null); } }, [applySel]);
-  useEffect(() => { if (autoRun && enoughLegs && sel.every((x) => x.length)) { setAutoRun(false); compute(); } }, [autoRun, sel, enoughLegs]);
+  useEffect(() => { if (autoRun && enoughLegs && sel.every((x) => x.length)) { setAutoRun(false); compute(); if (savedAuto.current) { savedAuto.current = false; onApplySimulate?.(sel.map((x) => x.slice()), bt); } } }, [autoRun, sel, enoughLegs]);
   const watch = () => requestWatch({ betType: bt, raceIds, selections: sel });
   const loadTop = (b: string, s2: string[][]) => { if (b === bt) { setSel(s2); setAutoRun(true); } else { pending.current = { sel: s2, auto: true }; setBt(b); } };
   const target = async (t: number) => { const j = await call('/api/coupon/target', { betType: bt, raceIds, target: t }); if (j) { setTgt(j); setSel(j.sel); setRes(j); saveCoupon({ betType: bt, raceIds, selections: j.sel }); } };
@@ -172,6 +206,8 @@ export function CouponProbability({ legRaces, rankedIdsPerLeg, betType: btProp, 
         ); })}
       </div>
       {bets.some((b) => why(b.id)) && <div data-testid="bet-unavailable-list" className="text-[11px] text-gray-600">Yalnız bu koşuda oynanabilen türler gösterilir ({bets.filter((b) => why(b.id)).length} tür gizli).</div>}
+      {lockInfo.lockedFollowing > 0 && <div data-testid="bet-tier-lock" className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2">Çifte ve 3–7'li ganyan için sonraki koşuların at listesi gerekir. Ücretsiz planda her hipodromun yalnızca ilk koşusu açık; bu yüzden o bahis düğmeleri kilitli görünür. Standart veya Premium ile açılır.</div>}
+      {savedMsg && <div data-testid="saved-coupon-msg" className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2">{savedMsg}</div>}
       {bet && <div className="flex flex-wrap items-center gap-2">
         <button type="button" data-testid="cp-ai-pick" onClick={(e) => { pinScroll(e.currentTarget); applyAiPick(); }} disabled={!!aiReason} aria-disabled={!!aiReason} title={aiReason || undefined} className={`px-4 py-2 rounded-xl font-black text-sm flex items-center gap-2 ${aiReason ? 'bg-slate-200 text-slate-700 border-2 border-dashed border-slate-400 cursor-not-allowed' : 'bg-amber-500 text-white'}`}><Bot size={16} /> {aiPickLabel(bt as BetType, 'tr')}</button>
         {aiReason ? <span data-testid="cp-ai-reason" className="text-[11px] font-bold text-rose-900 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">{aiReason}</span>

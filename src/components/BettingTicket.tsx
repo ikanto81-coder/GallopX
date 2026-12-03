@@ -8,6 +8,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { SimulationLegalNotice } from './SimulationLegalNotice';
 import { CouponProbability, requestCouponProb, errTr, pct as probPct, LABEL as PROB_LABEL } from './CouponProbability';
 import { saveCoupon, betTypeForLegs } from '../lib/coupon-store';
+import { saveTicketLocal } from '../lib/saved-ticket';
 import { db, auth } from '../lib/firebase';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import {
@@ -266,15 +267,31 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
     try {
       setIsSaving(true);
       setLoginPrompt(false);
-      await addDoc(collection(db, 'saved_tickets'), {
+      const selections = isOrdered && ordSel ? ordSel.map((x) => x.slice()) : activeHorses.map((x) => x.slice()).filter((x) => x.length);
+      const raceIds = (isOrdered ? [legRaces[0]?.race?.id] : selections.map((_, i) => legRaces[i]?.race?.id)).filter(Boolean) as string[];
+      const payload = {
         amount: betAmount,
         cost: totalCost,
         potentialReturn: potentialWin,
-        legs: ticketLegs,
+        legs: selections,
+        selections,
+        betType: betFormat === 'pari-mutuel' ? bt : 'ganyan',
+        raceIds,
+        raceLabel: legRaces[0]?.race?.name || '',
+        raceDatetime: legRaces[0]?.race?.datetime || '',
         odds: combinedOdds,
         userId: auth.currentUser.uid,
-        createdAt: serverTimestamp(),
-      });
+        createdAt: new Date().toISOString(),
+      };
+      saveTicketLocal(payload);
+      try {
+        await addDoc(collection(db, 'saved_tickets'), {
+          ...payload,
+          createdAt: serverTimestamp(),
+        });
+      } catch (cloudErr) {
+        console.error("Error saving ticket to cloud (kept locally)", cloudErr);
+      }
       setSaveSuccess(true);
     } catch (e) {
       console.error("Error saving ticket", e);
@@ -405,7 +422,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         <p className="text-gray-500 font-medium">{t('ticket.headerDesc')}</p>
         <SimulationLegalNotice variant="inline" className="mt-2" />
       </div>
-      <CouponProbability legRaces={legRaces} rankedIdsPerLeg={rankedIdsPerLeg} betType={bt} onBetTypeChange={(id) => setBt(id as BetType)} applySel={applySel} onSelChange={onCpSel} onApplySimulate={onApplySimulate} />
+      <CouponProbability legRaces={legRaces} allRaces={races} rankedIdsPerLeg={rankedIdsPerLeg} betType={bt} onBetTypeChange={(id) => setBt(id as BetType)} applySel={applySel} onSelChange={onCpSel} onApplySimulate={onApplySimulate} />
       
       <div className="bg-amber-50 rounded-3xl border border-amber-200 p-6 shadow-sm flex flex-col relative overflow-hidden">
         <div className="absolute top-0 right-0 p-12 opacity-5 pointer-events-none text-amber-900">

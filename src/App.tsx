@@ -1388,7 +1388,7 @@ export default function App() {
                       allHorses={apiHorses}
                       liveWeather={liveWeather}
                     />
-                    <MyTickets />
+                    <MyTickets races={apiRaces} />
                   </div>
                 )}
 

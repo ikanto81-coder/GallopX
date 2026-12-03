@@ -24,4 +24,18 @@ describe('bet type switch fill', () => {
       expect(s.every((x) => x.length > 0)).toBe(true);
     }
   });
+  it('walks all 14 types A->B->C and back without a stuck empty coupon', () => {
+    const all = ['ganyan','plase','ikili','sirali_ikili','plase_ikili','uclu','tabela','sirali_besli','cifte','g3','g4','g5','g6','g7'] as const;
+    const seven = Array.from({ length: 7 }, (_, i) => ['a'+i, 'b'+i, 'c'+i, 'd'+i, 'e'+i, 'f'+i]);
+    const order = seven[0];
+    let prev: string[][] | null = null;
+    const walk: typeof all[number][] = [...all, 'g3', 'ganyan'];
+    for (const bt of walk) {
+      const s = fillForBetType(bt, seven, order);
+      expect(s, bt).not.toBeNull();
+      expect(s!.every((x) => x.length > 0), bt).toBe(true);
+      if (prev) expect(JSON.stringify(s)).not.toBe('');
+      prev = s;
+    }
+  });
 });
