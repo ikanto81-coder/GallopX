@@ -8,7 +8,7 @@ import { betName } from '../i18n/values';
 
 /** 'Sonuç analizi': after a race simulation, the user's coupon hit probability (MC, same engine, tier rules). */
 export function ResultAnalysis({ raceId, simOrder, names }: { raceId?: string; simOrder: string[]; names?: Record<string, string> }) {
-  const { language, L } = useLanguage();
+  const { language, L, pc } = useLanguage();
   const loc = language === 'tr' ? 'tr-TR' : 'en-US';
   const [coupon, setCoupon] = useState<StoredCoupon | null>(() => couponForRace(raceId));
   const [res, setRes] = useState<any>(null);
@@ -34,7 +34,7 @@ export function ResultAnalysis({ raceId, simOrder, names }: { raceId?: string; s
           <div><b>{betName(spec.id, language, spec.tr)}</b> {L('kuponunuz', 'coupon')} · {coupon.selections.map((x) => x.length).join('×')} {L('seçim', 'selections')}</div>
           {simHit != null && <div>{L('Bu tek sanal yarışta', 'In this single virtual race')}: {spec.legs > 1 ? L(`1. ayak ${simHit ? 'tuttu' : 'tutmadı'}`, `leg 1 ${simHit ? 'hit' : 'missed'}`) : simHit ? L('kupon tuttu', 'the coupon hit') : L('kupon tutmadı', 'the coupon missed')} {L('(tek simülasyon, olasılık değil).', '(a single simulation, not a probability).')}</div>}
           {!res && <div>{L('Olasılık hesaplanıyor…', 'Calculating the probability…')}</div>}
-          {res?.ok && <div data-testid="result-analysis-prob" className="text-base">{L('Tahmini kupon isabet olasılığı', 'Estimated coupon hit probability')}: <b className="text-indigo-700 text-lg">%{pct(res.prob)}</b> <span className="text-xs font-medium text-indigo-800">({L('%95 aralık', '95% interval')} %{pct(res.ciLow)}–%{pct(res.ciHigh)}, {res.sims.toLocaleString(loc)} {L('simülasyon', 'simulations')} · {res.combinations} {L('kombinasyon', 'combinations')} · {Number(res.costTL).toLocaleString(loc)} TL)</span></div>}
+          {res?.ok && <div data-testid="result-analysis-prob" className="text-base">{L('Tahmini kupon isabet olasılığı', 'Estimated coupon hit probability')}: <b className="text-indigo-700 text-lg">{pc(pct(res.prob))}</b> <span className="text-xs font-medium text-indigo-800">({L('%95 aralık', '95% interval')} {pc(pct(res.ciLow))}–{pc(pct(res.ciHigh))}, {res.sims.toLocaleString(loc)} {L('simülasyon', 'simulations')} · {res.combinations} {L('kombinasyon', 'combinations')} · {Number(res.costTL).toLocaleString(loc)} TL)</span></div>}
           {res && !res.ok && <div className="text-rose-700">{errTr(res.error, language)}</div>}
         </div>
       )}

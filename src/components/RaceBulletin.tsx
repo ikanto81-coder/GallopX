@@ -3,6 +3,7 @@ import { Horse, Jockey, Race } from '../types';
 import { Layers, Search } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { ageSexColourL } from '../i18n/values';
+import { fmtPct } from '../lib/locale-case';
 
 export type BulletinDataSource = 'tjk-api' | 'tjk-html' | 'demo' | string;
 
@@ -172,7 +173,7 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
                   <span className="md:hidden inline-block w-16 text-left text-xs text-gray-400 font-normal">AGF:</span>
                   <div className="flex flex-col items-center">
                     <span className="bg-rose-100 text-rose-700 px-2 py-0.5 rounded-md font-black text-sm w-full md:w-auto shadow-sm tracking-tight inline-flex items-center justify-center gap-1">
-                      {horse.agf ? `%${horse.agf}` : t('bulletin.notDetermined')}
+                      {horse.agf ? fmtPct(horse.agf, language) : t('bulletin.notDetermined')}
                     </span>
                     {horse.liveOdds && (
                       <span className="text-[10px] text-gray-500 font-bold mt-1">{t('bulletin.europe')}: {horse.liveOdds}</span>

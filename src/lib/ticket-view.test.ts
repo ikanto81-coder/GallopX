@@ -24,7 +24,8 @@ describe('savedTicketView — read-only result card from stored data', () => {
     expect(v.betLine).toBe('Place Quinella');
     expect(v.legs[0].label).toBe('Leg 1');
     expect(v.probDetail).toContain('simulations');
-    expect(v.probDetail).toContain('95% interval');
+    expect(v.probDetail).toContain('95% interval 54.9%–55.7%');
+    expect(v.probValue).toBe('55.3%');
   });
   it('ordered bets keep "—" for the return and position labels', () => {
     const v = savedTicketView({ id: 'x', result: { ...result, betType: 'sirali_ikili', ordered: true, maxWin: null, legs: [{ i: 1, horseName: 'A' }, { i: 2, horseName: 'B' }] } } as any, { lang: 'tr', legWord: 'Ayak' });

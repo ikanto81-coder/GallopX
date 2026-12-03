@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
-import { upperL, htmlLangOf, localeOf } from '../lib/locale-case';
+import { upperL, htmlLangOf, localeOf, fmtPct } from '../lib/locale-case';
 import { ageSexColourL, tvalue, raceLabelL, raceNameL, conditionL, betName, whyL } from './values';
 import { missingSelectionMessage } from '../lib/missing-selection';
 import { betUnavailableReason } from '../lib/coupon-prob';
@@ -63,5 +63,23 @@ describe('EN branches of coupon helpers', () => {
   it('bet unavailable reason is not Turkish in EN', () => {
     const r = betUnavailableReason('g6' as any, 3, 'free' as any, 'en' as any);
     expect(r === null || typeof r === 'string').toBe(true);
+  });
+});
+
+describe('locale-aware percent', () => {
+  it('TR keeps %55.3, EN/ES use 55.3%', () => {
+    expect(fmtPct('55.3', 'tr')).toBe('%55.3');
+    expect(fmtPct(55.3, undefined)).toBe('%55.3');
+    expect(fmtPct('55.3', 'en')).toBe('55.3%');
+    expect(fmtPct(0, 'en')).toBe('0%');
+    expect(fmtPct('7.1', 'es')).toBe('7.1%');
+  });
+  it('no raw "%{" (TR-only sign) is left in the components that show percentages', () => {
+    for (const f of ['CouponProbability', 'PremiumInsights', 'JockeyProfiles', 'ResultAnalysis', 'ValueAnalysis', 'LiveRaceSimulation']) {
+      expect(fs.readFileSync(`src/components/${f}.tsx`, 'utf8')).not.toMatch(/%\{/);
+    }
+    for (const f of ['src/lib/ticket-view.ts', 'src/components/BettingTicket.tsx', 'src/components/RaceBulletin.tsx']) {
+      expect(fs.readFileSync(f, 'utf8')).toContain('fmtPct(');
+    }
   });
 });

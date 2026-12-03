@@ -47,7 +47,7 @@ export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType
   /** 'Uygula ve simüle et': hand this coupon to the AI Kupon Simülatörü below and run its simulation. */
   onApplySimulate?: (sel: string[][], betType: string) => void;
 }) {
-  const { language, L } = useLanguage();
+  const { language, L, pc } = useLanguage();
   const bn = (b: { id: string; tr: string }) => betName(b.id, language, b.tr);
   const [bets, setBets] = useState<Bet[]>([]);
   const [tier, setTier] = useState('guest');
@@ -292,7 +292,7 @@ export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType
         <button data-testid="cp-watch" disabled={!enoughLegs || !sel.some((x) => x.length)} onClick={watch} className="px-4 py-2 rounded-xl bg-amber-500 text-white font-black text-sm disabled:opacity-50">{L('Çarpıştırıcıda izle', 'Watch in the collider')}</button>
         <span className="text-xs font-bold text-gray-500 ml-2 flex items-center gap-1"><Target size={14} /> {L('Hedef olasılık:', 'Target probability:')}</span>
         {[0.4, 0.5, 0.6].map((t) => (
-          <button key={t} data-testid={`cp-target-${t * 100}`} disabled={busy || !enoughLegs} onClick={() => target(t)} className="px-3 py-1.5 rounded-lg text-xs font-black border border-emerald-300 bg-emerald-50 text-emerald-800 disabled:opacity-50">%{t * 100}{!premium ? ' 🔒' : ''}</button>
+          <button key={t} data-testid={`cp-target-${t * 100}`} disabled={busy || !enoughLegs} onClick={() => target(t)} className="px-3 py-1.5 rounded-lg text-xs font-black border border-emerald-300 bg-emerald-50 text-emerald-800 disabled:opacity-50">{pc(t * 100)}{!premium ? ' 🔒' : ''}</button>
         ))}
       </div>
       {missingMsg && <p id="cp-sel-missing" data-testid="cp-sel-missing" className="text-sm font-bold text-rose-800">{missingMsg}</p>}
@@ -301,12 +301,12 @@ export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType
       {res && (
         <div data-testid="cp-result" data-stale={stale ? 'true' : 'false'} className={`rounded-2xl bg-indigo-50 border border-indigo-100 p-4 grid grid-cols-2 sm:grid-cols-4 gap-3 ${stale ? 'opacity-60' : ''}`}>
           {stale && <div data-testid="cp-result-stale" className="col-span-full text-xs font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">{L('Güncel değil — seçim değişti; yeniden Hesapla.', 'Out of date — the selection changed; calculate again.')}</div>}
-          <div><div className="text-[10px] font-bold text-indigo-400 uppercase">{L('Tahmini isabet olasılığı', 'Estimated hit probability')}</div><div className="text-2xl font-black text-indigo-700">%{pct(res.prob)}</div>
-            <div className="text-[10px] text-gray-500">{L('%95 aralık', '95% interval')} %{pct(res.ciLow)}–%{pct(res.ciHigh)} · {res.sims.toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US')} {L('simülasyon', 'simulations')}</div></div>
+          <div><div className="text-[10px] font-bold text-indigo-400 uppercase">{L('Tahmini isabet olasılığı', 'Estimated hit probability')}</div><div className="text-2xl font-black text-indigo-700">{pc(pct(res.prob))}</div>
+            <div className="text-[10px] text-gray-500">{L('%95 aralık', '95% interval')} {pc(pct(res.ciLow))}–{pc(pct(res.ciHigh))} · {res.sims.toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US')} {L('simülasyon', 'simulations')}</div></div>
           <div><div className="text-[10px] font-bold text-indigo-400 uppercase">{L('Kombinasyon', 'Combinations')}</div><div className="text-xl font-black text-indigo-900">{res.combinations}</div></div>
           <div><div className="text-[10px] font-bold text-indigo-400 uppercase">{L('Birim fiyat', 'Unit price')}</div><div className="text-xl font-black text-indigo-900">{Number(res.unitTL).toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US')} TL</div></div>
           <div><div className="text-[10px] font-bold text-indigo-400 uppercase">{L('Kupon bedeli', 'Coupon cost')}</div><div className="text-xl font-black text-indigo-900">{Number(res.costTL).toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US', { minimumFractionDigits: 2 })} TL</div></div>
-          {tgt && <div data-testid="cp-target-result" className="col-span-full text-xs text-emerald-800">{L('Hedef', 'Target')} %{tgt.target * 100}: {L('en ucuz bulunan kombinasyon yukarıda işaretlendi', 'the cheapest combination found is marked above')} — {tgt.reached ? L('hedefe ulaşıldı', 'target reached') : L('bütçe sınırında hedefe ulaşılamadı', 'target not reached within the budget')} ({L('ulaşılan', 'reached')} %{pct(tgt.prob)}, {Number(tgt.costTL).toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US')} TL).</div>}
+          {tgt && <div data-testid="cp-target-result" className="col-span-full text-xs text-emerald-800">{L('Hedef', 'Target')} {pc(tgt.target * 100)}: {L('en ucuz bulunan kombinasyon yukarıda işaretlendi', 'the cheapest combination found is marked above')} — {tgt.reached ? L('hedefe ulaşıldı', 'target reached') : L('bütçe sınırında hedefe ulaşılamadı', 'target not reached within the budget')} ({L('ulaşılan', 'reached')} {pc(pct(tgt.prob))}, {Number(tgt.costTL).toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US')} TL).</div>}
           <div className="col-span-full text-[10px] text-gray-500">{L('Aralık yalnız simülasyon hatasını gösterir; modelin kendi hatası dahil değildir.', 'The interval only shows simulation error; the model’s own error is not included.')} {labelL(language)}.</div>
         </div>
       )}
@@ -324,7 +324,7 @@ export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType
                 {l.coupons.map((c: any, i: number) => (
                   <button key={i} data-testid="cp-top-row" onClick={() => loadTop(l.betType, c.sel)} className="w-full flex justify-between gap-2 text-[11px] py-0.5 hover:bg-indigo-100 rounded text-left">
                     <span className="truncate">{c.names.map((x: string[]) => x.join(' + ')).join(' → ')}</span>
-                    <span className="shrink-0 font-bold">%{pct(c.prob)} · {Number(c.costTL).toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US')} TL</span>
+                    <span className="shrink-0 font-bold">{pc(pct(c.prob))} · {Number(c.costTL).toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US')} TL</span>
                   </button>
                 ))}
               </div>
@@ -339,14 +339,14 @@ export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType
         <details data-testid="cp-calibration" className="text-xs text-gray-600">
           <summary className="font-bold text-indigo-700 cursor-pointer">{L('Kalibrasyon: tahmin edilen ve gerçekleşen isabet', 'Calibration: predicted vs. actual hit rate')} ({L('TR geçmişi', 'TR history')} {cal.period}, {cal.races} {L('koşu', 'races')})</summary>
           <p className="mt-1 text-amber-700">{cal.caveatTr}</p>
-          <p className="mt-1">{L('Brier skoru', 'Brier score')} {cal.overall.brier} ({L('sabit oran tahmini', 'constant-rate baseline')} {cal.overall.brierBaseline}; {L('düşük daha iyi', 'lower is better')}). {L('Ortalama tahmin', 'Mean prediction')} %{cal.overall.meanPred}, {L('gerçekleşen', 'actual')} %{cal.overall.actual}.</p>
+          <p className="mt-1">{L('Brier skoru', 'Brier score')} {cal.overall.brier} ({L('sabit oran tahmini', 'constant-rate baseline')} {cal.overall.brierBaseline}; {L('düşük daha iyi', 'lower is better')}). {L('Ortalama tahmin', 'Mean prediction')} {pc(cal.overall.meanPred)}, {L('gerçekleşen', 'actual')} {pc(cal.overall.actual)}.</p>
           {cal.detail ? (
             <table className="mt-2 w-full text-left">
               <thead><tr className="text-indigo-500"><th>{L('Tahmin kovası', 'Prediction bucket')}</th><th>{L('Kupon', 'Coupons')}</th><th>{L('Tahmin ort.', 'Avg. prediction')}</th><th>{L('Gerçekleşen', 'Actual')}</th></tr></thead>
-              <tbody>{cal.overall.rows.map((r: any) => <tr key={r.bucket}><td>%{r.bucket}</td><td>{r.n}</td><td>%{r.predPct}</td><td>%{r.actualPct}</td></tr>)}</tbody>
+              <tbody>{cal.overall.rows.map((r: any) => <tr key={r.bucket}><td>{pc(r.bucket)}</td><td>{r.n}</td><td>{pc(r.predPct)}</td><td>{pc(r.actualPct)}</td></tr>)}</tbody>
             </table>
           ) : <p className="mt-1">{L('Kova bazlı tablo ve bahis türü detayları Premium’da.', 'The bucket table and per-bet-type details are in Premium.')}</p>}
-          {cal.detail && <p className="mt-1">{L('Hedef modu', 'Target mode')}: %40 → {L('gerçekleşen', 'actual')} %{cal.targetMode.target40.actualPct}, %50 → %{cal.targetMode.target50.actualPct}, %60 → %{cal.targetMode.target60.actualPct}.</p>}
+          {cal.detail && <p className="mt-1">{L('Hedef modu', 'Target mode')}: {pc(40)} → {L('gerçekleşen', 'actual')} {pc(cal.targetMode.target40.actualPct)}, %50 → {pc(cal.targetMode.target50.actualPct)}, %60 → {pc(cal.targetMode.target60.actualPct)}.</p>}
         </details>
       )}
     </div>
