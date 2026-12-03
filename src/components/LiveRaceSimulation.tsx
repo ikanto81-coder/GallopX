@@ -52,7 +52,7 @@ const COLORS = [
 ];
 
 export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selectedRace, liveWeather, recentResults }: Props) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [distance, setDistance] = useState<number>(1400);
   const [isRunning, setIsRunning] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
@@ -398,7 +398,7 @@ export function LiveRaceSimulation({ horses, jockeys, onNavigateToHorse, selecte
           <button 
             onClick={() => resetRace(hashSeed('reset', Date.now()))}
             className="flex items-center justify-center p-2.5 bg-white/10 text-white rounded-xl hover:bg-white/20 border border-white/20 transition"
-            title="Sıfırla"
+            title={t("live.reset") !== "live.reset" ? t("live.reset") : (language === "tr" ? "Sıfırla" : "Reset")}
           >
             <RotateCcw size={18} />
           </button>

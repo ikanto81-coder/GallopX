@@ -3,6 +3,8 @@ import { SubscriptionPlan } from '../types';
 import { resolveCountry } from '../lib/affiliate-geo';
 import { allOffers, AMAZON_OFFERS, HOUSE_ADS, type Category, type Offer } from '../lib/affiliate-offers';
 import { apiUrl } from '../lib/api';
+import { useLanguage } from '../context/LanguageContext';
+import { adL } from '../i18n/values';
 
 export type AdSlotVariant = 'banner' | 'inline' | 'top' | 'bottom';
 interface Props {
@@ -68,6 +70,7 @@ export function AdSlot({
   countryOverride,
   category,
 }: Props) {
+  const { language } = useLanguage();
   void subscriptionPlan;
   void isAdmin;
   const eligible = true;
@@ -115,7 +118,7 @@ export function AdSlot({
   return (
     <aside
       role="complementary"
-      aria-label="Reklam / Affiliate"
+      aria-label={adL('Reklam / Affiliate', language)}
       data-ad-variant={variant}
       data-testid="affiliate-slot"
       className={`w-full max-w-full min-w-0 overflow-hidden ${className}`}
@@ -142,15 +145,15 @@ export function AdSlot({
                   dark ? 'bg-amber-500/20 text-amber-300' : 'bg-amber-100 text-amber-800'
                 }`}
               >
-                Reklam / Affiliate
+                {adL('Reklam / Affiliate', language)}
               </span>
               <span className={`text-[11px] font-semibold truncate ${dark ? 'text-slate-400' : 'text-gray-500'}`}>
-                {azOffer.brand || 'Amazon Associates'} · #reklam
+                {azOffer.brand || 'Amazon Associates'} · {language === 'tr' ? '#reklam' : '#ad'}
               </span>
             </div>
-            <p className="text-sm font-extrabold truncate">{azOffer.label}</p>
+            <p className="text-sm font-extrabold truncate">{adL(azOffer.label, language)}</p>
             {azOffer.subtitle && (
-              <p className={`text-xs truncate mt-0.5 ${dark ? 'text-slate-300' : 'text-gray-600'}`}>{azOffer.subtitle}</p>
+              <p className={`text-xs truncate mt-0.5 ${dark ? 'text-slate-300' : 'text-gray-600'}`}>{adL(azOffer.subtitle, language)}</p>
             )}
           </div>
           <span
@@ -160,7 +163,7 @@ export function AdSlot({
                 : 'bg-amber-500 text-slate-950 group-hover:bg-amber-600 group-hover:text-white'
             }`}
           >
-            {azOffer.cta || 'Amazon’da İncele →'}
+            {adL(azOffer.cta || 'Amazon’da İncele →', language)}
           </span>
         </a>
 
@@ -186,15 +189,15 @@ export function AdSlot({
                   dark ? 'bg-indigo-500/20 text-indigo-300' : 'bg-indigo-100 text-indigo-800'
                 }`}
               >
-                {houseOffer.badge || 'Önerilen Proje · Sponsorlu'}
+                {adL(houseOffer.badge || 'Önerilen Proje · Sponsorlu', language)}
               </span>
               <span className={`text-[11px] font-semibold truncate ${dark ? 'text-slate-400' : 'text-gray-500'}`}>
                 {houseOffer.brand}
               </span>
             </div>
-            <p className="text-sm font-extrabold truncate">{houseOffer.label}</p>
+            <p className="text-sm font-extrabold truncate">{adL(houseOffer.label, language)}</p>
             {houseOffer.subtitle && (
-              <p className={`text-xs truncate mt-0.5 ${dark ? 'text-slate-300' : 'text-gray-600'}`}>{houseOffer.subtitle}</p>
+              <p className={`text-xs truncate mt-0.5 ${dark ? 'text-slate-300' : 'text-gray-600'}`}>{adL(houseOffer.subtitle, language)}</p>
             )}
           </div>
           <span
@@ -204,7 +207,7 @@ export function AdSlot({
                 : 'bg-indigo-600 text-white group-hover:bg-indigo-700'
             }`}
           >
-            {houseOffer.cta || 'Keşfet →'}
+            {adL(houseOffer.cta || 'Keşfet →', language)}
           </span>
         </a>
         )}

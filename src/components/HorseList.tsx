@@ -15,7 +15,7 @@ interface Props {
 }
 
 export function HorseList({ horses, targetDistance, targetTrackType, selectedId, onSelect, limit }: Props) {
-  const { t } = useLanguage();
+  const { t, L } = useLanguage();
 
   const getRiskColor = (score: number) => {
     if (score > 66) return 'text-red-700 bg-red-50 border border-red-100';
@@ -88,11 +88,11 @@ export function HorseList({ horses, targetDistance, targetTrackType, selectedId,
               {analysis.noData ? (
               <div className="flex flex-wrap gap-2 mb-3">
                 <div data-testid="horse-nodata" className="flex items-center gap-1 px-2 py-1 rounded-md text-gray-700 bg-gray-100 border border-gray-200">
-                  <span className="text-[10px] font-bold uppercase tracking-wider">Risk / Güven: veri yok</span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider">{L('Risk / Güven: veri yok', 'Risk / Confidence: no data')}</span>
                 </div>
               </div>
               ) : (
-              <div className="flex flex-wrap gap-2 mb-3" data-testid="horse-scores" title={analysis.dataSource === 'lastSix' ? `TJK son ${analysis.runsCount} yarış derecesinden hesaplandı` : `${analysis.runsCount} TJK yarış sonucundan hesaplandı`}>
+              <div className="flex flex-wrap gap-2 mb-3" data-testid="horse-scores" title={analysis.dataSource === 'lastSix' ? L(`TJK son ${analysis.runsCount} yarış derecesinden hesaplandı`, `Calculated from the last ${analysis.runsCount} TJK race placings`) : L(`${analysis.runsCount} TJK yarış sonucundan hesaplandı`, `Calculated from ${analysis.runsCount} TJK race results`)}>
                 <div className={`flex items-center gap-1 px-2 py-1 rounded-md ${getRiskColor(analysis.riskScore)}`}>
                   <ShieldAlert size={12} className="shrink-0" />
                   <span className="text-[10px] font-bold uppercase tracking-wider">{t('horse_list.risk')} {analysis.riskScore}</span>

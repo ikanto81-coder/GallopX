@@ -1,4 +1,6 @@
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { htmlLangOf } from '../lib/locale-case';
+import { tvalue } from '../i18n/values';
 
 type Language = 'tr' | 'en' | 'es';
 
@@ -1815,6 +1817,10 @@ type LanguageContextType = {
   language: Language;
   setLanguage: (lang: Language) => void;
   t: (key: string) => string;
+  /** Inline bilingual text: L('Türkçe', 'English'). ES uses the English text. */
+  L: (tr: string, en: string) => string;
+  /** Data value (track surface, weather, wind ...) in the active language. */
+  tv: (value: unknown) => string;
 };
 
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
@@ -1822,12 +1828,21 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [language, setLanguage] = useState<Language>('tr');
 
+  // <html lang> aktif dili izler: CSS `uppercase` (text-transform) dile göre büyütür —
+  // lang="tr" iken EN metinde "simulation" → "SİMULATİON" (noktalı İ) çıkıyordu.
+  useEffect(() => {
+    if (typeof document !== 'undefined') document.documentElement.lang = htmlLangOf(language);
+  }, [language]);
+
   const t = (key: string): string => {
     return translations[language][key] || key;
   };
 
+  const L = (tr: string, en: string): string => (language === 'tr' ? tr : en);
+  const tv = (value: unknown): string => tvalue(value, language);
+
   return (
-    <LanguageContext.Provider value={{ language, setLanguage, t }}>
+    <LanguageContext.Provider value={{ language, setLanguage, t, L, tv }}>
       {children}
     </LanguageContext.Provider>
   );
@@ -1840,3 +1855,6 @@ export const useLanguage = () => {
   }
   return context;
 };
+
+/** Active language without throwing outside a provider (static legal / SEO pages): falls back to 'tr'. */
+export const useOptionalLanguage = (): string => useContext(LanguageContext)?.language ?? 'tr';

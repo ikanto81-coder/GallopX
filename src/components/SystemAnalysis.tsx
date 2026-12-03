@@ -2,6 +2,7 @@ import { Horse, Jockey, Race } from '../types';
 import { Activity, Beaker, Zap, ShieldAlert, ArrowDownCircle, Target, TrendingUp, AlertTriangle, CloudSun, Droplets, Wind, Thermometer, MapPin, BrainCircuit } from 'lucide-react';
 import { useMemo, useState, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
+import { raceNameL } from '../i18n/values';
 import { APP_IMAGES } from '../assets/images';
 import { geminiFallbackAnalysis } from '../utils/simulationEngine';
 import { apiUrl } from '../lib/api';
@@ -14,7 +15,7 @@ interface Props {
 }
 
 export function SystemAnalysis({ horses, jockeys, selectedRace, onNavigateToHorse }: Props) {
-  const { t, language } = useLanguage();
+  const { t, language, L, tv } = useLanguage();
   const [weather, setWeather] = useState<{temp: number, condition: string, moisture: string, wind: string} | null>(null);
   const [selectedWeatherHorseId, setSelectedWeatherHorseId] = useState<string | null>(null);
   const [aiAnalysis, setAiAnalysis] = useState<{score: number, analysisText: string, recommendation: string} | null>(null);
@@ -49,14 +50,15 @@ export function SystemAnalysis({ horses, jockeys, selectedRace, onNavigateToHors
 
         if (response.ok) {
           const data = await response.json();
-          setAiAnalysis(data);
+          // Sunucunun deterministik yedeği TR üretir; EN'de aynı heuristiği EN metinle yerelde üret.
+          setAiAnalysis(language !== 'tr' && data?.source === 'heuristic' ? geminiFallbackAnalysis(aiHorse, selectedRace, weather, language) : data);
         } else {
           console.error("AI Analysis failed — heuristik yedek");
-          setAiAnalysis(geminiFallbackAnalysis(aiHorse, selectedRace, weather));
+          setAiAnalysis(geminiFallbackAnalysis(aiHorse, selectedRace, weather, language));
         }
       } catch (err) {
         console.error(err);
-        setAiAnalysis(geminiFallbackAnalysis(aiHorse, selectedRace, weather));
+        setAiAnalysis(geminiFallbackAnalysis(aiHorse, selectedRace, weather, language));
       } finally {
         setIsAnalyzing(false);
       }
@@ -166,7 +168,7 @@ export function SystemAnalysis({ horses, jockeys, selectedRace, onNavigateToHors
           
           <p className="relative z-10 text-sm font-bold text-black dark:text-white mb-5 flex items-center gap-1.5 opacity-90">
             <MapPin size={14} className="text-black dark:text-white" />
-            {t('sys_analysis.syncDataFor').includes('için') ? `${selectedRace?.name} ${t('sys_analysis.syncDataFor')}` : `${t('sys_analysis.syncDataFor')} ${selectedRace?.name}`}
+            {t('sys_analysis.syncDataFor').includes('için') ? `${raceNameL(selectedRace?.name || '', language)} ${t('sys_analysis.syncDataFor')}` : `${t('sys_analysis.syncDataFor')} ${raceNameL(selectedRace?.name || '', language)}`}
           </p>
           
           <div className="relative z-10 grid grid-cols-2 gap-4">
@@ -174,8 +176,8 @@ export function SystemAnalysis({ horses, jockeys, selectedRace, onNavigateToHors
               <Droplets className="absolute -right-2 -bottom-2 text-emerald-200 dark:text-emerald-700 w-16 h-16 opacity-50" />
               <span className="text-xs font-black uppercase text-black dark:text-white mb-1 block relative z-10">{t('sys_analysis.trackConditionTitle')}</span>
               <div className="relative z-10">
-                <span className="text-lg font-black text-black dark:text-white">{selectedRace?.trackType || 'Çim'}</span>
-                <span className="ml-2 text-sm font-bold text-black dark:text-white opacity-90">{weather?.moisture}</span>
+                <span className="text-lg font-black text-black dark:text-white">{tv(selectedRace?.trackType || 'Çim')}</span>
+                <span className="ml-2 text-sm font-bold text-black dark:text-white opacity-90">{tv(weather?.moisture)}</span>
               </div>
             </div>
             
@@ -184,7 +186,7 @@ export function SystemAnalysis({ horses, jockeys, selectedRace, onNavigateToHors
               <span className="text-xs font-black uppercase text-black dark:text-white mb-1 block relative z-10">{t('sys_analysis.temperatureTitle')}</span>
               <div className="relative z-10 flex items-center gap-2">
                 <span className="text-xl font-black text-black dark:text-white">{weather?.temp}°C</span>
-                <span className="text-sm font-bold text-black dark:text-white opacity-90">{weather?.condition}</span>
+                <span className="text-sm font-bold text-black dark:text-white opacity-90">{tv(weather?.condition)}</span>
               </div>
             </div>
  
@@ -192,7 +194,7 @@ export function SystemAnalysis({ horses, jockeys, selectedRace, onNavigateToHors
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-xs font-black uppercase text-black dark:text-white block mb-0.5 opacity-90">{t('sys_analysis.windConditionTitle')}</span>
-                  <span className="text-sm font-bold text-black dark:text-white">{weather?.wind}</span>
+                  <span className="text-sm font-bold text-black dark:text-white">{tv(weather?.wind)}</span>
                 </div>
                 <Wind className="text-black dark:text-white opacity-80" size={20} />
               </div>
@@ -268,7 +270,7 @@ export function SystemAnalysis({ horses, jockeys, selectedRace, onNavigateToHors
                   </div>
                 ) : (
                   <div className="pl-3 w-full">
-                    <span className="text-sm font-bold text-slate-500">Analiz başlatılamadı.</span>
+                    <span className="text-sm font-bold text-slate-500">{L('Analiz başlatılamadı.', 'Analysis could not be started.')}</span>
                   </div>
                 )}
               </div>

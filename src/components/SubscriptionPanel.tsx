@@ -43,7 +43,7 @@ interface BillingStatus {
 }
 
 export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Props) {
-  const { t } = useLanguage();
+  const { t, L, language } = useLanguage();
   const { user, isAdmin, isAuthenticated, subscriptionExpiresAt, loginWithGoogle } = useAuth();
   const [primary, setPrimary] = useState<'polar' | 'iyzico' | 'paytr' | 'stripe' | 'none'>('none');
   const [polarConfigured, setPolarConfigured] = useState(false);
@@ -231,14 +231,14 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
       if (GROWTH_MODE) {
         showBanner(
           t('growth.checkoutDisabled') ||
-            'Üst paketler çok yakında aktif. Şimdilik ücretsiz kullanmaya devam edin.',
+            L('Üst paketler çok yakında aktif. Şimdilik ücretsiz kullanmaya devam edin.', 'Higher plans are coming very soon. For now, keep using it for free.'),
           'info',
         );
         return;
       }
 
       if (!isAuthenticated || (!user && !isAdmin)) {
-        showBanner('Giriş gerekli — ödeme için Google ile oturum açın.', 'error');
+        showBanner(L('Giriş gerekli — ödeme için Google ile oturum açın.', 'Sign-in required — sign in with Google to pay.'), 'error');
         onNeedLogin?.();
         return;
       }
@@ -465,18 +465,18 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
   );
 
   const providerPayLabel = (price: string, annual: boolean) => {
-    const suffix = annual ? `yıllık ${price}` : price;
-    if (primary === 'polar' || polarConfigured) return `Polar ile öde · ${suffix}`;
-    if (primary === 'iyzico' || iyzicoConfigured) return `iyzico ile öde · ${suffix}`;
-    if (paytrConfigured) return `PayTR ile öde · ${suffix}`;
+    const suffix = annual ? `${L('yıllık', 'annual')} ${price}` : price;
+    if (primary === 'polar' || polarConfigured) return `${L('Polar ile öde', 'Pay with Polar')} · ${suffix}`;
+    if (primary === 'iyzico' || iyzicoConfigured) return `${L('iyzico ile öde', 'Pay with iyzico')} · ${suffix}`;
+    if (paytrConfigured) return `${L('PayTR ile öde', 'Pay with PayTR')} · ${suffix}`;
     if (stripeConfigured) {
       return annual
         ? `${t('sub.plan.annual.select')} (${price})`
         : `${t('sub.plan.monthly.select')} (${price})`;
     }
     return annual
-      ? `Demo yükseltme (yapılandırma bekleniyor) · yıllık ${price}`
-      : `Demo yükseltme (yapılandırma bekleniyor) · ${price}`;
+      ? `${L('Demo yükseltme (yapılandırma bekleniyor)', 'Demo upgrade (awaiting configuration)')} · ${L('yıllık', 'annual')} ${price}`
+      : `${L('Demo yükseltme (yapılandırma bekleniyor)', 'Demo upgrade (awaiting configuration)')} · ${price}`;
   };
 
   const paidLabel = (isCurrent: boolean, monthly: boolean, price: string) => {
@@ -528,8 +528,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
 
         <p className="mt-4 max-w-2xl mx-auto text-sm font-semibold text-slate-700 bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl leading-relaxed">
           <strong>{t('sub.autoRenew')}</strong>{' '}
-          Aylık paketler <strong>30 günde</strong>, yıllık paketler <strong>365 günde</strong> bir yenilenir;
-          iptal bir sonraki yenilemeyi durdurur, erişim dönem sonuna kadar sürer.
+          {language === 'tr' ? <>Aylık paketler <strong>30 günde</strong>, yıllık paketler <strong>365 günde</strong> bir yenilenir; iptal bir sonraki yenilemeyi durdurur, erişim dönem sonuna kadar sürer.</> : <>Monthly plans renew every <strong>30 days</strong>, annual plans every <strong>365 days</strong>; cancelling stops the next renewal and access lasts until the end of the period.</>}
         </p>
 
         {!GROWTH_MODE && primary !== 'none' && (
@@ -560,33 +559,33 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
 
         {expiresHint && (
           <p className="mt-3 text-sm font-bold text-indigo-800 bg-indigo-50 border border-indigo-100 px-4 py-2 rounded-xl inline-block">
-            Mevcut plan erişimi: {expiresHint} tarihine kadar
+            {L(`Mevcut plan erişimi: ${expiresHint} tarihine kadar`, `Current plan access until ${expiresHint}`)}
           </p>
         )}
 
         {!GROWTH_MODE && statusLoaded && primary === 'none' && (
           <p className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-amber-800 bg-amber-50 border border-amber-200 px-4 py-2 rounded-xl">
-            Ödeme yakında / yapılandırma bekleniyor — ücretli planlar şu an demo yükseltme (Polar / iyzico / PayTR yok).
+            {L('Ödeme yakında / yapılandırma bekleniyor — ücretli planlar şu an demo yükseltme (Polar / iyzico / PayTR yok).', 'Payments coming soon / awaiting configuration — paid plans are currently a demo upgrade (no Polar / iyzico / PayTR).')}
           </p>
         )}
         {!GROWTH_MODE && statusLoaded && primary === 'polar' && (
           <p className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-4 py-2 rounded-xl">
-            Polar bağlı — ücretli planlar güvenli Polar Checkout ile ödenir.
+            {L('Polar bağlı — ücretli planlar güvenli Polar Checkout ile ödenir.', 'Polar connected — paid plans are paid through secure Polar Checkout.')}
           </p>
         )}
         {!GROWTH_MODE && statusLoaded && primary === 'iyzico' && (
           <p className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-4 py-2 rounded-xl">
-            iyzico bağlı — ücretli planlar abonelik ödeme formu ile ödenir.
+            {L('iyzico bağlı — ücretli planlar abonelik ödeme formu ile ödenir.', 'iyzico connected — paid plans are paid through the subscription payment form.')}
           </p>
         )}
         {!GROWTH_MODE && statusLoaded && primary === 'paytr' && (
           <p className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-4 py-2 rounded-xl">
-            PayTR bağlı (yedek) — ücretli planlar güvenli iFrame ile ödenir.
+            {L('PayTR bağlı (yedek) — ücretli planlar güvenli iFrame ile ödenir.', 'PayTR connected (backup) — paid plans are paid through a secure iFrame.')}
           </p>
         )}
         {!GROWTH_MODE && statusLoaded && primary === 'stripe' && (
           <p className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-4 py-2 rounded-xl">
-            Stripe bağlı (yedek stub) — TR mağazalar için genelde kullanılamaz.
+            {L('Stripe bağlı (yedek stub) — TR mağazalar için genelde kullanılamaz.', 'Stripe connected (backup stub) — generally unavailable for TR stores.')}
           </p>
         )}
       </div>
@@ -666,7 +665,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
               <>
                 <div className="flex items-end gap-1">
                   <span className="text-4xl font-black text-gray-900">{priceLabel.standard}</span>
-                  <span className="text-gray-500 font-bold mb-1">/ 30 gün</span>
+                  <span className="text-gray-500 font-bold mb-1">{L('/ 30 gün', '/ 30 days')}</span>
                 </div>
                 <p className="text-xs font-semibold text-gray-400 mt-2">{t('sub.autoRenew')}</p>
               </>
@@ -703,7 +702,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
               className={`w-full py-3.5 rounded-xl font-bold transition-all relative flex items-center justify-center gap-2 ${currentPlan === 'standard_annual' ? 'bg-amber-50 text-amber-700 cursor-default' : 'bg-amber-500 text-white hover:bg-amber-600 shadow-md shadow-amber-200'}`}
             >
               <div className="absolute -top-3 right-2 bg-emerald-500 text-white text-[10px] font-black uppercase tracking-wider px-2 py-1 rounded shadow-sm">
-                365 gün
+                {L('365 gün', '365 days')}
               </div>
               {busy('standard_annual') && <Loader2 size={16} className="animate-spin" />}
               {paidLabel(currentPlan === 'standard_annual', false, priceLabel.standard_annual)}
@@ -734,7 +733,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
               <>
                 <div className="flex items-end gap-1">
                   <span className="text-4xl font-black text-white">{priceLabel.premium}</span>
-                  <span className="text-gray-400 font-bold mb-1">/ 30 gün</span>
+                  <span className="text-gray-400 font-bold mb-1">{L('/ 30 gün', '/ 30 days')}</span>
                 </div>
                 <p className="text-xs font-semibold text-gray-500 mt-2">{t('sub.autoRenew')}</p>
               </>
@@ -779,7 +778,7 @@ export function SubscriptionPanel({ currentPlan, onSelectPlan, onNeedLogin }: Pr
               className={`w-full py-3.5 rounded-xl font-bold transition-all relative flex items-center justify-center gap-2 ${currentPlan === 'premium_annual' ? 'bg-gray-800 text-sky-400 cursor-default' : 'bg-sky-500 text-white hover:bg-sky-600 shadow-md shadow-sky-500/20'}`}
             >
               <div className="absolute -top-3 right-2 bg-emerald-500 text-white text-[10px] font-black uppercase tracking-wider px-2 py-1 rounded shadow-sm">
-                365 gün
+                {L('365 gün', '365 days')}
               </div>
               {busy('premium_annual') && <Loader2 size={16} className="animate-spin" />}
               {paidLabel(currentPlan === 'premium_annual', false, priceLabel.premium_annual)}

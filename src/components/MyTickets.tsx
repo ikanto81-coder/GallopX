@@ -1,27 +1,34 @@
 import { useEffect, useState } from 'react';
 import { Ticket as TicketIcon, Clock, TrendingUp, X, RefreshCw, Trash2, LogIn } from 'lucide-react';
 import { collection, query, where, getDocs, deleteDoc, doc } from 'firebase/firestore';
+import { SimulationTicketCard } from './SimulationTicketCard';
+import { savedTicketView } from '../lib/ticket-view';
+import { betName } from '../i18n/values';
 import { db } from '../lib/firebase';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { BET_SPECS } from '../lib/coupon-prob';
 import {
-  deleteLocalTicket,
+  deleteSavedTicket,
   listLocalTickets,
   horseNameGroupsFromTicket,
-  openSavedCoupon,
-  requestOpenSaved,
   type ProgramHorse,
   type ProgramRace,
   type SavedTicket,
 } from '../lib/saved-ticket';
 
 export function MyTickets({ races = [], horses = [] }: { races?: ProgramRace[]; horses?: ProgramHorse[] }) {
-  const { t } = useLanguage();
+  const { t, language, L } = useLanguage();
   const { user, isAdmin, loading: authLoading } = useAuth();
   const [tickets, setTickets] = useState<SavedTicket[]>([]);
   const [loading, setLoading] = useState(true);
-  const [openError, setOpenError] = useState<string | null>(null);
+  /** Saved coupon shown in the read-only result card (nothing is recalculated). */
+  const [viewing, setViewing] = useState<SavedTicket | null>(null);
+  /** Coupon waiting for the delete confirmation. */
+  const [confirming, setConfirming] = useState<SavedTicket | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), 3500); return () => clearTimeout(id); }, [toast]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -75,23 +82,27 @@ export function MyTickets({ races = [], horses = [] }: { races?: ProgramRace[]; 
     }
   };
 
-  const deleteTicket = async (id: string) => {
-    deleteLocalTicket(id);
-    setTickets((prev) => prev.filter(t => t.id !== id));
-    if (!user || String(id).startsWith('local-')) return;
-    try {
-      await deleteDoc(doc(db, 'saved_tickets', id));
-    } catch (e) {
-      console.error("Error deleting ticket:", e);
+  const confirmDelete = async () => {
+    const ticket = confirming;
+    if (!ticket || deleting) return;
+    setDeleting(true);
+    const r = await deleteSavedTicket(ticket, tickets, {
+      signedIn: !!user,
+      deleteCloud: async (id) => { await deleteDoc(doc(db, 'saved_tickets', id)); },
+    });
+    setDeleting(false);
+    setConfirming(null);
+    if (r.ok) {
+      const gone = (r as { removedIds: string[] }).removedIds;
+      setTickets((prev) => prev.filter((x) => !(x.id && gone.includes(x.id))));
+      setToast({ kind: 'ok', text: L('Kupon silindi.', 'Coupon deleted.') });
+    } else {
+      console.error('Error deleting ticket:', (r as { error?: string }).error);
+      setToast({ kind: 'err', text: L('Kupon silinemedi, lütfen tekrar deneyin.', 'The coupon could not be deleted, please try again.') });
     }
   };
 
-  const openTicket = (ticket: SavedTicket) => {
-    const r = openSavedCoupon(ticket, races || [], Date.now(), horses || []);
-    if (!r.ok) { setOpenError(r.message); return; }
-    setOpenError(r.message || null);
-    requestOpenSaved(r);
-  };
+  const horseNames = new Map((horses || []).map((h) => [h.id, h.name || ''] as const));
 
   const legCells = (ticket: SavedTicket) => {
     const sel = Array.isArray(ticket.selections) ? ticket.selections : (Array.isArray(ticket.legs) && Array.isArray((ticket.legs as any)[0]) ? ticket.legs as string[][] : []);
@@ -101,7 +112,7 @@ export function MyTickets({ races = [], horses = [] }: { races?: ProgramRace[]; 
 
   const typeLabel = (ticket: SavedTicket) => {
     const bt = ticket.betType && (BET_SPECS as any)[ticket.betType];
-    return bt?.tr || ticket.betType || '';
+    return ticket.betType ? betName(ticket.betType, language, bt?.tr || ticket.betType) : '';
   };
 
   if (authLoading || loading) {
@@ -119,11 +130,11 @@ export function MyTickets({ races = [], horses = [] }: { races?: ProgramRace[]; 
         <div className="text-center p-12 bg-gray-50 rounded-2xl border border-dashed border-gray-200">
           <LogIn size={48} className="mx-auto text-indigo-300 mb-4" />
           <h3 className="text-lg font-bold text-gray-700">
-            {isAdmin ? 'Admin oturumu' : t('auth.loginRequiredTitle')}
+            {isAdmin ? L('Admin oturumu', 'Admin session') : t('auth.loginRequiredTitle')}
           </h3>
           <p className="text-sm text-gray-500 mt-2">
             {isAdmin
-              ? 'Bulut biletleri Firebase hesabı gerektirir. Admin girişi ile Firestore bileti kaydedilmez.'
+              ? L('Bulut biletleri Firebase hesabı gerektirir. Admin girişi ile Firestore bileti kaydedilmez.', 'Cloud tickets need a Firebase account. Tickets are not saved to Firestore with an admin login.')
               : t('auth.loginRequiredTickets')}
           </p>
         </div>
@@ -151,9 +162,9 @@ export function MyTickets({ races = [], horses = [] }: { races?: ProgramRace[]; 
         </button>
       </div>
 
-      {openError && (
-        <div data-testid="saved-coupon-error" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-950">
-          {openError}
+      {toast && (
+        <div role="status" data-testid="saved-toast" className={`mb-4 rounded-xl border px-4 py-3 text-sm font-bold ${toast.kind === 'ok' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-rose-300 bg-rose-50 text-rose-900'}`}>
+          {toast.text}
         </div>
       )}
 
@@ -182,9 +193,9 @@ export function MyTickets({ races = [], horses = [] }: { races?: ProgramRace[]; 
               <button
                 type="button"
                 data-testid="open-saved-ticket"
-                onClick={() => openTicket(ticket)}
+                onClick={() => setViewing(ticket)}
                 className="w-full text-left"
-                title="Kuponu simülatörde aç"
+                aria-label={L('Kupon sonucunu görüntüle', 'View coupon result')}
               >
                 <div className="grid grid-cols-6 gap-2 mb-4">
                   {legCells(ticket).map((leg: string[], idx: number) => (
@@ -198,7 +209,6 @@ export function MyTickets({ races = [], horses = [] }: { races?: ProgramRace[]; 
                     </div>
                   ))}
                 </div>
-                <p className="text-[11px] font-bold text-indigo-700 mb-2">Tıkla: bu kuponu simülatörde aç ve çalıştır</p>
               </button>
 
               <div className="flex items-center justify-between mt-1 pt-4 border-t border-indigo-100/60">
@@ -215,9 +225,11 @@ export function MyTickets({ races = [], horses = [] }: { races?: ProgramRace[]; 
                     <p className="font-mono text-lg font-black text-emerald-600">₺{(Number(ticket.potentialReturn) || 0).toLocaleString()}</p>
                   </div>
                   <button 
-                    onClick={() => ticket.id && deleteTicket(ticket.id)}
+                    type="button"
+                    onClick={() => setConfirming(ticket)}
                     className="p-2.5 bg-red-50 text-red-500 rounded-xl transition-colors hover:bg-red-500 hover:text-white"
                     title={t('tickets.delete')}
+                    aria-label={t('tickets.delete')}
                     data-testid="delete-saved-ticket"
                   >
                     <Trash2 size={18} />
@@ -226,6 +238,35 @@ export function MyTickets({ races = [], horses = [] }: { races?: ProgramRace[]; 
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {viewing && (
+        <SimulationTicketCard
+          view={savedTicketView(viewing as any, { lang: language, legWord: t('ticket.leg'), horseName: (id) => horseNames.get(id) || undefined })}
+          probTestId="saved-ticket-prob"
+          actions={
+            <button
+              type="button"
+              data-testid="saved-view-close"
+              onClick={() => setViewing(null)}
+              className="w-full py-3 rounded-xl bg-indigo-900 text-white font-bold hover:bg-indigo-800 transition shadow-md shadow-indigo-900/20"
+            >
+              {t('ticket.close')}
+            </button>
+          }
+        />
+      )}
+
+      {confirming && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="del-title" data-testid="delete-confirm" className="w-full max-w-sm rounded-2xl bg-white border border-indigo-200 p-6 shadow-2xl">
+            <h3 id="del-title" className="text-lg font-black text-gray-900 mb-5">{L('Bu kupon silinsin mi?', 'Delete this coupon?')}</h3>
+            <div className="flex gap-2">
+              <button type="button" data-testid="delete-cancel" disabled={deleting} onClick={() => setConfirming(null)} className="w-full py-3 rounded-xl border-2 border-indigo-900 text-indigo-900 font-bold bg-white">{L('Vazgeç', 'Cancel')}</button>
+              <button type="button" data-testid="delete-confirm-yes" disabled={deleting} onClick={confirmDelete} className="w-full py-3 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700 disabled:opacity-60">{deleting ? L('Siliniyor…', 'Deleting…') : L('Sil', 'Delete')}</button>
+            </div>
+          </div>
         </div>
       )}
     </div>

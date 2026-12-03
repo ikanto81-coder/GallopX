@@ -31,6 +31,9 @@ export const unitPriceFor = (bt: BetType, hippodromeId?: string) =>
 export const STANDARD_BETS: BetType[] = ['ganyan', 'plase', 'ikili', 'sirali_ikili', 'plase_ikili', 'uclu', 'cifte'];
 export const PREMIUM_ONLY_BETS: BetType[] = ['tabela', 'sirali_besli', 'g3', 'g4', 'g5', 'g6', 'g7'];
 export const PROB_LABEL_TR = 'Olasılık tahminidir, garanti değildir';
+export const PROB_LABEL_EN = 'Probability estimate, not a guarantee';
+/** English bet-type names (display only; ids unchanged). */
+const BET_NAME_EN: Record<string, string> = { ganyan: 'Win', plase: 'Place', ikili: 'Quinella', sirali_ikili: 'Exacta', plase_ikili: 'Place Quinella', uclu: 'Trifecta', tabela: 'Superfecta (Tabela)', sirali_besli: 'Super High Five', cifte: 'Daily Double', g3: 'Pick 3', g4: 'Pick 4', g5: 'Pick 5', g6: 'Pick 6 (Altılı)', g7: 'Pick 7' };
 
 export function createRng(seed: number): () => number {
   let s = seed >>> 0 || 1;
@@ -297,28 +300,35 @@ export const LOW_PROB_NOTE_TR = 'En olası sıralama bile tam bu sırayla gelme 
  * (Bahisler page): a single-race type needs at least as many runners as the positions it predicts
  * (Plase İkili needs ≥3, Tabela ≥4); a multi-leg type needs that many consecutive races at the same
  * hippodrome after (and including) the chosen one. */
-export function betUnavailableReason(bt: BetType, fieldSize: number, legsAvailable: number): string | null {
-  const s = BET_SPECS[bt]; if (!s) return 'Bilinmeyen bahis türü';
-  if (s.legs > 1) return legsAvailable >= s.legs ? null : `Seçili koşudan itibaren ${s.legs} ardışık koşu gerekir (${legsAvailable} var)`;
-  if (fieldSize <= 0) return 'Önce bir koşu seçin';
+export function betUnavailableReason(bt: BetType, fieldSize: number, legsAvailable: number, lang: string = 'tr'): string | null {
+  const en = lang !== 'tr';
+  const s = BET_SPECS[bt]; if (!s) return en ? 'Unknown bet type' : 'Bilinmeyen bahis türü';
+  if (s.legs > 1) return legsAvailable >= s.legs ? null : en ? `${s.legs} consecutive races are needed from the selected race (${legsAvailable} available)` : `Seçili koşudan itibaren ${s.legs} ardışık koşu gerekir (${legsAvailable} var)`;
+  if (fieldSize <= 0) return en ? 'Select a race first' : 'Önce bir koşu seçin';
   const need = bt === 'plase_ikili' ? 3 : bt === 'ikili' ? 2 : bt === 'plase' ? 2 : Math.max(1, s.positions);
-  return fieldSize >= need ? null : `Bu koşuda en az ${need} at gerekir (${fieldSize} at var)`;
+  return fieldSize >= need ? null : en ? `At least ${need} horses are needed in this race (${fieldSize} runners)` : `Bu koşuda en az ${need} at gerekir (${fieldSize} at var)`;
 }
 export function betAvailable(bt: BetType, fieldSize: number, legsAvailable: number): boolean { return betUnavailableReason(bt, fieldSize, legsAvailable) === null; }
 export const betAllowedForTier = (bt: BetType, premium: boolean) => premium || STANDARD_BETS.includes(bt);
 /** Suggestion text (no guarantee language). */
 const pctTr = (p: number) => (p * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
-export const altSuggestionText = (bt: BetType, prob: number, currentProb?: number | null) => `${BET_SPECS[bt].tr} oynarsanız isabet olasılığı %${pctTr(prob)} olabilir${currentProb != null && Number.isFinite(currentProb) ? ` (şu anki kupon %${pctTr(currentProb)})` : ''}`;
+const pctEn = (p: number) => (p * 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
+export const altSuggestionText = (bt: BetType, prob: number, currentProb?: number | null, lang: string = 'tr') => {
+  const cur = currentProb != null && Number.isFinite(currentProb);
+  if (lang !== 'tr') return `If you play ${BET_NAME_EN[bt] || BET_SPECS[bt].tr}, the hit probability could be ${pctEn(prob)}%${cur ? ` (current coupon ${pctEn(currentProb as number)}%)` : ''}`;
+  return `${BET_SPECS[bt].tr} oynarsanız isabet olasılığı %${pctTr(prob)} olabilir${cur ? ` (şu anki kupon %${pctTr(currentProb as number)})` : ''}`;
+};
 /**
  * Why the "Yapay zeka …" auto-pick cannot fill this bet type right now (null = it can).
  * Same rules as the bet-type buttons (consecutive races / field size), plus the AI ranking itself.
  * The UI disables the AI button and shows this text instead of silently doing nothing.
  */
-export function aiPickUnavailableReason(bt: BetType, rankedIdsPerLeg: string[][], fieldSize: number, legsAvailable: number): string | null {
-  const spec = BET_SPECS[bt]; if (!spec) return 'Bilinmeyen bahis türü';
-  const base = betUnavailableReason(bt, fieldSize, legsAvailable);
-  if (base) return spec.legs > 1 ? `${base}. Daha erken bir koşu seçin.` : base;
-  return autoPickCoupon(bt, rankedIdsPerLeg) ? null : 'Yapay zeka sıralaması için yeterli at verisi yok.';
+export function aiPickUnavailableReason(bt: BetType, rankedIdsPerLeg: string[][], fieldSize: number, legsAvailable: number, lang: string = 'tr'): string | null {
+  const en = lang !== 'tr';
+  const spec = BET_SPECS[bt]; if (!spec) return en ? 'Unknown bet type' : 'Bilinmeyen bahis türü';
+  const base = betUnavailableReason(bt, fieldSize, legsAvailable, lang);
+  if (base) return spec.legs > 1 ? (en ? `${base}. Pick an earlier race.` : `${base}. Daha erken bir koşu seçin.`) : base;
+  return autoPickCoupon(bt, rankedIdsPerLeg) ? null : en ? 'Not enough horse data for the AI ranking.' : 'Yapay zeka sıralaması için yeterli at verisi yok.';
 }
 /** Bet types that can be played in the selected race (enough runners / consecutive races), in TJK order. */
 export function availableBetTypes(fieldSize: number, legsAvailable: number): BetType[] {

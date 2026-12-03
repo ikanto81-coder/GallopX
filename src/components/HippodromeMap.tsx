@@ -1,3 +1,5 @@
+import { useLanguage } from '../context/LanguageContext';
+import { raceNameL, hippodromeL } from '../i18n/values';
 import React, { useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -40,6 +42,7 @@ interface HippodromeMapProps {
 }
 
 export function HippodromeMap({ tracks, selectedRace, races, onClose, onSelectTrack }: HippodromeMapProps) {
+  const { language, L } = useLanguage();
   const [selectedTrack, setSelectedTrack] = useState<any | null>(null);
 
   // We can assume the latest fetched track is the one associated with the selectedRace or latest time
@@ -53,7 +56,7 @@ export function HippodromeMap({ tracks, selectedRace, races, onClose, onSelectTr
           className="absolute top-4 left-4 z-[1000] bg-white/90 backdrop-blur text-gray-800 hover:bg-white p-2 md:px-4 md:py-2 rounded-xl shadow-lg border border-gray-200 font-bold text-sm flex items-center gap-2 transition-all hover:scale-105"
         >
           <ArrowLeft size={18} />
-          <span className="hidden md:inline">Geri Dön</span>
+          <span className="hidden md:inline">{L('Geri Dön', 'Back')}</span>
         </button>
       )}
       <MapContainer 
@@ -80,16 +83,16 @@ export function HippodromeMap({ tracks, selectedRace, races, onClose, onSelectTr
             >
               <Popup>
                 <div className="p-1">
-                  <h3 className="font-bold text-gray-900 mb-1 leading-tight">{track.name}</h3>
+                  <h3 className="font-bold text-gray-900 mb-1 leading-tight">{hippodromeL(track.name, language)}</h3>
                   <p className="text-xs text-gray-600 font-medium mb-1">{track.city}, {track.country}</p>
                   {isLatest && (
                     <span className="inline-block mt-1 bg-violet-100 text-violet-700 text-[10px] font-bold px-2 py-0.5 rounded">
-                      Son Veri Çekilen Hipodrom
+                      {L('Son Veri Çekilen Hipodrom', 'Latest data racecourse')}
                     </span>
                   )}
                   {onSelectTrack && (
                     <div className="mt-3 flex flex-col gap-1 max-h-40 overflow-y-auto pr-1">
-                      <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Koşular ({races.filter(r => r.hippodromeId === track.id).length})</div>
+                      <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">{L('Koşular', 'Races')} ({races.filter(r => r.hippodromeId === track.id).length})</div>
                       {races.filter(r => r.hippodromeId === track.id).map(race => (
                         <button
                           key={race.id}
@@ -99,12 +102,12 @@ export function HippodromeMap({ tracks, selectedRace, races, onClose, onSelectTr
                           }}
                           className="w-full text-left bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white transition-colors text-[11px] py-1.5 px-2 rounded-md font-bold flex items-center justify-between"
                         >
-                          <span className="truncate mr-2">{race.name}</span>
+                          <span className="truncate mr-2">{raceNameL(race.name, language)}</span>
                           <span className="shrink-0 opacity-70">{new Date(race.datetime).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", hour: '2-digit', minute:'2-digit'})}</span>
                         </button>
                       ))}
                       {races.filter(r => r.hippodromeId === track.id).length === 0 && (
-                        <div className="text-[10px] text-gray-500 italic p-1">Henüz koşu tanımlanmamış.</div>
+                        <div className="text-[10px] text-gray-500 italic p-1">{L('Henüz koşu tanımlanmamış.', 'No races defined yet.')}</div>
                       )}
                     </div>
                   )}
@@ -116,12 +119,12 @@ export function HippodromeMap({ tracks, selectedRace, races, onClose, onSelectTr
       </MapContainer>
       
       <div className="absolute bottom-4 left-4 right-4 md:right-auto md:w-80 bg-white/90 backdrop-blur rounded-2xl p-4 shadow-xl border border-white/50 z-[1000] pointer-events-none">
-         <h4 className="font-bold text-gray-900 text-sm mb-2">Harita Bilgisi</h4>
+         <h4 className="font-bold text-gray-900 text-sm mb-2">{L('Harita Bilgisi', 'Map info')}</h4>
          <div className="flex items-center gap-2 mb-1 text-xs font-medium text-gray-600">
-            <span className="w-3 h-3 rounded-full bg-violet-600 shrink-0 shadow-sm shadow-violet-200" /> Aktif Yarış / Son Çekilen
+            <span className="w-3 h-3 rounded-full bg-violet-600 shrink-0 shadow-sm shadow-violet-200" /> {L('Aktif Yarış / Son Çekilen', 'Active race / latest')}
          </div>
          <div className="flex items-center gap-2 text-xs font-medium text-gray-600">
-            <span className="w-3 h-3 rounded-full bg-red-500 shrink-0 shadow-sm shadow-red-200" /> Klasik Hipodrom
+            <span className="w-3 h-3 rounded-full bg-red-500 shrink-0 shadow-sm shadow-red-200" /> {L('Klasik Hipodrom', 'Regular racecourse')}
          </div>
       </div>
     </div>

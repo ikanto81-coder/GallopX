@@ -33,6 +33,8 @@ export interface Horse {
   id: string;
   name: string;
   age: number;
+  /** TJK age / sex / colour cell, e.g. "2y k a" */
+  ageStr?: string;
   jockey: string;
   trainer: string;
   weight: number; // in kg

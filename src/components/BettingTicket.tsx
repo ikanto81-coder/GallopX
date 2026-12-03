@@ -6,11 +6,15 @@ import { Ticket, Coins, Check, AlertCircle, Bot, TrendingUp, RefreshCw, Trophy, 
 import { Horse, Jockey, Race } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { SimulationLegalNotice } from './SimulationLegalNotice';
-import { CouponProbability, requestCouponProb, errTr, pct as probPct, LABEL as PROB_LABEL } from './CouponProbability';
+import { SimulationTicketCard } from './SimulationTicketCard';
+import { legLabel, probDetailText, pctText, type StoredResult, type TicketCardView } from '../lib/ticket-view';
+import { betName, betDesc, raceNameL } from '../i18n/values';
+import { CouponProbability, requestCouponProb, errTr, labelL } from './CouponProbability';
 import { saveCoupon, betTypeForLegs } from '../lib/coupon-store';
 import { saveTicketLocal } from '../lib/saved-ticket';
+import { upperL } from '../lib/locale-case';
 import { db, auth } from '../lib/firebase';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import {
   scoreField,
   estimateCouponWinPercent,
@@ -43,7 +47,8 @@ function horseOdds(h?: Horse): number | null {
 }
 
 export function BettingTicketSimulation({ horses, liveWeather, jockeys, selectedRace, recentResults, races, allHorses }: Props) {
-  const { t, language } = useLanguage();
+  const { t, language, L } = useLanguage();
+  const bn = (id: string, trFallback: string) => betName(id, language, trFallback);
   const [loginPrompt, setLoginPrompt] = useState(false);
 
   /**
@@ -111,6 +116,8 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   const [betAmount, setBetAmount] = useState<number>(1);
   /** MC coupon hit probability for the simulated ticket (server, tier rules) */
   const [ticketProb, setTicketProb] = useState<any>(null);
+  /** Serial number and time of the simulation shown in the popup (fixed per run, saved with the coupon). */
+  const [simMeta, setSimMeta] = useState<{ serial: string; at: string }>({ serial: '', at: '' });
   /** Increments per simulation; late answers from an earlier run are dropped. */
   const runRef = useRef(0);
   /** Ordered single-race bets (sıralı ikili/üçlü, tabela, sıralı beşli): position slots chosen in the probability panel above. */
@@ -146,10 +153,10 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   /** Same availability rules as the bet-type buttons: the AI button is disabled with a visible reason instead of silently doing nothing. */
   const fieldSize = legRaces[0]?.horses?.length || 0;
   const legsAvail = legRaces.filter((l) => l.race).length;
-  const btReason = (id: BetType) => betUnavailableReason(id, fieldSize, legsAvail);
+  const btReason = (id: BetType) => betUnavailableReason(id, fieldSize, legsAvail, language);
   const aiReason: string | null = betFormat === 'fixed-odds'
-    ? (aiAnalyzedHorses.length ? null : 'Önce bir koşu seçin')
-    : aiPickUnavailableReason(bt, rankedIdsPerLeg, fieldSize, legsAvail);
+    ? (aiAnalyzedHorses.length ? null : L('Önce bir koşu seçin', 'Select a race first'))
+    : aiPickUnavailableReason(bt, rankedIdsPerLeg, fieldSize, legsAvail, language);
   const [aiNote, setAiNote] = useState<string | null>(null);
 
   /** Probability panel → ticket: AI picks, collider transfers and manual taps above land on this ticket too. */
@@ -197,7 +204,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
     } else {
       const sel = autoPickCoupon(bt, rankedIdsPerLeg);
       if (!sel) {
-        setAiNote(aiReason || 'Bu bahis için yeterli at veya ardışık koşu yok.');
+        setAiNote(aiReason || L('Bu bahis için yeterli at veya ardışık koşu yok.', 'Not enough horses or consecutive races for this bet.'));
         setApplySel(null);
         setSelectedHorses(emptyTicket());
         setShowSimulatedTicket(false);
@@ -210,7 +217,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
       if (spec.ordered) setOrdSel(sel.map((x) => x.slice())); // visible on the ticket at once (panel sync confirms it)
       setApplySel(sel);
     }
-    setAiNote('Yapay zeka seçimi kupona yazıldı. Şimdi “Kuponu Simüle Et”e basın.');
+    setAiNote(L('Yapay zeka seçimi kupona yazıldı. Şimdi “Kuponu Simüle Et”e basın.', 'The AI pick was written to the coupon. Now press “Simulate Ticket”.'));
   };
 
   const clearTicket = () => {
@@ -259,6 +266,18 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
   useEffect(() => { if (playable.length && !playable.includes(bt)) setBt('ganyan'); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playable.join(',')]);
 
+  /** Plain-JSON snapshot of the displayed result (no undefined: Firestore rejects it). */
+  const buildStoredResult = (): StoredResult => ({
+    v: 1,
+    at: simMeta.at || new Date().toISOString(),
+    serial: simMeta.serial,
+    betType: String(ticketProb?.betType || (betFormat === 'pari-mutuel' ? bt : 'ganyan')),
+    ordered: isOrdered,
+    legs: ticketLegs.map((l) => ({ i: l.leg, horseName: l.horseName })),
+    prob: ticketProb?.ok ? { prob: Number(ticketProb.prob), ciLow: Number(ticketProb.ciLow), ciHigh: Number(ticketProb.ciHigh), sims: Number(ticketProb.sims) } : null,
+    maxWin: isOrdered ? null : potentialWin,
+  });
+
   const saveTicketToFirebase = async () => {
     if (!auth.currentUser) {
       setLoginPrompt(true);
@@ -269,6 +288,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
       setLoginPrompt(false);
       const selections = isOrdered && ordSel ? ordSel.map((x) => x.slice()) : activeHorses.map((x) => x.slice()).filter((x) => x.length);
       const raceIds = (isOrdered ? [legRaces[0]?.race?.id] : selections.map((_, i) => legRaces[i]?.race?.id)).filter(Boolean) as string[];
+      const cloudRef = doc(collection(db, 'saved_tickets'));
       const payload = {
         amount: betAmount,
         cost: totalCost,
@@ -282,10 +302,13 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         odds: combinedOdds,
         userId: auth.currentUser.uid,
         createdAt: new Date().toISOString(),
+        /** What the result card showed when it was saved — the saved-coupon view shows exactly this, nothing is recalculated. */
+        result: buildStoredResult(),
       };
-      saveTicketLocal(payload);
+      // Same id locally and in the cloud so one coupon is one entry (and one delete removes both).
+      saveTicketLocal({ ...payload, id: cloudRef.id });
       try {
-        await addDoc(collection(db, 'saved_tickets'), {
+        await setDoc(cloudRef, {
           ...payload,
           createdAt: serverTimestamp(),
         });
@@ -352,6 +375,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
     setShowSimulatedTicket(false);
     setSaveSuccess(false);
     setIsPlaying(true);
+    setSimMeta({ serial: upperL(Math.random().toString(36).substring(2, 10), language), at: new Date().toISOString() });
     setSimulatedWinPercent(liveWinPercent);
     setTicketProb(null);
     // Kupon isabet olasılığı (Monte Carlo, sunucu; paket kuralları geçerli)
@@ -375,7 +399,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         raceIds = [legRaces[0]?.race?.id].filter(Boolean) as string[];
         selections = [used[0].x];
       } else if (spec.ordered) {
-        if (!ordReady) { if (run === runRef.current) setTicketProb({ ok: false, message: 'Sıraları yukarıdaki kupon isabet olasılığı bölümünde seçin.' }); return; }
+        if (!ordReady) { if (run === runRef.current) setTicketProb({ ok: false, message: L('Sıraları yukarıdaki kupon isabet olasılığı bölümünde seçin.', 'Choose the positions in the coupon hit probability section above.') }); return; }
         betType = bt;
         raceIds = [legRaces[0]?.race?.id].filter(Boolean) as string[];
         selections = ordSel!.map((x) => x.slice());
@@ -384,12 +408,12 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         raceIds = used.map((l) => legRaces[l.i]?.race?.id).filter(Boolean) as string[];
         selections = used.map((l) => l.x);
       }
-      if (!betType || (spec.ordered && betFormat === 'pari-mutuel' ? raceIds.length !== 1 : raceIds.length !== selections.length)) { if (run === runRef.current) setTicketProb({ ok: false, message: 'Ayaklar seçili koşudan itibaren ardışık olmalı.' }); return; }
+      if (!betType || (spec.ordered && betFormat === 'pari-mutuel' ? raceIds.length !== 1 : raceIds.length !== selections.length)) { if (run === runRef.current) setTicketProb({ ok: false, message: L('Ayaklar seçili koşudan itibaren ardışık olmalı.', 'Legs must be consecutive starting from the selected race.') }); return; }
       const body = { betType, raceIds, selections };
       const j = await requestCouponProb(body);
       if (run !== runRef.current) return; // a newer simulation or a reset happened meanwhile
       if (j.ok) saveCoupon(body);
-      setTicketProb(j.ok ? j : { ok: false, message: errTr(j.error) });
+      setTicketProb(j.ok ? j : { ok: false, message: errTr(j.error, language) });
     })();
 
     setTimeout(() => {
@@ -401,7 +425,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
 
   // Generate legs for the ticket
   const nameOf = (id: string) => legRaces[0]?.horses.find(h => h.id === id)?.name || t('ticket.unknown');
-  const ticketLegs = isOrdered ? (ordSel || []).map((slot, i) => (slot.length ? { leg: i + 1, label: `${i + 1}. Sıra`, horseName: slot.map(nameOf).join(', ') } : null)).filter(Boolean) as { leg: number; label: string; horseName: string }[] : activeHorses.map((leg, index) => {
+  const ticketLegs = isOrdered ? (ordSel || []).map((slot, i) => (slot.length ? { leg: i + 1, label: legLabel(i + 1, true, language, ''), horseName: slot.map(nameOf).join(', ') } : null)).filter(Boolean) as { leg: number; label: string; horseName: string }[] : activeHorses.map((leg, index) => {
     if (leg.length === 0) return null;
     const selectedNames = leg.map(id => {
       const horse = legRaces[index]?.horses.find(h => h.id === id);
@@ -410,10 +434,21 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
     
     return {
       leg: index + 1,
-      label: `${index + 1}. ${t('ticket.leg')}`,
+      label: legLabel(index + 1, false, language, t('ticket.leg')),
       horseName: selectedNames
     };
   }).filter(Boolean) as { leg: number; label: string; horseName: string }[];
+
+  const cardBetId = String(ticketProb?.betType || (betFormat === 'pari-mutuel' ? bt : 'ganyan'));
+  const cardView: TicketCardView = {
+    dateText: new Date(simMeta.at || Date.now()).toLocaleDateString(language === 'tr' ? 'tr-TR' : language === 'en' ? 'en-GB' : 'es-ES'),
+    serial: simMeta.serial || '—',
+    betLine: betFormat === 'pari-mutuel' ? bn(spec.id, spec.tr) : getBetType(validLegCount),
+    legs: ticketLegs.map((l) => ({ key: l.leg, label: l.label, horseName: l.horseName })),
+    probValue: ticketProb == null ? '…' : ticketProb.ok ? `%${pctText(ticketProb.prob)}` : '—',
+    probDetail: ticketProb?.ok ? probDetailText(ticketProb, cardBetId, language) : ticketProb?.message || '',
+    maxWin: isOrdered ? '—' : `${potentialWin} TL`,
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -438,7 +473,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
             {t('ticket.title')}
           </h3>
           <p className="text-sm font-medium text-amber-700/80 mt-1">{t('ticket.subtitle')}</p>
-          <p data-testid="ticket-sync-help" className="text-xs font-bold text-indigo-900 mt-1">Adım 2 · Yukarıdaki seçimler buraya otomatik gelir; burada da seçebilirsiniz.</p>
+          <p data-testid="ticket-sync-help" className="text-xs font-bold text-indigo-900 mt-1">{L('Adım 2 · Yukarıdaki seçimler buraya otomatik gelir; burada da seçebilirsiniz.', 'Step 2 · The selections above arrive here automatically; you can also choose here.')}</p>
         </div>
         <button 
           data-testid="ticket-ai"
@@ -454,11 +489,11 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
       </div>
 
       <div data-testid="ticket-all-bets" className="mb-4 relative z-10 rounded-2xl border border-indigo-200 bg-white/70 p-3">
-        <div className="text-xs font-black text-indigo-900 mb-2">Yapay zeka bahis · bahis türü seçin, atlar ve sıraları hemen kupona yazılır{playable.length < Object.keys(BET_SPECS).length ? ` (bu koşuda oynanamayan ${Object.keys(BET_SPECS).length - playable.length} tür gizli)` : ''}</div>
+        <div className="text-xs font-black text-indigo-900 mb-2">{L('Yapay zeka bahis · bahis türü seçin, atlar ve sıraları hemen kupona yazılır', 'AI bet · choose a bet type; horses and positions are written to the coupon at once')}{playable.length < Object.keys(BET_SPECS).length ? L(` (bu koşuda oynanamayan ${Object.keys(BET_SPECS).length - playable.length} tür gizli)`, ` (${Object.keys(BET_SPECS).length - playable.length} types not playable in this race are hidden)`) : ''}</div>
         <div className="flex flex-wrap gap-1.5">
           {Object.values(BET_SPECS).filter((b) => playable.includes(b.id) || b.id === bt).map((b) => (
-            <button key={b.id} data-testid={`ticket-bt-${b.id}`} title={btReason(b.id) || b.desc} onClick={(e) => { pinScroll(e.currentTarget); if (b.id === bt) { if (!canSimulate && !aiReason) handleAIPick(); } else setBt(b.id); }} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${bt === b.id ? 'bg-indigo-600 text-white border-indigo-700' : btReason(b.id) ? 'bg-slate-200 text-slate-700 border-slate-400 border-dashed' : 'bg-indigo-50 text-indigo-800 border-indigo-100 hover:bg-indigo-100'}`}>
-              {b.tr} · {b.unitTL.toLocaleString('tr-TR')} TL{PREMIUM_ONLY_BETS.includes(b.id) ? ' (Premium)' : ''}{btReason(b.id) ? ' ⦸' : ''}
+            <button key={b.id} data-testid={`ticket-bt-${b.id}`} title={btReason(b.id) || betDesc(b.id, language, b.desc)} onClick={(e) => { pinScroll(e.currentTarget); if (b.id === bt) { if (!canSimulate && !aiReason) handleAIPick(); } else setBt(b.id); }} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${bt === b.id ? 'bg-indigo-600 text-white border-indigo-700' : btReason(b.id) ? 'bg-slate-200 text-slate-700 border-slate-400 border-dashed' : 'bg-indigo-50 text-indigo-800 border-indigo-100 hover:bg-indigo-100'}`}>
+              {bn(b.id, b.tr)} · {b.unitTL.toLocaleString(language === 'tr' ? 'tr-TR' : 'en-US')} TL{PREMIUM_ONLY_BETS.includes(b.id) ? ' (Premium)' : ''}{btReason(b.id) ? ' ⦸' : ''}
             </button>
           ))}
         </div>
@@ -468,14 +503,14 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
       {betFormat === 'pari-mutuel' && (
         <div data-testid="ticket-status" className="mb-4 relative z-10 min-h-[3.25rem] flex items-center" aria-live="polite">
           {aiReason ? (
-            <div data-testid="ticket-ai-reason" className="w-full rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-900">{spec.tr}: Yapay zeka seçimi şu an yapılamıyor — {aiReason}</div>
+            <div data-testid="ticket-ai-reason" className="w-full rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-900">{bn(spec.id, spec.tr)}: {L('Yapay zeka seçimi şu an yapılamıyor', 'The AI pick is not available right now')} — {aiReason}</div>
           ) : ticketLegs.length > 0 ? (
             <div data-testid="ticket-pick-summary" className="w-full rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
-              <span className="font-black">{spec.tr} · seçilen atlar:</span>{' '}
+              <span className="font-black">{bn(spec.id, spec.tr)} · {L('seçilen atlar', 'selected horses')}:</span>{' '}
               {ticketLegs.map((l, i) => <span key={l.leg} className="font-bold">{i > 0 ? (isOrdered ? ' → ' : ' · ') : ''}{(isOrdered || spec.legs > 1) ? `${l.label}: ` : ''}{l.horseName}</span>)}
             </div>
           ) : (
-            <div data-testid="ticket-pick-empty" className="w-full rounded-xl border border-dashed border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900">{spec.tr}: atlar seçilince burada sırasıyla görünür.</div>
+            <div data-testid="ticket-pick-empty" className="w-full rounded-xl border border-dashed border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900">{bn(spec.id, spec.tr)}: {L('atlar seçilince burada sırasıyla görünür.', 'the horses appear here in order once selected.')}</div>
           )}
         </div>
       )}
@@ -506,13 +541,13 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         </div>
         {isOrdered && (
           <div data-testid="ticket-ordered" className="mb-3 rounded-xl border-2 border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900">
-            <div className="font-black mb-1">{spec.tr}: sıralar</div>
+            <div className="font-black mb-1">{bn(spec.id, spec.tr)}: {L('sıralar', 'positions')}</div>
             {ordReady ? (
               <ol className="list-none space-y-0.5">
                 {ticketLegs.map((l) => <li key={l.leg} className="font-bold"><span className="text-indigo-700">{l.label}:</span> {l.horseName}</li>)}
               </ol>
             ) : (
-              <div className="text-xs font-medium text-indigo-800">Yukarıdaki bölümde her sıra için at seçin ya da “{aiPickLabel(bt, 'tr')}” butonuna basın; sonra “Kuponu Simüle Et”.</div>
+              <div className="text-xs font-medium text-indigo-800">{L('Yukarıdaki bölümde her sıra için at seçin ya da', 'In the section above choose a horse for every position or press')} “{aiPickLabel(bt, language)}” {L('butonuna basın; sonra', 'then')} “{t('ticket.simBtn')}”.</div>
             )}
           </div>
         )}
@@ -539,7 +574,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
                 <div className="flex-1 w-full relative">
                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
                      {legRaces[index]?.race && (
-                       <div className="col-span-full text-[11px] font-bold text-indigo-500 truncate">{legRaces[index].race!.name}</div>
+                       <div className="col-span-full text-[11px] font-bold text-indigo-500 truncate">{raceNameL(legRaces[index].race!.name, language)}</div>
                      )}
                      {legItems.map(item => {
                        const isSelected = legSelections.includes(item.horse.id);
@@ -637,94 +672,47 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
         </button>
         {!canSimulate && !isPlaying && (
           <p data-testid="ticket-sim-hint" className="w-full lg:w-auto text-xs font-bold text-slate-700 text-center">
-            {isOrdered ? 'Önce sıraları seçin (Yapay zeka butonu doldurur).' : 'Önce en az bir at seçin ya da Yapay zeka butonuna basın.'}
+            {isOrdered ? L('Önce sıraları seçin (Yapay zeka butonu doldurur).', 'Choose the positions first (the AI button fills them).') : L('Önce en az bir at seçin ya da Yapay zeka butonuna basın.', 'Select at least one horse first, or press the AI button.')}
           </p>
         )}
       </div>
       
       {showSimulatedTicket && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden relative pb-6 border border-indigo-200 max-h-[90vh] flex flex-col">
-            <div className="overflow-y-auto w-full">
-              <div className="bg-amber-50 p-6 border-b-2 border-dashed border-indigo-300 relative text-center">
-                <div className="font-mono font-black text-indigo-900 text-xl tracking-widest border-b border-indigo-200 pb-2 mb-2 inline-block">{t('ticket.simTitle')}</div>
-                <div className="mb-3 text-left">
-                  <SimulationLegalNotice variant="inline" className="bg-slate-900 text-[11px]" />
-                </div>
-                <div className="text-base font-mono font-black text-indigo-900 mb-1">{t('ticket.date')}: {new Date().toLocaleDateString(language === 'tr' ? 'tr-TR' : language === 'en' ? 'en-US' : 'es-ES')}</div>
-                <div className="text-base font-mono font-black text-indigo-900 mb-4">{t('ticket.serialNo')}: {Math.random().toString(36).substring(2, 10).toUpperCase()}</div>
-                
-                <div className="bg-white/90 rounded-xl p-4 text-left border border-indigo-200 shadow-sm">
-                  <div className="font-black text-indigo-900 mb-3 border-b border-indigo-200 pb-2 text-base uppercase tracking-wide">{t('ticket.betType')}: {betFormat === 'pari-mutuel' ? spec.tr : getBetType(validLegCount)}</div>
-                  {ticketLegs.map(leg => (
-                    <div key={leg.leg} className="flex justify-between items-center py-2.5 border-b border-indigo-100 last:border-0 font-mono text-base">
-                      <span className="font-black text-indigo-900 shrink-0">{leg.label}</span>
-                      <span className="font-black text-indigo-700 text-right text-sm ml-4 leading-tight">{leg.horseName}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              
-              <div className="p-6 bg-white text-center pb-8 relative shrink-0">
-                <div className="flex justify-between items-center bg-indigo-50 rounded-xl p-4 border border-indigo-100 mb-6 shadow-inner">
-                  <div className="text-left">
-                    <div className="text-sm font-black text-indigo-900 uppercase tracking-wider mb-1">Kupon isabet olasılığı</div>
-                    <div data-testid="ticket-prob" className="text-3xl font-black text-emerald-600">{ticketProb == null ? '…' : ticketProb.ok ? `%${probPct(ticketProb.prob)}` : '—'}</div>
-                    <div className="text-[10px] font-medium text-gray-500 max-w-[11rem] leading-tight">{ticketProb?.ok ? `${ticketProb.betLabel} · ${ticketProb.sims.toLocaleString('tr-TR')} simülasyon · %95 aralık %${probPct(ticketProb.ciLow)}–%${probPct(ticketProb.ciHigh)}` : ticketProb?.message || ''}</div>
-                    <div className="text-[10px] font-bold text-amber-700">{PROB_LABEL}</div>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-sm font-black text-indigo-900 uppercase tracking-wider mb-1">{t('ticket.maxWin')}</div>
-                    <div className="text-xl font-black text-indigo-700">{isOrdered ? '—' : `${potentialWin} TL`}</div>
-                  </div>
-                </div>
-                
-                {loginPrompt && (
-                  <div className="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm font-medium">
-                    {t('auth.loginRequired')}
-                  </div>
-                )}
-
-                <div className="flex gap-2">
-                  <button 
-                    onClick={saveTicketToFirebase}
-                    disabled={isSaving || saveSuccess}
-                    className={`w-full py-3 rounded-xl font-bold transition shadow-md flex items-center justify-center gap-2 ${
-                       saveSuccess 
-                        ? 'bg-emerald-500 text-white' 
-                        : 'bg-white border-2 border-indigo-900 text-indigo-900 hover:bg-indigo-50'
-                    }`}
-                  >
-                    {saveSuccess ? (
-                      <><Check size={18} /> {t('ticket.saved')}</>
-                    ) : isSaving ? (
-                      <><RefreshCw size={18} className="animate-spin" /> {t('ticket.saving')}</>
-                    ) : (
-                      <><Save size={18} /> {t('ticket.save')}</>
-                    )}
-                  </button>
-                  <button 
-                    onClick={() => {
-                      setShowSimulatedTicket(false);
-                    }}
-                    className="w-full py-3 rounded-xl bg-indigo-900 text-white font-bold hover:bg-indigo-800 transition shadow-md shadow-indigo-900/20"
-                  >
-                    {t('ticket.close')}
-                  </button>
-                </div>
-              </div>
-              
-              {/* Ticket zig-zag borders at bottom */}
-              <div className="absolute bottom-0 left-0 right-0 h-4 w-full"
-                   style={{ 
-                     backgroundImage: 'radial-gradient(circle at 10px 16px, transparent 10px, #ffffff 11px)',
-                     backgroundSize: '20px 20px',
-                     backgroundPosition: '-10px -2px'
-                   }}>
-              </div>
+        <SimulationTicketCard
+          view={cardView}
+          notice={loginPrompt ? (
+            <div className="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm font-medium">
+              {t('auth.loginRequired')}
             </div>
-          </div>
-        </div>
+          ) : null}
+          actions={<>
+            <button
+              onClick={saveTicketToFirebase}
+              disabled={isSaving || saveSuccess}
+              className={`w-full py-3 rounded-xl font-bold transition shadow-md flex items-center justify-center gap-2 ${
+                saveSuccess
+                  ? 'bg-emerald-500 text-white'
+                  : 'bg-white border-2 border-indigo-900 text-indigo-900 hover:bg-indigo-50'
+              }`}
+            >
+              {saveSuccess ? (
+                <><Check size={18} /> {t('ticket.saved')}</>
+              ) : isSaving ? (
+                <><RefreshCw size={18} className="animate-spin" /> {t('ticket.saving')}</>
+              ) : (
+                <><Save size={18} /> {t('ticket.save')}</>
+              )}
+            </button>
+            <button
+              onClick={() => {
+                setShowSimulatedTicket(false);
+              }}
+              className="w-full py-3 rounded-xl bg-indigo-900 text-white font-bold hover:bg-indigo-800 transition shadow-md shadow-indigo-900/20"
+            >
+              {t('ticket.close')}
+            </button>
+          </>}
+        />
       )}
     </div>
     </div>
