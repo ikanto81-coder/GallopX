@@ -31,7 +31,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
       setPassword('');
       setInfo(null);
       // Keep / seed context authError (e.g. getRedirectResult) so user can see it
-      setError(authError);
+      setError(authError ? mapError({ code: authError, message: authError }) : null);
     }
   }, [open, initialMode, authError]);
 
@@ -52,6 +52,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'register' }
     if (code.includes('missing-password')) return t('auth.error.missingPassword');
     if (code.includes('popup-blocked')) return t('auth.error.popupBlocked');
     if (code.includes('popup-closed-by-user')) return t('auth.error.popupClosed');
+    if (code.includes('google-signin-failed')) return t('auth.error.googleFailed');
     if (code.includes('network-request-failed') || code.includes('network')) {
       return t('auth.error.network');
     }
