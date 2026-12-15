@@ -8,6 +8,7 @@ import React, {
   useRef,
 } from 'react';
 import { apiUrl, setAdminToken } from '../lib/api';
+import { toFriendlyGoogleError } from '../lib/google-auth-error';
 import {
   User,
   onAuthStateChanged,
@@ -64,27 +65,12 @@ const googleProvider = new GoogleAuthProvider();
 // Always show the normal Google account chooser; never pre-fill or hint any account (no login_hint / hd).
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-/** Clear TR message when Firebase authorizedDomains lacks this host. */
-const UNAUTHORIZED_DOMAIN_TR =
-  'Google ile giriş şu an bu adresten yapılamıyor. Lütfen https://gallopxapp.com üzerinden tekrar deneyin veya e-posta ile giriş yapın.';
-
 function firebaseErrorCode(err: unknown): string {
   if (err && typeof err === 'object' && 'code' in err) {
     return String((err as { code?: string }).code || '');
   }
   return '';
 }
-
-function mapGoogleAuthError(err: unknown): Error {
-  const code = firebaseErrorCode(err);
-  if (code.includes('unauthorized-domain')) {
-    const e = new Error(UNAUTHORIZED_DOMAIN_TR) as Error & { code?: string };
-    e.code = 'auth/unauthorized-domain';
-    return e;
-  }
-  return err instanceof Error ? err : new Error(String(err));
-}
-
 
 function expiresAtToIso(raw: unknown): string | null {
   if (raw == null || raw === '') return null;
@@ -289,9 +275,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       } catch (e) {
         if (cancelled) return;
-        console.error('getRedirectResult failed', e);
-        const mapped = mapGoogleAuthError(e);
-        setAuthError(mapped.message || UNAUTHORIZED_DOMAIN_TR);
+        const mapped = toFriendlyGoogleError(e, 'redirect');
+        setAuthError(mapped.code);
       }
     })();
     return () => {
@@ -431,8 +416,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
         return;
       } catch (err) {
-        const mapped = mapGoogleAuthError(err);
-        setAuthError(mapped.message);
+        const mapped = toFriendlyGoogleError(err, 'native');
+        if (mapped.code !== 'auth/popup-closed-by-user') setAuthError(mapped.code);
         throw mapped;
       }
     }
@@ -441,8 +426,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       const code = firebaseErrorCode(err);
       if (code.includes('unauthorized-domain')) {
-        const mapped = mapGoogleAuthError(err);
-        setAuthError(mapped.message);
+        const mapped = toFriendlyGoogleError(err, 'web');
+        setAuthError(mapped.code);
         throw mapped;
       }
       // Popup blocked → redirect flow; getRedirectResult completes on next app load.
@@ -452,13 +437,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await signInWithRedirect(auth, googleProvider);
           return;
         } catch (redirectErr) {
-          const mapped = mapGoogleAuthError(redirectErr);
-          setAuthError(mapped.message);
+          const mapped = toFriendlyGoogleError(redirectErr, 'redirect');
+          setAuthError(mapped.code);
           throw mapped;
         }
       }
-      const mapped = mapGoogleAuthError(err);
-      setAuthError(mapped.message);
+      const mapped = toFriendlyGoogleError(err, 'web');
+      if (mapped.code !== 'auth/popup-closed-by-user') setAuthError(mapped.code);
       throw mapped;
     }
   }, []);
