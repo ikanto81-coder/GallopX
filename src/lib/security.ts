@@ -22,7 +22,6 @@ const CSP_REPORT_ONLY = [
   "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.cloudfunctions.net https://*.google.com https://api.open-meteo.com https://*.polar.sh https://*.iyzipay.com wss://*.firebaseio.com",
   "frame-src 'self' https://www.paytr.com https://*.firebaseapp.com https://accounts.google.com https://*.google.com https://*.iyzipay.com https://*.polar.sh https://www.youtube.com https://www.youtube-nocookie.com",
   "worker-src 'self' blob:",
-  'upgrade-insecure-requests',
 ].join('; ');
 
 function isHttps(req: Request): boolean {

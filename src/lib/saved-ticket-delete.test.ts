@@ -44,3 +44,42 @@ describe('deleteSavedTicket', () => {
     expect(r).toEqual({ ok: false, error: 'not_signed_in' });
   });
 });
+
+describe('deleted coupon does not come back after a refresh (in-memory cloud + localStorage)', () => {
+  // Mirrors MyTickets: after a reload the list is merge(cloud query result, localStorage).
+  const merge = (remote: SavedTicket[], local: SavedTicket[]) => {
+    const seen = new Set<string>(); const out: SavedTicket[] = [];
+    for (const row of [...local, ...remote]) { const k = row.id || JSON.stringify([row.betType, row.raceIds, row.selections, row.createdAt]); if (seen.has(k)) continue; seen.add(k); out.push(row); }
+    return out;
+  };
+  const mk = () => {
+    const cloud = new Map<string, SavedTicket>(); let local: SavedTicket[] = [];
+    const a = base({ id: 'cloudA', selections: [['a']], betType: 'ganyan' });
+    const b = base({ id: 'cloudB', selections: [['b', 'c']] });
+    const l = base({ id: 'local-1', selections: [['z']], betType: 'ganyan', createdAt: '2026-11-01T00:00:00.000Z' });
+    cloud.set('cloudA', a); cloud.set('cloudB', b); local = [l];
+    return { cloud, get local() { return local; }, set local(v) { local = v; }, a, b, l };
+  };
+  it('cloud coupon: gone from cloud + local after delete and after reload', async () => {
+    const s = mk(); s.local = [s.a, s.l]; // a also cached on this device
+    const list = merge([...s.cloud.values()], s.local);
+    const r = await deleteSavedTicket(s.a, list, { signedIn: true, deleteCloud: async (id) => { s.cloud.delete(id); }, deleteLocal: (id) => { s.local = s.local.filter((x) => x.id !== id); } });
+    expect(r.ok).toBe(true);
+    const reloaded = merge([...s.cloud.values()], s.local);
+    expect(reloaded.map((x) => x.id).sort()).toEqual(['cloudB', 'local-1']);
+  });
+  it('local-only coupon (guest or signed-in): never in cloud, gone after reload', async () => {
+    const s = mk();
+    const list = merge([...s.cloud.values()], s.local);
+    const r = await deleteSavedTicket(s.l, list, { signedIn: true, deleteCloud: async (id) => { s.cloud.delete(id); }, deleteLocal: (id) => { s.local = s.local.filter((x) => x.id !== id); } });
+    expect(r.ok).toBe(true);
+    expect(merge([...s.cloud.values()], s.local).map((x) => x.id).sort()).toEqual(['cloudA', 'cloudB']);
+  });
+  it('cloud failure: coupon stays everywhere (no half-delete) and the user gets an error', async () => {
+    const s = mk();
+    const list = merge([...s.cloud.values()], s.local);
+    const r = await deleteSavedTicket(s.b, list, { signedIn: true, deleteCloud: async () => { throw new Error('offline'); }, deleteLocal: (id) => { s.local = s.local.filter((x) => x.id !== id); } });
+    expect(r.ok).toBe(false);
+    expect(merge([...s.cloud.values()], s.local).map((x) => x.id).sort()).toEqual(['cloudA', 'cloudB', 'local-1']);
+  });
+});
