@@ -2,6 +2,8 @@ import { useState, useMemo } from 'react';
 import { Horse, Jockey, Race } from '../types';
 import { Layers, Search } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import { ageSexColourL } from '../i18n/values';
+import { fmtPct } from '../lib/locale-case';
 
 export type BulletinDataSource = 'tjk-api' | 'tjk-html' | 'demo' | string;
 
@@ -15,7 +17,7 @@ interface Props {
 }
 
 export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse, dataSource = 'demo', sourceWarning }: Props) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
 
   const getFormaColor = (index: number) => {
     const colors = [
@@ -26,9 +28,10 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
     return colors[index % colors.length];
   };
 
-  const getAgeString = (age: number) => {
-    const genders = ['y a a', 'y d a', 'y k a'];
-    return `${age}${genders[age % 3]}`;
+  // TJK "Yaş" hücresi (örn. "2y k a"): gerçek veri varsa o gösterilir; EN'de kısaltmalar çevrilir ("2yo f ch").
+  const getAgeString = (horse: Horse) => {
+    if (horse.ageStr) return ageSexColourL(horse.ageStr, language);
+    return language === 'tr' ? `${horse.age}y` : `${horse.age}yo`;
   };
 
   const getRandomOwner = (id: string, name: string) => {
@@ -99,8 +102,8 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-sm text-left">
-          <thead className="bg-[#124d77] text-white font-bold text-xs uppercase shadow-inner block md:table-header-group">
+        <table className="w-full block md:table text-sm text-left">
+          <thead className="bg-[#124d77] text-white font-bold text-xs uppercase shadow-inner hidden md:table-header-group">
             <tr className="block md:table-row border-b md:border-none border-blue-800">
               <th className="px-3 py-3 text-center w-12 hidden md:table-cell">{t('bulletin.no')}</th>
               <th className="px-3 py-3 text-center hidden md:table-cell">{t('bulletin.forma')}</th>
@@ -119,7 +122,7 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
             {horses.map((horse, idx) => (
               <tr 
                 key={horse.id} 
-                className="hover:bg-indigo-50/50 transition-colors cursor-pointer block md:table-row py-2 md:py-0"
+                className="hover:bg-indigo-50/50 transition-colors cursor-pointer grid grid-cols-2 md:table-row py-2 md:py-0"
                 onClick={() => onNavigateToHorse(horse.id)}
               >
                 <td className="px-3 py-4 text-center font-black text-gray-600 md:table-cell hidden">
@@ -128,26 +131,26 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
                 <td className="px-3 py-4 md:flex justify-center items-center h-full hidden">
                   <div className={`w-8 h-8 rounded-full ${getFormaColor(idx)} border-2 border-white shadow-sm flex-shrink-0`}></div>
                 </td>
-                <td className="px-4 py-2 md:py-4 flex md:table-cell items-center justify-between">
+                <td className="px-4 py-2 md:py-4 flex md:table-cell items-center gap-2 col-span-2 md:col-span-1">
                   {/* Mobile header view */}
-                  <div className="md:hidden flex items-center gap-2 mb-1">
+                  <div className="md:hidden flex items-center gap-2 shrink-0">
                     <span className="font-black text-gray-600 text-xs bg-gray-100 px-1.5 py-0.5 rounded">{idx + 1}</span>
                     <div className={`w-4 h-4 rounded-full ${getFormaColor(idx)} border border-gray-300`}></div>
                   </div>
                   {/* Name value */}
                   <div>
-                    <span className="font-extrabold text-[#113a5d] text-base hover:text-indigo-600 truncate max-w-[150px] inline-block">{horse.name}</span>
+                    <span className="font-extrabold text-[#113a5d] text-base hover:text-indigo-600 truncate max-w-[240px] md:max-w-[150px] inline-block">{horse.name}</span>
                   </div>
                 </td>
                 <td className="px-4 py-1 md:py-4 md:table-cell text-gray-600 font-medium">
                   <span className="md:hidden text-xs text-gray-400 font-normal w-16 inline-block">{t('bulletin.age')}:</span>
-                  {getAgeString(horse.age)}
+                  <span className="whitespace-nowrap">{getAgeString(horse)}</span>
                 </td>
-                <td className="px-4 py-1 md:py-4 md:table-cell text-center font-bold text-gray-800">
+                <td className="px-4 py-1 md:py-4 md:table-cell text-left md:text-center font-bold text-gray-800">
                   <span className="md:hidden inline-block w-16 text-left text-xs text-gray-400 font-normal">{t('bulletin.weight')}:</span>
                   {horse.weight}
                 </td>
-                <td className="px-4 py-1 md:py-4 md:table-cell">
+                <td className="px-4 py-1 md:py-4 md:table-cell col-span-2 md:col-span-1">
                   <span className="md:hidden inline-block w-16 text-left text-xs text-gray-400 font-normal">{t('bulletin.jockey')}:</span>
                   <span className="font-bold text-indigo-700">{horse.jockey}</span>
                   {idx === 0 || idx === 3 ? <span className="ml-1 text-[10px] bg-red-100 text-red-700 px-1 rounded-sm uppercase font-bold">{t('bulletin.ap')}</span> : null}
@@ -158,19 +161,19 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
                 <td className="px-4 py-1 md:py-4 hidden sm:table-cell text-gray-600 truncate max-w-[120px]">
                   {horse.trainer}
                 </td>
-                <td className="px-4 py-1 md:py-4 font-mono font-medium text-gray-700 text-center md:table-cell text-[13px] tracking-tight whitespace-nowrap">
-                  <span className="md:hidden inline-block w-16 text-left text-xs font-sans text-gray-400 font-normal tracking-normal">{t('bulletin.last6')}:</span>
+                <td className="px-4 py-1 md:py-4 font-mono font-medium text-gray-700 text-left md:text-center md:table-cell text-[13px] tracking-tight whitespace-nowrap">
+                  <span className="md:hidden inline-block min-w-[4.5rem] mr-1 text-left text-xs font-sans text-gray-400 font-normal tracking-normal">{t('bulletin.last6')}:</span>
                   {getSon6(horse)}
                 </td>
-                <td className="px-4 py-2 md:py-4 text-center md:table-cell">
+                <td className="px-4 py-2 md:py-4 text-left md:text-center md:table-cell">
                   <span className="md:hidden inline-block w-16 text-left text-xs text-gray-400 font-normal">{t('bulletin.hk')}:</span>
                   <span className="bg-gray-100 text-gray-700 px-2 py-0.5 rounded-md font-bold text-xs ring-1 ring-gray-200">{getHK(horse)}</span>
                 </td>
-                <td className="px-4 py-2 md:py-4 text-center md:table-cell">
+                <td className="px-4 py-2 md:py-4 text-left md:text-center md:table-cell">
                   <span className="md:hidden inline-block w-16 text-left text-xs text-gray-400 font-normal">AGF:</span>
-                  <div className="flex flex-col items-center">
-                    <span className="bg-rose-100 text-rose-700 px-2 py-0.5 rounded-md font-black text-sm w-full md:w-auto shadow-sm tracking-tight inline-flex items-center justify-center gap-1">
-                      {horse.agf ? `%${horse.agf}` : t('bulletin.notDetermined')}
+                  <div className="inline-flex md:flex flex-col items-start md:items-center align-top">
+                    <span className="bg-rose-100 text-rose-700 px-2 py-0.5 rounded-md font-black text-sm md:w-auto shadow-sm tracking-tight inline-flex items-center justify-center gap-1">
+                      {horse.agf ? fmtPct(horse.agf, language) : t('bulletin.notDetermined')}
                     </span>
                     {horse.liveOdds && (
                       <span className="text-[10px] text-gray-500 font-bold mt-1">{t('bulletin.europe')}: {horse.liveOdds}</span>

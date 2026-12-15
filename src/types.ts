@@ -33,6 +33,8 @@ export interface Horse {
   id: string;
   name: string;
   age: number;
+  /** TJK age / sex / colour cell, e.g. "2y k a" */
+  ageStr?: string;
   jockey: string;
   trainer: string;
   weight: number; // in kg
@@ -47,6 +49,13 @@ export interface Horse {
   liveOdds?: number;
   /** TJK Son6 form string, e.g. "123451" */
   lastSix?: string;
+  /** TJK program number */
+  programNo?: number;
+  /** TJK start (gate) number — 'St' column */
+  gateNumber?: number;
+  /** 'DS' Tercihli Start */
+  preferredStart?: boolean;
+  scratched?: boolean;
 }
 
 export interface Trophy {
@@ -75,6 +84,10 @@ export interface RiskAnalysis {
   riskScore: number; // 0-100 (Higher = more risky/volatile)
   confidenceScore: number; // 0-100 (Higher = more confident in our analysis based on available data)
   rewardPotential: number; // 0-100 (Higher = better potential payout relative to risk)
+  /** true when the horse has no real past-race data (no TJK history, no Son6) — UI must show an empty state, not numbers. */
+  noData?: boolean;
+  dataSource?: 'history' | 'lastSix' | 'none';
+  runsCount?: number;
   explanation: RiskExplanation;
 }
 

@@ -1,6 +1,7 @@
 import { Crown, X, Sparkles } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { SubscriptionPlan } from '../types';
+import { GROWTH_MODE } from '../lib/features';
 
 interface Props {
   subscriptionPlan: SubscriptionPlan;
@@ -30,10 +31,10 @@ export function PremiumUpsellBanner({
           <div className="min-w-0">
             <p className="text-sm font-black text-gray-900 flex items-center gap-1.5">
               <Sparkles size={14} className="text-amber-500 shrink-0" />
-              {t('premium.upsell.title')}
+              {GROWTH_MODE ? t('growth.upsell.title') : t('premium.upsell.title')}
             </p>
             <p className="text-xs font-medium text-gray-600 mt-0.5 leading-relaxed">
-              {t('premium.upsell.desc')}
+              {GROWTH_MODE ? t('growth.upsell.desc') : t('premium.upsell.desc')}
             </p>
           </div>
         </div>
@@ -43,7 +44,7 @@ export function PremiumUpsellBanner({
             onClick={onOpenSubscription}
             className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black shadow-sm transition"
           >
-            {t('premium.upsell.cta')}
+            {GROWTH_MODE ? t('growth.upsell.cta') : t('premium.upsell.cta')}
           </button>
           <button
             type="button"

@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+# Fallback static file — production server rewrites Sitemap from APP_URL.
+Sitemap: __GALLOPX_APP_URL__/sitemap.xml

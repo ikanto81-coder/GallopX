@@ -6,6 +6,7 @@ import {
   scrapeDailyProgram,
   scrapeResults,
   agfFromProgram,
+  trackEnabled,
   hasUsableProgram,
   type DailyProgramResult,
   type ScrapedTrack,
@@ -19,6 +20,7 @@ import {
   TURKEY_RACES,
 } from '../data/internationalData.js';
 import { MVP_TURKEY_ONLY } from './features.js';
+import { SwrCache } from './swr-cache.js';
 
 /** Active static datasets — Turkey-only when MVP flag is on */
 const ACTIVE_HIPPODROMES = MVP_TURKEY_ONLY ? TURKEY_HIPPODROMES : HIPPODROMES;
@@ -55,7 +57,14 @@ export interface NormalizedHorse {
   liveOdds?: number;
   lastSix?: string;
   owner?: string;
+  /** TJK age / sex / colour cell, e.g. "2y k a" */
+  ageStr?: string;
   scratched?: boolean;
+  /** TJK program number (No) */
+  programNo?: number;
+  /** TJK start/gate (St) */
+  gateNumber?: number;
+  preferredStart?: boolean;
 }
 
 export interface NormalizedRace {
@@ -68,6 +77,7 @@ export interface NormalizedRace {
   trackType: 'Çim' | 'Kum' | 'Sentetik';
   prize: number;
   horseIds: string[];
+  country?: string;
 }
 
 export interface DailyProgramPayload {
@@ -116,7 +126,11 @@ function horseDefaults(partial: Partial<NormalizedHorse> & { id: string; name: s
     liveOdds: partial.liveOdds,
     lastSix: partial.lastSix,
     owner: partial.owner,
+    ageStr: partial.ageStr,
     scratched: partial.scratched,
+    programNo: partial.programNo,
+    gateNumber: partial.gateNumber,
+    preferredStart: partial.preferredStart,
     id: partial.id,
     name: partial.name,
   };
@@ -142,8 +156,8 @@ function datetimeForRace(dateStr: string | undefined, time?: string): string {
       min = parseInt(tm[2], 10);
     }
   }
-  const dt = new Date(y, m, d, hh, min, 0);
-  return dt.toISOString();
+  // TJK times are Türkiye local time (UTC+3, no DST since 2016) — incl. foreign tracks shown on TJK.
+  return new Date(Date.UTC(y, m, d, hh - 3, min, 0)).toISOString();
 }
 
 export function normalizeFromHtml(program: DailyProgramResult): {
@@ -154,6 +168,8 @@ export function normalizeFromHtml(program: DailyProgramResult): {
   const races: NormalizedRace[] = [];
   const horses: NormalizedHorse[] = [];
 
+  // Country/track filter at API layer (ENABLED_COUNTRIES default 'TR,GB,US'; ENABLED_TRACKS override)
+  program = { ...program, tracks: program.tracks.filter((t) => trackEnabled(t)) };
   for (const track of program.tracks) {
     for (const race of track.races) {
       const raceId = race.raceCode
@@ -163,11 +179,26 @@ export function normalizeFromHtml(program: DailyProgramResult): {
       for (const h of race.horses) {
         const id = h.atId ? `tjk_h_${h.atId}` : `${raceId}_n${h.horseNo || horseIds.length + 1}`;
         horseIds.push(id);
+        // TJK HP (handicap puanı) varsa kondisyon varsayılanını ondan türet — scoreField daha gerçekçi
+        const hp = typeof h.hp === 'number' && h.hp > 0 ? h.hp : undefined;
+        const condFromHp = hp
+          ? {
+              fitness: Math.max(40, Math.min(98, Math.round(hp))),
+              stamina: Math.max(40, Math.min(98, Math.round(hp * 0.95))),
+              injuryRisk: Math.max(3, Math.min(40, Math.round(100 - hp))),
+              muscleTone: (hp >= 85 ? 'Mükemmel' : hp >= 70 ? 'İyi' : hp >= 55 ? 'Orta' : 'Zayıf') as
+                | 'Mükemmel'
+                | 'İyi'
+                | 'Orta'
+                | 'Zayıf',
+            }
+          : undefined;
         horses.push(
           horseDefaults({
             id,
             name: h.horseName,
             age: h.age,
+            ageStr: h.ageStr,
             jockey: h.jockey,
             trainer: h.trainer,
             weight: h.weight,
@@ -177,6 +208,10 @@ export function normalizeFromHtml(program: DailyProgramResult): {
             lastSix: h.lastSix,
             owner: h.owner,
             scratched: h.scratched,
+            programNo: h.horseNo ? parseInt(h.horseNo, 10) || undefined : undefined,
+            gateNumber: h.gateNumber,
+            preferredStart: h.preferredStart,
+            condition: condFromHp,
           }),
         );
       }
@@ -190,6 +225,7 @@ export function normalizeFromHtml(program: DailyProgramResult): {
         trackType: race.trackType || 'Çim',
         prize: 0,
         horseIds,
+        country: track.country,
       });
     }
   }
@@ -381,16 +417,38 @@ export function softCalibrateFromResults(
   }
 }
 
-let programCache: { at: number; payload: DailyProgramPayload } | null = null;
-const PROGRAM_CACHE_MS = 60_000;
+/** Istanbul calendar date — cache key so yesterday's program is never served after midnight. */
+export function programDateKey(d = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(d);
+}
+
+/** Live program/AGF: fresh 60s; demo fallback 15s so TJK recovery shows quickly. Stale window 10 min. */
+export const PROGRAM_TTL_MS = 60_000;
+export const PROGRAM_DEMO_TTL_MS = 15_000;
+export const PROGRAM_STALE_MS = 10 * 60_000;
+
+const programCache = new SwrCache<DailyProgramPayload>({
+  ttlMs: (p) => (p.source === 'demo' ? PROGRAM_DEMO_TTL_MS : PROGRAM_TTL_MS),
+  staleMs: PROGRAM_STALE_MS,
+  maxEntries: 4,
+});
 
 export async function resolveDailyProgram(): Promise<DailyProgramPayload> {
-  if (programCache && Date.now() - programCache.at < PROGRAM_CACHE_MS) {
-    return programCache.payload;
-  }
-  const payload = await resolveDailyProgramUncached();
-  programCache = { at: Date.now(), payload };
-  return payload;
+  return programCache.get(programDateKey(), resolveDailyProgramUncached);
+}
+
+let prewarmTimer: ReturnType<typeof setInterval> | null = null;
+/** Background prewarm of today's program so user requests hit warm cache. */
+export function startDailyProgramPrewarm(intervalMs = PROGRAM_TTL_MS - 5_000): void {
+  if (prewarmTimer) return;
+  const tick = () => {
+    const key = programDateKey();
+    const age = programCache.peekAge(key);
+    if (age === null || age >= intervalMs) void programCache.refresh(key, resolveDailyProgramUncached);
+  };
+  tick();
+  prewarmTimer = setInterval(tick, Math.max(5_000, Math.floor(intervalMs / 2)));
+  (prewarmTimer as any).unref?.();
 }
 
 async function resolveDailyProgramUncached(): Promise<DailyProgramPayload> {
@@ -455,23 +513,25 @@ async function resolveDailyProgramUncached(): Promise<DailyProgramPayload> {
     if (hasUsableProgram(htmlProgram)) {
       const normalized = normalizeFromHtml(htmlProgram);
       const calibratedHorses = softCalibrateFromResults(normalized.horses, results);
-      const agf = agfFromProgram(htmlProgram);
+      const agf = agfFromProgram({ ...htmlProgram, tracks: normalized.tracks });
       return {
         success: true,
         source: 'tjk-html',
         date: htmlProgram.date,
         warning: [htmlProgram.warning, ...warnings].filter(Boolean).join('; ') || undefined,
         data: {
-          program: htmlProgram.tracks,
+          program: normalized.tracks,
           races: normalized.races,
           horses: calibratedHorses,
           tracks: ACTIVE_HIPPODROMES,
           agf,
           results,
-          hippodromes: htmlProgram.tracks.map((t) => ({
+          // same filter as program/races (was: raw htmlProgram.tracks → unfiltered foreign/Karma tabs)
+          hippodromes: normalized.tracks.map((t) => ({
             id: t.hippodromeId,
             name: t.name,
             sehirId: t.sehirId,
+            country: t.country,
           })),
         },
       };

@@ -1,7 +1,34 @@
 import { Horse, RiskAnalysis } from '../types';
 
+/** One past run used for scoring. distance/trackType are only known for full TJK result rows. */
+export interface FormRun { position: number; distance?: number; trackType?: string; date?: string }
+
+/**
+ * Real form data for a horse, newest first.
+ * 1) `history` (TJK result rows, server-enriched from the results backfill),
+ * 2) else TJK "Son 6" string from the race program (rightmost = most recent; '0' = 10th or worse).
+ * Nothing is invented: no runs -> `source: 'none'` and the UI shows an empty state.
+ */
+export function formRuns(horse: Pick<Horse, 'history' | 'lastSix'>): { runs: FormRun[]; source: 'history' | 'lastSix' | 'none' } {
+  const hist = (horse.history || []).filter((r) => r && Number.isFinite(r.position));
+  const six = String(horse.lastSix || '').replace(/[^0-9]/g, '').split('').map((c) => (c === '0' ? 10 : +c)).reverse();
+  if (hist.length && hist.length >= six.length) {
+    const runs = [...hist].sort((a, b) => String(b.date).localeCompare(String(a.date)))
+      .map((r) => ({ position: r.position, distance: r.distance || undefined, trackType: r.trackType || undefined, date: r.date }));
+    return { runs, source: 'history' };
+  }
+  if (six.length) return { runs: six.map((position) => ({ position })), source: 'lastSix' };
+  return { runs: [], source: 'none' };
+}
+
+/** Confidence = data coverage: how many real runs (max 6 count) + whether the market (AGF) has a view. */
+export function dataConfidence(nRuns: number, hasAgf: boolean): number {
+  if (nRuns <= 0) return 0;
+  return Math.max(0, Math.min(95, 25 + 10 * Math.min(nRuns, 6) + (hasAgf ? 10 : 0)));
+}
+
 // Helper 1: Bad recent results increase risk
-function analyzeRecentResults(history: Horse['history'], t: any): { riskDelta: number, cons: string[] } {
+function analyzeRecentResults(history: FormRun[], t: any): { riskDelta: number, cons: string[] } {
   if (history.length === 0) return { riskDelta: 20, cons: [t('calcRule.noData')] };
   
   // Analiz için son 2 yarışı al (kötü performans riski artırır)
@@ -17,19 +44,8 @@ function analyzeRecentResults(history: Horse['history'], t: any): { riskDelta: n
   return { riskDelta: 0, cons: [] };
 }
 
-// Helper 2: Strong jockey increases confidence
-function analyzeJockey(jockey: string, t: any): { confidenceDelta: number, pros: string[] } {
-  // En güçlü jokeylerin mock listesi (MVP için basit tutuldu)
-  const topJockeys = ['J. Smith', 'L. Dettori', 'M. Johnson'];
-  
-  if (topJockeys.includes(jockey)) {
-    return { confidenceDelta: 20, pros: [t('calcRule.strongJockey'), t('calcRule.reliableJockey')] };
-  }
-  return { confidenceDelta: 0, pros: [] };
-}
-
 // Helper 3: High consistency lowers risk
-function analyzeConsistency(history: Horse['history'], t: any): { riskDelta: number, pros: string[], cons: string[] } {
+function analyzeConsistency(history: FormRun[], t: any): { riskDelta: number, pros: string[], cons: string[] } {
   if (history.length < 3) return { riskDelta: 0, pros: [], cons: [t('calcRule.noConsistencyData')] };
   
   // Sadece bitirilen yarışları baz al
@@ -53,7 +69,9 @@ function analyzeConsistency(history: Horse['history'], t: any): { riskDelta: num
 }
 
 // Helper 4: Distance and Track mismatch increases risk
-function analyzeTrackAndDistance(history: Horse['history'], targetDistance: number | 'all', targetTrackType: string | 'all', t: any): { riskDelta: number, pros: string[], cons: string[] } {
+function analyzeTrackAndDistance(allRuns: FormRun[], targetDistance: number | 'all', targetTrackType: string | 'all', t: any): { riskDelta: number, pros: string[], cons: string[] } {
+  // Only runs whose distance/surface are actually known can say anything about distance/track fit.
+  const history = allRuns.filter((r) => r.distance && r.trackType) as Required<Pick<FormRun, 'position' | 'distance' | 'trackType'>>[];
   if (history.length === 0) return { riskDelta: 0, pros: [], cons: [] };
   if (targetDistance === 'all' && targetTrackType === 'all') return { riskDelta: 0, pros: [], cons: [] };
 
@@ -105,37 +123,33 @@ function analyzeTrackAndDistance(history: Horse['history'], targetDistance: numb
  */
 export function calculateRisk(horse: Horse, targetDistance: number | 'all', targetTrackType: 'all' | 'Çim' | 'Kum' | 'Sentetik', t: any): RiskAnalysis {
   let riskScore = 50; // Başlangıç risk skoru (Orta Seviye)
-  let confidenceScore = 50; // Başlangıç güven skoru (Elde edilen veriye göre artacak/azalacak)
+  let confidenceScore = 0; // Veri kapsamından hesaplanır (dataConfidence)
   let rewardPotential = 50; // Başlangıç potansiyel (Risk/Ödül oranı)
   
   const pros: string[] = [];
   const cons: string[] = [];
   
   // 1. Kural: Yakın geçmiş analizi (Kötü sonuçlar riski artırır)
-  const recentAnalysis = analyzeRecentResults(horse.history, t);
+  const { runs, source } = formRuns(horse);
+  const recentAnalysis = analyzeRecentResults(runs, t);
   riskScore += recentAnalysis.riskDelta;
   cons.push(...recentAnalysis.cons);
 
-  // 2. Kural: Jokey analizi (Güçlü jokey güveni artırır)
-  const jockeyAnalysis = analyzeJockey(horse.jockey, t);
-  confidenceScore += jockeyAnalysis.confidenceDelta;
-  pros.push(...jockeyAnalysis.pros);
-
   // 3. Kural: İstikrar analizi (Yüksek istikrar riski düşürür)
-  const consistencyAnalysis = analyzeConsistency(horse.history, t);
+  const consistencyAnalysis = analyzeConsistency(runs, t);
   riskScore += consistencyAnalysis.riskDelta;
   pros.push(...consistencyAnalysis.pros);
   cons.push(...consistencyAnalysis.cons);
 
   // 4. Kural: Pist ve Mesafe uyumu analizi
-  const distanceAnalysis = analyzeTrackAndDistance(horse.history, targetDistance, targetTrackType, t);
+  const distanceAnalysis = analyzeTrackAndDistance(runs, targetDistance, targetTrackType, t);
   riskScore += distanceAnalysis.riskDelta;
   pros.push(...distanceAnalysis.pros);
   cons.push(...distanceAnalysis.cons);
 
   // Skorları 0 ile 100 arasında sınırla (Clamp)
   riskScore = Math.max(0, Math.min(100, riskScore));
-  confidenceScore = Math.max(0, Math.min(100, confidenceScore));
+  confidenceScore = dataConfidence(runs.length, typeof horse.agf === 'number' && horse.agf > 0);
   
   // Özet metni (Summary) belirleme
   let summary = '';
@@ -150,12 +164,17 @@ export function calculateRisk(horse: Horse, targetDistance: number | 'all', targ
     rewardPotential = 55;
   }
 
+  if (runs.length === 0) summary = "Bu at için TJK'da geçmiş yarış kaydı bulunamadı; skor hesaplanmadı.";
+
   return {
     horseId: horse.id,
     horseName: horse.name,
     riskScore,
     confidenceScore,
     rewardPotential,
+    noData: runs.length === 0,
+    dataSource: source,
+    runsCount: runs.length,
     explanation: {
       summary,
       pros,

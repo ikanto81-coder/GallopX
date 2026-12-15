@@ -7,7 +7,7 @@ interface Props {
 }
 
 export function CountdownTimer({ targetDate }: Props) {
-  const { t } = useLanguage();
+  const { t, L } = useLanguage();
   const [timeLeft, setTimeLeft] = useState(() => calculateTimeLeft(targetDate));
 
   useEffect(() => {
@@ -45,7 +45,7 @@ export function CountdownTimer({ targetDate }: Props) {
     return (
       <div className="flex items-center gap-2 bg-rose-100 text-rose-600 px-4 py-2 rounded-xl border border-rose-200 shadow-sm font-bold animate-pulse">
         <Clock size={18} />
-        <span>Yarış Başladı</span>
+        <span>{L('Yarış Başladı', 'Race Started')}</span>
       </div>
     );
   }
@@ -55,9 +55,9 @@ export function CountdownTimer({ targetDate }: Props) {
       <Clock size={18} className="text-indigo-400" />
       <div className="flex items-center gap-1.5 text-lg">
         <span className="bg-indigo-950 px-2.5 py-1 rounded-md min-w-[3rem] text-center shadow-[inset_0_2px_4px_rgba(0,0,0,0.3)]">{timeLeft.hours.toString().padStart(2, '0')}</span>
-        <span className="text-indigo-400 opacity-60 pb-1">:</span>
+        <span className="text-indigo-300 pb-1">:</span>
         <span className="bg-indigo-950 px-2.5 py-1 rounded-md min-w-[3rem] text-center shadow-[inset_0_2px_4px_rgba(0,0,0,0.3)]">{timeLeft.minutes.toString().padStart(2, '0')}</span>
-        <span className="text-indigo-400 opacity-60 pb-1">:</span>
+        <span className="text-indigo-300 pb-1">:</span>
         <span className="bg-indigo-950 px-2.5 py-1 rounded-md min-w-[3rem] text-center shadow-[inset_0_2px_4px_rgba(0,0,0,0.3)] text-amber-400">{timeLeft.seconds.toString().padStart(2, '0')}</span>
       </div>
     </div>

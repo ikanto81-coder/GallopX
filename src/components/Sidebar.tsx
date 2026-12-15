@@ -1,6 +1,7 @@
 import { LayoutDashboard, Users, Trophy, Settings, Activity, Crown, Ticket, Layers, ShieldAlert } from 'lucide-react';
 import { SubscriptionPlan } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 import { APP_IMAGES } from '../assets/images';
 
 export function Sidebar({ 
@@ -10,7 +11,8 @@ export function Sidebar({
   setActiveTab,
   subscriptionPlan,
   onBackToLanding,
-  onOpenAdmin
+  onOpenAdmin,
+  isAdmin = false
 }: { 
   isOpen: boolean, 
   setIsOpen: (val: boolean) => void,
@@ -18,9 +20,11 @@ export function Sidebar({
   setActiveTab: (tab: string) => void,
   subscriptionPlan: SubscriptionPlan,
   onBackToLanding: () => void,
-  onOpenAdmin: () => void
+  onOpenAdmin: () => void,
+  isAdmin?: boolean
 }) {
-  const { t } = useLanguage();
+  const { t, L } = useLanguage();
+  const { testPremium } = useAuth();
   
   // MVP #9: international-only tabs (yearly bulletin / world map) removed from sidebar
   const menuItems = [
@@ -65,6 +69,7 @@ export function Sidebar({
             {menuItems.map((item) => (
               <button
                 key={item.id}
+                data-testid={`nav-${item.id}`}
                 onClick={() => {
                   setActiveTab(item.id);
                   setIsOpen(false);
@@ -82,6 +87,7 @@ export function Sidebar({
           </nav>
 
           <div className="mt-8 px-3 flex flex-col gap-2">
+            {isAdmin && (
             <button
               onClick={() => {
                 onOpenAdmin();
@@ -92,6 +98,7 @@ export function Sidebar({
               <ShieldAlert size={18} />
               {t('admin.panel')}
             </button>
+            )}
             <button
               onClick={() => {
                 onBackToLanding();
@@ -115,6 +122,7 @@ export function Sidebar({
               <span className={`text-xs font-semibold ${subscriptionPlan === 'premium' ? 'text-sky-400' : subscriptionPlan === 'standard' ? 'text-amber-500' : 'text-emerald-400'} uppercase tracking-widest text-[10px]`}>
                 {subscriptionPlan === 'premium' ? t('app.premiumPlan') : subscriptionPlan === 'standard' ? t('app.standardPlan') : t('app.freePlan')}
               </span>
+              {testPremium && <span data-testid="test-premium-note" className="text-[10px] font-medium text-gray-400 truncate">{L('Test süresince premium açık', 'Premium unlocked during testing')}</span>}
             </div>
           </div>
         </div>

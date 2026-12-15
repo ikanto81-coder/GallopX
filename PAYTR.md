@@ -1,6 +1,6 @@
 # GallopX — PayTR Ödeme (TR)
 
-PayTR birincil ödeme kanalıdır; Stripe yedek stub olarak kalır.
+PayTR **legacy / yedek** ödeme kanalıdır. Birincil sıra: **Polar > iyzico > PayTR > Stripe** (bkz. `BILLING.md`, `PREP-POLAR-IYZICO.md`). Stripe kullanılmayan stub olarak kalır.
 
 ## Ortam değişkenleri
 
@@ -17,8 +17,8 @@ Boş merchant bilgisi → stub mod (`mode: 'stub'`). Sahte canlı anahtar kullan
 
 ## API
 
-- `GET /api/billing/status` → `paytrConfigured`, `stripeConfigured`, `primary` (`paytr` | `stripe` | `none`)
-- `POST /api/billing/paytr/token` → Firebase Bearer + `{ plan }` → iFrame token
+- `GET /api/billing/status` → `polarConfigured`, `iyzicoConfigured`, `paytrConfigured`, `stripeConfigured`, `primary` (`polar` | `iyzico` | `paytr` | `stripe` | `none`)
+- `POST /api/billing/paytr/token` → Firebase Bearer **veya** admin cookie (`gallopx_admin`) + `{ plan }` → iFrame token
 - `POST /api/billing/paytr/notify` → PayTR bildirim; hash doğrulama; `billing_events/{merchant_oid}` ile idempotent; başarıda `subscriptionPlan` + `subscriptionExpiresAt`; düz metin `OK`
 - `GET /api/billing/sync-plan` → Bearer ile süre kontrolü; süresi dolmuş ücretli planı `free` yapar
 
@@ -36,4 +36,10 @@ Bildirim URL (Mağaza Paneli): `{APP_URL}/api/billing/paytr/notify`
 3. PayTR → `/api/billing/paytr/notify` → plan güncelle → `OK`
 4. Kullanıcı `merchant_ok_url` / `merchant_fail_url` ile uygulamaya döner
 
-Stripe checkout/webhook yedek olarak durur; PayTR yapılandırıldığında arayüz PayTR’yi tercih eder.
+Polar veya iyzico yapılandırıldığında arayüz onları tercih eder; yalnız PayTR doluysa PayTR iFrame kullanılır. Stripe yedek stub olarak durur.
+
+## Kimlik (auth)
+
+- **Google / Firebase kullanıcıları:** istemci `Authorization: Bearer <getIdToken()>` gönderir; sunucu `verifyFirebaseIdToken` ile doğrular.
+- **Yönetici (admin email/password):** Firebase `user` yoktur; istemci `credentials: 'include'` ile cookie gönderir; sunucu `readAdminSession` ile `{ uid: 'admin:' + email, email }` üretir.
+- İkisi de yoksa `401` + net TR mesajı.

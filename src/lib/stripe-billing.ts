@@ -18,7 +18,6 @@ const PAID_PLANS: PaidPlan[] = [
   'standard_annual',
   'premium',
   'premium_annual',
-  'lifetime',
 ];
 
 export function isPaidPlan(plan: string): plan is PaidPlan {
@@ -40,7 +39,6 @@ export function priceIdForPlan(plan: PaidPlan): string | null {
     standard_annual: process.env.STRIPE_PRICE_STANDARD_ANNUAL,
     premium: process.env.STRIPE_PRICE_PREMIUM,
     premium_annual: process.env.STRIPE_PRICE_PREMIUM_ANNUAL,
-    lifetime: process.env.STRIPE_PRICE_LIFETIME,
   };
   const id = map[plan]?.trim();
   return id || null;
@@ -55,7 +53,6 @@ export function getStripeStatus() {
       standard_annual: Boolean(process.env.STRIPE_PRICE_STANDARD_ANNUAL?.trim()),
       premium: Boolean(process.env.STRIPE_PRICE_PREMIUM?.trim()),
       premium_annual: Boolean(process.env.STRIPE_PRICE_PREMIUM_ANNUAL?.trim()),
-      lifetime: Boolean(process.env.STRIPE_PRICE_LIFETIME?.trim()),
     },
   };
 }
@@ -68,11 +65,20 @@ export function planFromMetadata(raw: string | undefined | null): SubscriptionPl
 
 let adminApp: import('firebase-admin').app.App | null | undefined;
 
+/**
+ * Load firebase-admin namespace. In the esbuild CJS bundle, `await import('firebase-admin')`
+ * yields an interop wrapper whose real API (apps, credential, auth, firestore) lives on `.default`.
+ */
+export async function loadFirebaseAdmin(): Promise<typeof import('firebase-admin')> {
+  const mod: any = await import('firebase-admin');
+  return (mod && mod.apps ? mod : mod?.default ?? mod) as typeof import('firebase-admin');
+}
+
 /** Lazy Firebase Admin — returns null when credentials unavailable (stub mode). */
 export async function getFirebaseAdmin(): Promise<import('firebase-admin').app.App | null> {
   if (adminApp !== undefined) return adminApp;
   try {
-    const admin = await import('firebase-admin');
+    const admin = await loadFirebaseAdmin();
     if (admin.apps.length) {
       adminApp = admin.app();
       return adminApp;
@@ -106,19 +112,24 @@ export async function getFirebaseAdmin(): Promise<import('firebase-admin').app.A
 
 export async function verifyFirebaseIdToken(
   idToken: string,
-): Promise<{ uid: string; email?: string } | null> {
+): Promise<{ uid: string; email?: string; emailVerified?: boolean } | null> {
   const app = await getFirebaseAdmin();
   if (app) {
     try {
-      const admin = await import('firebase-admin');
+      const admin = await loadFirebaseAdmin();
       const decoded = await admin.auth(app).verifyIdToken(idToken);
-      return { uid: decoded.uid, email: decoded.email };
+      return { uid: decoded.uid, email: decoded.email, emailVerified: decoded.email_verified === true };
     } catch (e) {
       console.warn('[billing] ID token verify failed:', (e as Error).message);
       return null;
     }
   }
   // Soft-decode JWT payload when Admin SDK is missing (scaffolding only).
+  // NEVER in production: an unsigned decode would let anyone impersonate any uid.
+  if ((process.env.NODE_ENV || '').trim() === 'production') {
+    console.error('[billing] Firebase Admin unavailable in production — rejecting ID token');
+    return null;
+  }
   try {
     const parts = idToken.split('.');
     if (parts.length < 2) return null;
@@ -126,7 +137,7 @@ export async function verifyFirebaseIdToken(
       Buffer.from(parts[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'),
     );
     if (payload?.user_id || payload?.sub) {
-      return { uid: String(payload.user_id || payload.sub), email: payload.email };
+      return { uid: String(payload.user_id || payload.sub), email: payload.email, emailVerified: false };
     }
   } catch {
     return null;
@@ -134,7 +145,7 @@ export async function verifyFirebaseIdToken(
   return null;
 }
 
-function resolveFirestore(
+export function resolveFirestore(
   admin: typeof import('firebase-admin'),
   app: import('firebase-admin').app.App,
 ): FirebaseFirestore.Firestore {
@@ -159,8 +170,15 @@ export type PlanUpdateResult = 'updated' | 'stub';
 export async function updateUserPlanInFirestore(
   uid: string,
   plan: SubscriptionPlan,
+  opts?: {
+    /** Override computed expiry (e.g. provider current_period_end). */
+    expiresAt?: string | null;
+    /** Extra fields merged into users/{uid} (e.g. billingProvider, polarSubscriptionId). */
+    extra?: Record<string, unknown>;
+  },
 ): Promise<PlanUpdateResult> {
-  const expiresAt = computeExpiresAtIso(plan);
+  const expiresAt =
+    opts && opts.expiresAt !== undefined ? opts.expiresAt : computeExpiresAtIso(plan);
   const app = await getFirebaseAdmin();
   if (!app) {
     console.log(
@@ -169,13 +187,14 @@ export async function updateUserPlanInFirestore(
     return 'stub';
   }
   try {
-    const admin = await import('firebase-admin');
+    const admin = await loadFirebaseAdmin();
     const firestore = resolveFirestore(admin, app);
     const payload: Record<string, unknown> = {
       subscriptionPlan: plan,
       subscriptionExpiresAt: expiresAt,
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       stripeUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      ...(opts?.extra || {}),
     };
     await firestore.collection('users').doc(uid).set(payload, { merge: true });
     return 'updated';
@@ -184,6 +203,54 @@ export async function updateUserPlanInFirestore(
     console.log(
       `[billing] stub fallback: users/${uid}.subscriptionPlan=${plan} expiresAt=${expiresAt}`,
     );
+    return 'stub';
+  }
+}
+
+export type PolarPatchResult = 'updated' | 'not_polar_managed' | 'missing' | 'stub';
+
+/**
+ * Patch users/{uid} only if the plan is currently managed by this Polar subscription
+ * (billingProvider === 'polar' and polarSubscriptionId matches or is unset).
+ * Prevents a Polar cancel/revoke from wiping a plan granted via PayTR/iyzico/admin.
+ * `patch.subscriptionPlan === 'free'` → revoke (expiry cleared).
+ */
+export async function patchPolarManagedUser(
+  uid: string,
+  subscriptionId: string | null,
+  patch: Record<string, unknown>,
+): Promise<PolarPatchResult> {
+  const app = await getFirebaseAdmin();
+  if (!app) {
+    console.log(`[billing] stub: would patch polar user users/${uid}`, patch);
+    return 'stub';
+  }
+  try {
+    const admin = await loadFirebaseAdmin();
+    const firestore = resolveFirestore(admin, app);
+    const ref = firestore.collection('users').doc(uid);
+    return await firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return 'missing' as const;
+      const data = snap.data() || {};
+      const provider = String(data.billingProvider || '');
+      const storedSub = data.polarSubscriptionId ? String(data.polarSubscriptionId) : '';
+      if (provider !== 'polar') return 'not_polar_managed' as const;
+      if (subscriptionId && storedSub && storedSub !== subscriptionId) {
+        return 'not_polar_managed' as const;
+      }
+      tx.set(
+        ref,
+        {
+          ...patch,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+      return 'updated' as const;
+    });
+  } catch (e) {
+    console.error('[billing] patchPolarManagedUser failed:', e);
     return 'stub';
   }
 }
@@ -199,7 +266,7 @@ export async function claimBillingEvent(
   meta: {
     uid?: string;
     plan?: string;
-    provider: 'paytr' | 'stripe';
+    provider: 'paytr' | 'stripe' | 'polar' | 'iyzico';
     amount?: string;
   },
 ): Promise<ClaimResult> {
@@ -214,7 +281,7 @@ export async function claimBillingEvent(
     return 'stub';
   }
   try {
-    const admin = await import('firebase-admin');
+    const admin = await loadFirebaseAdmin();
     const firestore = resolveFirestore(admin, app);
     const ref = firestore.collection('billing_events').doc(safeId);
     const created = await firestore.runTransaction(async (tx) => {
@@ -261,7 +328,7 @@ export async function syncUserPlanExpiry(
     };
   }
   try {
-    const admin = await import('firebase-admin');
+    const admin = await loadFirebaseAdmin();
     const firestore = resolveFirestore(admin, app);
     const ref = firestore.collection('users').doc(uid);
     const snap = await ref.get();

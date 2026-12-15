@@ -1,0 +1,514 @@
+{
+ "generatedAt": "2026-10-13T17:51:10.017Z",
+ "engine": "harville (varsayılan motor)",
+ "period": "20260913–20261012",
+ "races": 365,
+ "source": "TJK GunlukYarisSonuclari (TR şehir sayfaları), KAPANIŞ AGF/ganyan",
+ "caveatTr": "Girdi AGF/ganyan KAPANIŞ değerleridir (yarış öncesi değil) → olasılıklar gerçek kullanımdakinden daha isabetli görünebilir. Aynı koşudan üretilen kuponlar birbirinden bağımsız değildir; kova başına n küçükse fark gürültü olabilir. Kuponlar sistematik olarak üretildi (en olası atlar + hedef modu), kullanıcı kuponları değil. Geçmiş sonuç gelecek garantisi değildir.",
+ "overall": {
+  "n": 8893,
+  "brier": 0.1851,
+  "brierBaseline": 0.2445,
+  "meanPred": 45.4,
+  "actual": 42.6,
+  "rows": [
+   {
+    "bucket": "0-10",
+    "n": 1080,
+    "predPct": 4.6,
+    "actualPct": 3.3
+   },
+   {
+    "bucket": "10-20",
+    "n": 765,
+    "predPct": 15,
+    "actualPct": 10.8
+   },
+   {
+    "bucket": "20-30",
+    "n": 668,
+    "predPct": 24.8,
+    "actualPct": 22.6
+   },
+   {
+    "bucket": "30-40",
+    "n": 649,
+    "predPct": 35.3,
+    "actualPct": 28.8
+   },
+   {
+    "bucket": "40-50",
+    "n": 1303,
+    "predPct": 44.8,
+    "actualPct": 40.5
+   },
+   {
+    "bucket": "50-60",
+    "n": 1669,
+    "predPct": 54.8,
+    "actualPct": 50.4
+   },
+   {
+    "bucket": "60-70",
+    "n": 1564,
+    "predPct": 64.3,
+    "actualPct": 64.9
+   },
+   {
+    "bucket": "70-80",
+    "n": 585,
+    "predPct": 74.5,
+    "actualPct": 73.2
+   },
+   {
+    "bucket": "80-90",
+    "n": 366,
+    "predPct": 85,
+    "actualPct": 81.1
+   },
+   {
+    "bucket": "90-100",
+    "n": 244,
+    "predPct": 94.4,
+    "actualPct": 88.9
+   }
+  ]
+ },
+ "byBet": {
+  "ganyan": {
+   "label": "Ganyan",
+   "n": 2555,
+   "brier": 0.2167,
+   "brierBaseline": 0.2462,
+   "meanPred": 56.6,
+   "actual": 56.1,
+   "rows": [
+    {
+     "bucket": "10-20",
+     "n": 34,
+     "predPct": 17.8,
+     "actualPct": 14.7
+    },
+    {
+     "bucket": "20-30",
+     "n": 150,
+     "predPct": 25.1,
+     "actualPct": 24.7
+    },
+    {
+     "bucket": "30-40",
+     "n": 188,
+     "predPct": 35.3,
+     "actualPct": 32.4
+    },
+    {
+     "bucket": "40-50",
+     "n": 401,
+     "predPct": 45.3,
+     "actualPct": 42.6
+    },
+    {
+     "bucket": "50-60",
+     "n": 650,
+     "predPct": 55.1,
+     "actualPct": 52.5
+    },
+    {
+     "bucket": "60-70",
+     "n": 680,
+     "predPct": 64.6,
+     "actualPct": 67.8
+    },
+    {
+     "bucket": "70-80",
+     "n": 286,
+     "predPct": 74.7,
+     "actualPct": 75.9
+    },
+    {
+     "bucket": "80-90",
+     "n": 124,
+     "predPct": 84.8,
+     "actualPct": 83.1
+    },
+    {
+     "bucket": "90-100",
+     "n": 42,
+     "predPct": 93.9,
+     "actualPct": 90.5
+    }
+   ]
+  },
+  "plase": {
+   "label": "Plase",
+   "n": 730,
+   "brier": 0.1903,
+   "brierBaseline": 0.2049,
+   "meanPred": 78.8,
+   "actual": 71.2,
+   "rows": [
+    {
+     "bucket": "30-40",
+     "n": 3,
+     "predPct": 39,
+     "actualPct": 66.7
+    },
+    {
+     "bucket": "40-50",
+     "n": 16,
+     "predPct": 46.4,
+     "actualPct": 62.5
+    },
+    {
+     "bucket": "50-60",
+     "n": 66,
+     "predPct": 55.7,
+     "actualPct": 40.9
+    },
+    {
+     "bucket": "60-70",
+     "n": 115,
+     "predPct": 65.1,
+     "actualPct": 57.4
+    },
+    {
+     "bucket": "70-80",
+     "n": 137,
+     "predPct": 75.2,
+     "actualPct": 64.2
+    },
+    {
+     "bucket": "80-90",
+     "n": 206,
+     "predPct": 85.4,
+     "actualPct": 79.1
+    },
+    {
+     "bucket": "90-100",
+     "n": 187,
+     "predPct": 94.4,
+     "actualPct": 87.7
+    }
+   ]
+  },
+  "ikili": {
+   "label": "İkili",
+   "n": 2190,
+   "brier": 0.2043,
+   "brierBaseline": 0.2429,
+   "meanPred": 46.3,
+   "actual": 41.6,
+   "rows": [
+    {
+     "bucket": "0-10",
+     "n": 88,
+     "predPct": 7.8,
+     "actualPct": 4.5
+    },
+    {
+     "bucket": "10-20",
+     "n": 213,
+     "predPct": 15.1,
+     "actualPct": 8.5
+    },
+    {
+     "bucket": "20-30",
+     "n": 221,
+     "predPct": 24.9,
+     "actualPct": 25.3
+    },
+    {
+     "bucket": "30-40",
+     "n": 189,
+     "predPct": 35,
+     "actualPct": 28.6
+    },
+    {
+     "bucket": "40-50",
+     "n": 393,
+     "predPct": 44.9,
+     "actualPct": 35.1
+    },
+    {
+     "bucket": "50-60",
+     "n": 489,
+     "predPct": 54.9,
+     "actualPct": 49.9
+    },
+    {
+     "bucket": "60-70",
+     "n": 402,
+     "predPct": 64.7,
+     "actualPct": 60.7
+    },
+    {
+     "bucket": "70-80",
+     "n": 153,
+     "predPct": 73.7,
+     "actualPct": 75.8
+    },
+    {
+     "bucket": "80-90",
+     "n": 30,
+     "predPct": 83.3,
+     "actualPct": 83.3
+    },
+    {
+     "bucket": "90-100",
+     "n": 12,
+     "predPct": 94.7,
+     "actualPct": 100
+    }
+   ]
+  },
+  "sirali_ikili": {
+   "label": "Sıralı İkili",
+   "n": 730,
+   "brier": 0.1143,
+   "brierBaseline": 0.1346,
+   "meanPred": 18.6,
+   "actual": 16,
+   "rows": [
+    {
+     "bucket": "0-10",
+     "n": 237,
+     "predPct": 6.3,
+     "actualPct": 4.2
+    },
+    {
+     "bucket": "10-20",
+     "n": 227,
+     "predPct": 14.7,
+     "actualPct": 11.5
+    },
+    {
+     "bucket": "20-30",
+     "n": 133,
+     "predPct": 24.4,
+     "actualPct": 17.3
+    },
+    {
+     "bucket": "30-40",
+     "n": 76,
+     "predPct": 34.9,
+     "actualPct": 35.5
+    },
+    {
+     "bucket": "40-50",
+     "n": 32,
+     "predPct": 44.6,
+     "actualPct": 53.1
+    },
+    {
+     "bucket": "50-60",
+     "n": 17,
+     "predPct": 54.2,
+     "actualPct": 47.1
+    },
+    {
+     "bucket": "60-70",
+     "n": 7,
+     "predPct": 65.2,
+     "actualPct": 71.4
+    },
+    {
+     "bucket": "70-80",
+     "n": 1,
+     "predPct": 76.1,
+     "actualPct": 100
+    }
+   ]
+  },
+  "uclu": {
+   "label": "Sıralı Üçlü",
+   "n": 2190,
+   "brier": 0.1632,
+   "brierBaseline": 0.2175,
+   "meanPred": 34.2,
+   "actual": 32,
+   "rows": [
+    {
+     "bucket": "0-10",
+     "n": 549,
+     "predPct": 4.1,
+     "actualPct": 2.9
+    },
+    {
+     "bucket": "10-20",
+     "n": 239,
+     "predPct": 14.9,
+     "actualPct": 10.9
+    },
+    {
+     "bucket": "20-30",
+     "n": 120,
+     "predPct": 24.3,
+     "actualPct": 18.3
+    },
+    {
+     "bucket": "30-40",
+     "n": 138,
+     "predPct": 35.8,
+     "actualPct": 26.1
+    },
+    {
+     "bucket": "40-50",
+     "n": 402,
+     "predPct": 44.2,
+     "actualPct": 42.8
+    },
+    {
+     "bucket": "50-60",
+     "n": 402,
+     "predPct": 54.2,
+     "actualPct": 49.3
+    },
+    {
+     "bucket": "60-70",
+     "n": 323,
+     "predPct": 63,
+     "actualPct": 66.6
+    },
+    {
+     "bucket": "70-80",
+     "n": 8,
+     "predPct": 75.2,
+     "actualPct": 75
+    },
+    {
+     "bucket": "80-90",
+     "n": 6,
+     "predPct": 87.5,
+     "actualPct": 100
+    },
+    {
+     "bucket": "90-100",
+     "n": 3,
+     "predPct": 97.2,
+     "actualPct": 100
+    }
+   ]
+  },
+  "g4": {
+   "label": "4'lü Ganyan",
+   "n": 264,
+   "brier": 0.1438,
+   "brierBaseline": 0.1983,
+   "meanPred": 29.9,
+   "actual": 27.3,
+   "rows": [
+    {
+     "bucket": "0-10",
+     "n": 88,
+     "predPct": 3.7,
+     "actualPct": 3.4
+    },
+    {
+     "bucket": "10-20",
+     "n": 32,
+     "predPct": 15,
+     "actualPct": 6.3
+    },
+    {
+     "bucket": "20-30",
+     "n": 11,
+     "predPct": 22.5,
+     "actualPct": 9.1
+    },
+    {
+     "bucket": "30-40",
+     "n": 13,
+     "predPct": 39.2,
+     "actualPct": 7.7
+    },
+    {
+     "bucket": "40-50",
+     "n": 44,
+     "predPct": 44,
+     "actualPct": 45.5
+    },
+    {
+     "bucket": "50-60",
+     "n": 40,
+     "predPct": 54,
+     "actualPct": 55
+    },
+    {
+     "bucket": "60-70",
+     "n": 36,
+     "predPct": 62.4,
+     "actualPct": 63.9
+    }
+   ]
+  },
+  "g6": {
+   "label": "6'lı Ganyan (Altılı)",
+   "n": 234,
+   "brier": 0.1144,
+   "brierBaseline": 0.1118,
+   "meanPred": 16.6,
+   "actual": 12.8,
+   "rows": [
+    {
+     "bucket": "0-10",
+     "n": 118,
+     "predPct": 2.4,
+     "actualPct": 2.5
+    },
+    {
+     "bucket": "10-20",
+     "n": 20,
+     "predPct": 15.1,
+     "actualPct": 30
+    },
+    {
+     "bucket": "20-30",
+     "n": 33,
+     "predPct": 26.7,
+     "actualPct": 36.4
+    },
+    {
+     "bucket": "30-40",
+     "n": 42,
+     "predPct": 34.3,
+     "actualPct": 14.3
+    },
+    {
+     "bucket": "40-50",
+     "n": 15,
+     "predPct": 43,
+     "actualPct": 0
+    },
+    {
+     "bucket": "50-60",
+     "n": 5,
+     "predPct": 52.8,
+     "actualPct": 40
+    },
+    {
+     "bucket": "60-70",
+     "n": 1,
+     "predPct": 63.8,
+     "actualPct": 100
+    }
+   ]
+  }
+ },
+ "targetMode": {
+  "target40": {
+   "n": 1178,
+   "meanPredPct": 46.5,
+   "actualPct": 42.6
+  },
+  "target50": {
+   "n": 1178,
+   "meanPredPct": 55.2,
+   "actualPct": 52.3
+  },
+  "target60": {
+   "n": 1178,
+   "meanPredPct": 64,
+   "actualPct": 63.7
+  }
+ }
+}

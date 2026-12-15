@@ -79,8 +79,12 @@ export interface HorseSimScore {
   horseId: string;
   horseName: string;
   rawScore: number;
-  /** Alandaki diğer atlara göre tahmini kazanma yüzdesi (0–100, toplam ≈ 100) */
+  /** Gösterim %'si (0–100, 0.1 hassasiyet, koşan atlarda toplam tam 100.0) */
   winPercent: number;
+  /** Yuvarlanmamış kazanma olasılığı (0–1, alan toplamı 1). Hesaplarda bunu kullanın. */
+  winProb: number;
+  /** Koşmaz — alandan çıkarıldı (winProb 0) */
+  scratched?: boolean;
   components: ScoreComponents;
 }
 
@@ -253,10 +257,10 @@ export function computeRawScore(
   horse: SimHorseInput,
   ctx: SimContext = {},
 ): { rawScore: number; components: ScoreComponents } {
-  const fitness = horse.condition?.fitness ?? 75;
-  const stamina = horse.condition?.stamina ?? 75;
-  const injury = horse.condition?.injuryRisk ?? 10;
-  const gallopRating = horse.gallops?.[0]?.rating ?? 5;
+  const fitness = finiteOr(horse.condition?.fitness, 75);
+  const stamina = finiteOr(horse.condition?.stamina, 75);
+  const injury = finiteOr(horse.condition?.injuryRisk, 10);
+  const gallopRating = finiteOr(horse.gallops?.[0]?.rating, 5);
 
   // Kondisyon bloğu (~0–70): fitness/stamina ağırlıklı, sakatlık cezası
   const condition =
@@ -290,49 +294,131 @@ export function computeRawScore(
     calibration,
   };
 
+  // Tek bir bozuk bileşen (NaN) tüm alanı NaN yapmasın
+  (Object.keys(components) as (keyof ScoreComponents)[]).forEach((k) => {
+    components[k] = finiteOr(components[k], 0);
+  });
+  const c = components;
   const rawScore =
-    condition + form + agf + odds + weight + jockey + weather + calibration;
+    c.condition + c.form + c.agf + c.odds + c.weight + c.jockey + c.weather + c.calibration;
 
   return { rawScore, components };
 }
 
+/** Sonlu sayı değilse fallback (NaN/Infinity girdileri motoru zehirlemesin). */
+function finiteOr(v: unknown, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+/** Koşmaz (scratched) at mı? — TJK programı `scratched: true` işaretler. */
+export function isScratched(h: SimHorseInput): boolean {
+  return Boolean((h as { scratched?: boolean }).scratched);
+}
+
 /**
- * Alan skorları + kazanma yüzdeleri (toplam ≈ 100).
- * Softmax sıcaklığı: yüksek skorlar ayrışır ama tek ata %100 vermez.
+ * 0.1 hassasiyetle yuvarla ve toplamı tam 100.0 yap (en büyük kalan yöntemi).
+ * Negatif değer üretmez; eski "farkı favoriye ekle" düzeltmesinin yerine geçer.
  */
+export function roundPercentsTo100(probs: number[]): number[] {
+  const total = probs.reduce((a, b) => a + b, 0);
+  if (!(total > 0)) return probs.map(() => 0);
+  const tenths = probs.map((p) => (p / total) * 1000);
+  const floors = tenths.map(Math.floor);
+  let remainder = 1000 - floors.reduce((a, b) => a + b, 0);
+  const order = tenths
+    .map((v, i) => ({ i, frac: v - Math.floor(v) }))
+    .sort((a, b) => b.frac - a.frac);
+  for (let k = 0; k < order.length && remainder > 0; k++, remainder--) floors[order[k].i] += 1;
+  return floors.map((f) => f / 10);
+}
+
+/**
+ * Alan skorları + kazanma olasılıkları.
+ *
+ * - Koşmaz atlar alandan çıkarılır (winProb 0).
+ * - Heuristik softmax (sıcaklık 18) her zaman hesaplanır.
+ * - AGF alanın en az yarısında doluysa: AGF dağılımı (AGF'si eksik atlar softmax
+ *   paylarıyla doldurulur, AGF'li atların görece oranı korunur) × 0.7 + softmax × 0.3.
+ * - `winProb` yuvarlanmamış olasılıktır (alan toplamı tam 1); hesaplar bunu kullanır.
+ *   `winPercent` yalnız gösterim içindir (0.1 hassasiyet, toplam tam 100.0).
+ *
+ * Gemini açıklama katmanıdır; win% her zaman bu deterministik motordan gelir.
+ */
+/** Piyasa (AGF/ganyan) ağırlığı — backtest ile seçildi (bkz. qa/backtest-20261013). */
+export const MARKET_WEIGHT = 1;
+
 export function scoreField(
   horses: SimHorseInput[],
   ctx: SimContext = {},
 ): HorseSimScore[] {
   if (!horses.length) return [];
 
-  const scored = horses.map((h) => {
+  const scored: HorseSimScore[] = horses.map((h) => {
     const { rawScore, components } = computeRawScore(h, ctx);
     return {
       horseId: h.id,
       horseName: h.name,
-      rawScore,
+      rawScore: finiteOr(rawScore, 0),
       winPercent: 0,
+      winProb: 0,
+      scratched: isScratched(h),
       components,
     };
   });
 
-  // Softmax
-  const TEMP = 12; // düşük = daha keskin favori
-  const maxRaw = Math.max(...scored.map((s) => s.rawScore));
-  const exps = scored.map((s) => Math.exp((s.rawScore - maxRaw) / TEMP));
-  const sum = exps.reduce((a, b) => a + b, 0) || 1;
-  scored.forEach((s, i) => {
-    s.winPercent = Math.round(((exps[i] / sum) * 1000)) / 10; // 1 ondalık
-  });
+  const active = scored
+    .map((s, i) => ({ s, h: horses[i] }))
+    .filter(({ s }) => !s.scratched);
 
-  // Yuvarlama kayması düzeltmesi
-  const total = scored.reduce((a, s) => a + s.winPercent, 0);
-  if (scored.length && Math.abs(total - 100) > 0.05) {
-    scored[0].winPercent = Math.round((scored[0].winPercent + (100 - total)) * 10) / 10;
+  if (active.length > 0) {
+    // Softmax (heuristik) — yalnız koşan atlar
+    const TEMP = 18;
+    const maxRaw = Math.max(...active.map(({ s }) => s.rawScore));
+    const exps = active.map(({ s }) => Math.exp((s.rawScore - maxRaw) / TEMP));
+    const softSum = exps.reduce((a, b) => a + b, 0);
+    const soft = exps.map((e) => (softSum > 0 ? e / softSum : 1 / active.length));
+
+    const agf = active.map(({ h }) => {
+      const v = h.agf;
+      return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
+    });
+    const agfCount = agf.filter((v) => v != null).length;
+    const useAgf = agfCount >= Math.max(1, Math.ceil(active.length / 2));
+
+    let probs = soft;
+    if (useAgf) {
+      // AGF'si eksik atların payı = kendi softmax payları; kalan kütle AGF oranında dağıtılır.
+      const missingMass = soft.reduce((acc, p, i) => (agf[i] == null ? acc + p : acc), 0);
+      const knownSum = agf.reduce<number>((acc, v) => acc + (v ?? 0), 0);
+      const agfDist = agf.map((v, i) =>
+        v == null ? soft[i] : (1 - missingMass) * (v / knownSum),
+      );
+      // Backtest 2026-10-13 (qa/backtest-20261013, kronolojik holdout): piyasa (AGF + ganyan) payı
+      // heuristik softmax ile karıştırılmadan kullanıldığında test log-loss 1.970→1.836, top-1 %28.9→%34.9.
+      // AGF ve ganyan oranı varsa ikisinin ortalaması; heuristik yalnız eksik atların payını doldurur.
+      const oddsInv = active.map(({ h }) => {
+        const o = h.liveOdds;
+        return typeof o === 'number' && Number.isFinite(o) && o > 1 ? 1 / o : null;
+      });
+      const oddsCount = oddsInv.filter((v) => v != null).length;
+      let market = agfDist;
+      if (oddsCount === active.length) {
+        const oSum = oddsInv.reduce<number>((acc, v) => acc + (v ?? 0), 0);
+        market = agfDist.map((p, i) => 0.5 * p + 0.5 * ((oddsInv[i] as number) / oSum));
+      }
+      probs = market.map((p, i) => MARKET_WEIGHT * p + (1 - MARKET_WEIGHT) * soft[i]);
+    }
+    const total = probs.reduce((a, b) => a + b, 0);
+    probs = probs.map((p) => Math.min(1, Math.max(0, total > 0 ? p / total : 1 / probs.length)));
+    const rounded = roundPercentsTo100(probs);
+    active.forEach(({ s }, i) => {
+      s.winProb = probs[i];
+      s.winPercent = rounded[i];
+    });
   }
 
-  return scored.sort((a, b) => b.rawScore - a.rawScore);
+  scored.sort((a, b) => (a.scratched === b.scratched ? b.rawScore - a.rawScore : a.scratched ? 1 : -1));
+  return scored;
 }
 
 /**
@@ -356,28 +442,103 @@ export function speedFromScores(
   return Math.max(0.32, speed);
 }
 
-/** Kupon bacaktaki seçimlerin birleşik kazanma % tahmini */
+/**
+ * Tek bacak isabet %: seçilen (benzersiz, koşan) atların yuvarlanmamış olasılık toplamı.
+ * Aynı bacaktaki seçimler "bunlardan biri kazanır" → toplanır, [0,100] aralığına kıstırılır.
+ */
 export function legWinPercent(
   selectedIds: string[],
   fieldScores: HorseSimScore[],
 ): number {
   if (!selectedIds.length || !fieldScores.length) return 0;
-  const sum = selectedIds.reduce((acc, id) => {
-    const s = fieldScores.find((f) => f.horseId === id);
-    return acc + (s?.winPercent ?? 0);
+  const byId = new Map(fieldScores.map((f) => [f.horseId, f]));
+  const sum = [...new Set(selectedIds)].reduce((acc, id) => {
+    const f = byId.get(id);
+    if (!f || f.scratched) return acc;
+    return acc + finiteOr(f.winProb ?? f.winPercent / 100, 0);
   }, 0);
-  return Math.min(100, Math.round(sum * 10) / 10);
+  return Math.min(100, Math.max(0, sum * 100));
 }
 
 /**
- * Çok bacaklı kupon için yaklaşık birleşik kazanma %.
- * Bağımsız varsayım: ∏(leg%/100) * 100
+ * Çok bacaklı kupon (çifte, 3'lü…6'lı ganyan) birleşik kazanma %.
+ * Bacaklar AYRI koşulardır (bağımsızlık varsayımı): ticket% = ∏(leg%/100) × 100.
+ * %0'lık bir bacak kuponu %0 yapar (eskiden yok sayılıp kupon şişiyordu).
+ * Sonuç yuvarlanmaz; gösterim formatWinPercent ile yapılır.
  */
 export function ticketWinPercent(legPercents: number[]): number {
-  const valid = legPercents.filter((p) => p > 0);
-  if (!valid.length) return 0;
-  const product = valid.reduce((acc, p) => acc * (p / 100), 1);
-  return Math.round(product * 1000) / 10;
+  if (!legPercents.length) return 0;
+  const product = legPercents.reduce(
+    (acc, p) => acc * (Math.min(100, Math.max(0, finiteOr(p, 0))) / 100),
+    1,
+  );
+  return Math.min(100, Math.max(0, product * 100));
+}
+
+/** UI için kazanma % metni (% işareti olmadan). Çok küçük değerler '<0.01'. */
+export function formatWinPercent(p: number): string {
+  if (!Number.isFinite(p) || p <= 0) return '0';
+  if (p >= 100) return '100';
+  if (p >= 1) return p.toFixed(1);
+  if (p >= 0.01) return p.toFixed(2);
+  return '<0.01';
+}
+
+/**
+ * Harville: sıralı bitiş olasılığı (sıralı ikili / üçlü / tabela).
+ * P(a,b,c) = p_a × p_b/(1−p_a) × p_c/(1−p_a−p_b). Sonuç % olarak.
+ */
+export function harvilleOrderedPercent(orderIds: string[], fieldScores: HorseSimScore[]): number {
+  if (!orderIds.length || new Set(orderIds).size !== orderIds.length) return 0;
+  const byId = new Map(fieldScores.filter((f) => !f.scratched).map((f) => [f.horseId, finiteOr(f.winProb, 0)]));
+  let prob = 1;
+  let used = 0;
+  for (const id of orderIds) {
+    const p = byId.get(id);
+    if (p == null || p <= 0) return 0;
+    const rest = 1 - used;
+    if (rest <= 1e-12) return 0;
+    prob *= Math.min(1, p / rest);
+    used += p;
+  }
+  return Math.min(100, Math.max(0, prob * 100));
+}
+
+/** Sırasız ilk-N (ör. TJK "ikili": iki at herhangi bir sırada ilk iki) — Harville permütasyon toplamı. */
+export function harvilleUnorderedPercent(ids: string[], fieldScores: HorseSimScore[]): number {
+  const uniq = [...new Set(ids)];
+  if (uniq.length !== ids.length || !uniq.length) return 0;
+  const perms = (arr: string[]): string[][] =>
+    arr.length <= 1 ? [arr] : arr.flatMap((x, i) => perms([...arr.slice(0, i), ...arr.slice(i + 1)]).map((r) => [x, ...r]));
+  const sum = perms(uniq).reduce((acc, order) => acc + harvilleOrderedPercent(order, fieldScores), 0);
+  return Math.min(100, Math.max(0, sum));
+}
+
+export interface CouponLegInput {
+  /** Bu bacakta seçilen at id'leri */
+  selectedIds: string[];
+  /** Bu bacağın koşusundaki tüm atlar (her bacak AYRI koşu) */
+  horses: SimHorseInput[];
+  ctx?: SimContext;
+}
+
+export interface CouponWinEstimate {
+  /** Birleşik kupon kazanma % (tek bacak = o seçim; çok bacak = bacakların çarpımı) */
+  winPercent: number;
+  legPercents: number[];
+  fieldScores: HorseSimScore[][];
+}
+
+/**
+ * Kupon simülasyonu için tek giriş. Her bacak kendi koşusunun alanıyla skorlanır.
+ * Boş bacaklar atlanır; alanda olmayan/koşmaz seçimler 0 katkı verir.
+ */
+export function estimateCouponWinPercent(legs: CouponLegInput[]): CouponWinEstimate {
+  const used = legs.filter((l) => l.selectedIds.length > 0);
+  if (!used.length) return { winPercent: 0, legPercents: [], fieldScores: [] };
+  const fieldScores = used.map((l) => scoreField(l.horses, l.ctx));
+  const legPercents = used.map((l, i) => legWinPercent(l.selectedIds, fieldScores[i]));
+  return { winPercent: ticketWinPercent(legPercents), legPercents, fieldScores };
 }
 
 /**
@@ -387,7 +548,9 @@ export function geminiFallbackAnalysis(
   horse: SimHorseInput,
   race?: Partial<Race> | { name?: string; trackType?: string },
   weather?: { condition?: string; temp?: number; moisture?: string; precipitation?: number },
+  lang: string = 'tr',
 ): { score: number; analysisText: string; recommendation: string; source: 'heuristic' } {
+  const en = lang !== 'tr';
   const ctx: SimContext = {
     trackType: (race as Race)?.trackType,
     precipitation: weather?.precipitation,
@@ -400,27 +563,28 @@ export function geminiFallbackAnalysis(
   );
 
   const bits: string[] = [];
-  if (components.form >= 15) bits.push('son formu olumlu');
-  else if (components.form <= 6) bits.push('son formu zayıf görünüyor');
-  if (components.agf >= 8) bits.push('AGF desteği var');
-  if (components.odds >= 12) bits.push('piyasa oranı favori sinyali veriyor');
-  if (components.weather >= 6) bits.push('zemin/hava uyumu iyi');
-  else if (components.weather <= -6) bits.push('zemin uyumu riskli');
-  if (components.jockey >= 5) bits.push('jokey katkısı pozitif');
-  if (components.calibration > 0) bits.push('yakın sonuç kalibrasyonu destekliyor');
+  if (components.form >= 15) bits.push(en ? 'recent form is positive' : 'son formu olumlu');
+  else if (components.form <= 6) bits.push(en ? 'recent form looks weak' : 'son formu zayıf görünüyor');
+  if (components.agf >= 8) bits.push(en ? 'there is AGF support' : 'AGF desteği var');
+  if (components.odds >= 12) bits.push(en ? 'market odds signal a favourite' : 'piyasa oranı favori sinyali veriyor');
+  if (components.weather >= 6) bits.push(en ? 'good ground/weather fit' : 'zemin/hava uyumu iyi');
+  else if (components.weather <= -6) bits.push(en ? 'ground fit is risky' : 'zemin uyumu riskli');
+  if (components.jockey >= 5) bits.push(en ? 'jockey contribution is positive' : 'jokey katkısı pozitif');
+  if (components.calibration > 0) bits.push(en ? 'recent-result calibration supports it' : 'yakın sonuç kalibrasyonu destekliyor');
 
   const summary =
     bits.length > 0
       ? bits.join('; ')
-      : 'mevcut program alanlarıyla nötr bir profil';
+      : en ? 'a neutral profile with the available programme fields' : 'mevcut program alanlarıyla nötr bir profil';
 
-  const analysisText =
-    `Sanal heuristik (Gemini kapalı/hata): ${horse.name} için skor %${score}. ` +
+  const analysisText = en
+    ? `Virtual heuristic (Gemini off/error): score ${score}% for ${horse.name}. ` + `${summary}. This is a virtual simulation analysis; it is not a real TPD sensor or a bet.`
+    : `Sanal heuristik (Gemini kapalı/hata): ${horse.name} için skor %${score}. ` +
     `${summary}. Bu bir sanal simülasyon analizidir; gerçek TPD sensörü veya bahis değildir.`;
 
-  let recommendation = '🟡 Standart Uyum';
-  if (score >= 75) recommendation = '🟢 Güçlü Uyum (sanal)';
-  else if (score <= 40) recommendation = '🔴 Zayıf Uyum (sanal)';
+  let recommendation = en ? '🟡 Standard fit' : '🟡 Standart Uyum';
+  if (score >= 75) recommendation = en ? '🟢 Strong fit (virtual)' : '🟢 Güçlü Uyum (sanal)';
+  else if (score <= 40) recommendation = en ? '🔴 Weak fit (virtual)' : '🔴 Zayıf Uyum (sanal)';
 
   return { score, analysisText, recommendation, source: 'heuristic' };
 }

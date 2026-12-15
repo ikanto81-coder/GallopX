@@ -3,15 +3,16 @@ import { getFirestore } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 
 const firebaseConfig = {
-  projectId: "resolute-epoch-8sjh2",
-  appId: "1:497560638925:web:8ce39246d29169a342a084",
-  apiKey: "AIzaSyBHrFcYp4JP0Y2kJP5CcWHjHsdAj3kSlMc",
-  authDomain: "resolute-epoch-8sjh2.firebaseapp.com",
-  storageBucket: "resolute-epoch-8sjh2.firebasestorage.app",
-  messagingSenderId: "497560638925"
+  projectId: "gallopx-auth-host",
+  appId: "1:1028235890774:web:2715425ff11b274958abf7",
+  apiKey: "AIzaSyAdW2O255NW9AIV63WXGG75pQw-ddMPMLM",
+  // STAGING flag: VITE_FIREBASE_AUTH_DOMAIN (build arg) overrides; unset = original Firebase domain (prod unchanged).
+  authDomain: (import.meta as any).env?.VITE_FIREBASE_AUTH_DOMAIN || "gallopx-auth-host.firebaseapp.com",
+  storageBucket: "gallopx-auth-host.firebasestorage.app",
+  messagingSenderId: "1028235890774",
 };
 
-// Initialize Firebase
+// Initialize Firebase (Spark project — Hosting + Auth; default Firestore)
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, "ai-studio-597d7277-8e74-4a5c-878b-5afaa687b258");
+export const db = getFirestore(app);
 export const auth = getAuth(app);

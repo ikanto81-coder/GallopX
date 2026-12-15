@@ -1,6 +1,8 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef, useLayoutEffect } from "react";
 import axios from "axios";
 import { calculateRisk } from "./utils/riskCalculator";
+import { clearScrollHolds } from "./lib/pin-scroll";
+import { adminSignInEntry } from "./lib/admin-entry";
 import { HorseList } from "./components/HorseList";
 import { HorseProfileView } from "./components/HorseProfileView";
 import { Sidebar } from "./components/Sidebar";
@@ -13,6 +15,7 @@ import { SettingsPanel } from "./components/SettingsPanel";
 import { SubscriptionPanel } from "./components/SubscriptionPanel";
 import { BettingTicketSimulation } from "./components/BettingTicket";
 import { WelcomeScreen } from "./components/WelcomeScreen";
+import { PremiumInsights } from "./components/PremiumInsights";
 import { LandingPage } from "./components/LandingPage";
 import { RaceBulletin } from "./components/RaceBulletin";
 import { TrackAndWeatherLive } from "./components/TrackAndWeatherLive";
@@ -31,29 +34,62 @@ import {
   AlertTriangle,
   X,
   LogIn,
+  LogOut,
 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { Horse, Jockey, Race } from "./types";
 import { useLanguage } from "./context/LanguageContext";
+import { upperL } from "./lib/locale-case";
+import { raceLabelL, conditionL, hippodromeL } from "./i18n/values";
 import { useAuth } from "./context/AuthContext";
 import { AuthModal } from "./components/AuthModal";
 import { PremiumUpsellBanner } from "./components/PremiumUpsellBanner";
 import { SimulationLegalNotice } from "./components/SimulationLegalNotice";
 import { AdSlot } from "./components/AdSlot";
 import { MVP_TURKEY_ONLY, DEFAULT_NEWS_COUNTRY } from "./lib/features";
+import { SiteDisclaimer } from "./components/SiteDisclaimer";
+import { tracksForCountry, FOREIGN_NOTE_TR, isForeignRace } from "./lib/track-list";
+
+/** Retry transient gateway errors (502/503/504) and network failures with backoff. */
+async function getWithRetry(url: string, attempts = 3) {
+  let last: any;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await axios.get(url, { timeout: 30000 });
+    } catch (e: any) {
+      last = e;
+      const st = e?.response?.status;
+      if (st && ![502, 503, 504, 429].includes(st)) throw e;
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 700 * 2 ** i));
+    }
+  }
+  throw last;
+}
 
 export default function App() {
-  const { t, language } = useLanguage();
+  const { t, language, L, tv } = useLanguage();
   const [showLandingPage, setShowLandingPage] = useState(true);
   const [showWelcome, setShowWelcome] = useState(false);
   const [activeTab, setActiveTab] = useState("dashboard");
+  /** Scroll container of the tab content (desktop) — a newly opened tab always starts at the top. */
+  const tabScrollRef = useRef<HTMLDivElement | null>(null);
+  const firstTabRender = useRef(true);
+  useLayoutEffect(() => {
+    if (firstTabRender.current) { firstTabRender.current = false; return; }
+    try { clearScrollHolds(); if (tabScrollRef.current) tabScrollRef.current.scrollTop = 0; window.scrollTo({ top: 0, left: 0 }); } catch { /* */ }
+  }, [activeTab]);
   const [selectedHorseId, setSelectedHorseId] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(true);
   const {
     user,
+    isAdmin,
+    isAuthenticated,
+    displayEmail,
     loading: authLoading,
+    authError,
+    clearAuthError,
     subscriptionPlan,
     setSubscriptionPlan,
     logout,
@@ -61,10 +97,16 @@ export default function App() {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  // After Google redirect failure, surface authError in AuthModal
+  useEffect(() => {
+    if (authError) setShowAuthModal(true);
+  }, [authError]);
   const [showAdminDashboard, setShowAdminDashboard] = useState(false);
   const [showPremiumUpsell, setShowPremiumUpsell] = useState(false);
   const pendingEnterAfterAuth = useRef(false);
   const wasAuthenticated = useRef(false);
+  // Admin auto-enter: once per admin session (successful admin login or existing admin session on reload)
+  const adminAutoEntered = useRef(false);
 
   const PREMIUM_UPSELL_KEY = "gx_premium_upsell_dismissed";
 
@@ -94,13 +136,25 @@ export default function App() {
   };
 
   const handleEnterApp = () => {
-    if (user) {
-      enterApp({ welcome: true, upsell: subscriptionPlan === "free" });
+    if (isAuthenticated) {
+      enterApp({ welcome: true, upsell: subscriptionPlan === "free" && !isAdmin });
       return;
     }
     pendingEnterAfterAuth.current = true;
     setShowAuthModal(true);
   };
+
+  const enterQueryHandled = useRef(false);
+  useEffect(() => {
+    if (enterQueryHandled.current || authLoading) return;
+    try {
+      if (!new URLSearchParams(window.location.search).has("enter")) return;
+    } catch {
+      return;
+    }
+    enterQueryHandled.current = true;
+    handleEnterApp();
+  }, [authLoading, isAuthenticated]);
 
   // API Data States
   const [apiHorses, setApiHorses] = useState<Horse[]>([]);
@@ -108,6 +162,7 @@ export default function App() {
   const [apiJockeys, setApiJockeys] = useState<Jockey[]>([]);
   const [apiTracks, setApiTracks] = useState<any[]>([]);
   const [apiNews, setApiNews] = useState<any[]>([]);
+  const [newsLoaded, setNewsLoaded] = useState(false);
   const [newsCountry, setNewsCountry] = useState<string>("tr");
   const [apiRaces, setApiRaces] = useState<Race[]>([]);
   const [selectedRaceId, setSelectedRaceId] = useState<string | null>(null);
@@ -139,15 +194,19 @@ export default function App() {
     }
   }, [selectedRaceId, apiRaces, apiTracks]);
 
+  // No AdSense/AdMob: every AdSlot renders an affiliate (product/service) link — see components/AdSlot.tsx.
+
   // Fetch contextual news
   useEffect(() => {
     async function loadNews() {
       setApiNewsError(null);
+      setNewsLoaded(false);
       try {
         const newsRes = await axios.get(
           `/api/data/news?country=${newsCountry}`,
         );
-        setApiNews(newsRes.data || []);
+        setApiNews(Array.isArray(newsRes.data) ? newsRes.data : []);
+        setNewsLoaded(true);
       } catch (e: any) {
         console.error("Failed to load news", e);
         setApiNewsError(
@@ -155,6 +214,7 @@ export default function App() {
             "Gerçek haber servisi (RSS/API) engellendi veya 503 hatası.",
         );
         setApiNews([]);
+        setNewsLoaded(true);
         setSystemErrors((prev) => [
           ...prev,
           {
@@ -184,6 +244,32 @@ export default function App() {
     },
   ]);
 
+  // Premium AGF-drop alerts → in-app notification center (server decides eligibility).
+  useEffect(() => {
+    if (!user?.uid) return;
+    let off = false;
+    const load = async () => {
+      try {
+        const tok = await user.getIdToken();
+        const r = await fetch("/api/alerts", { headers: { Authorization: `Bearer ${tok}` } });
+        if (!r.ok || off) return;
+        const j = await r.json();
+        setNotifications((prev: any[]) => {
+          const ids = new Set(prev.map((n) => n.id));
+          const fresh = (j.alerts || []).filter((a: any) => !ids.has(a.id)).map((a: any) => ({
+            id: a.id, title: a.kind === "scratched" ? `${a.horseName}: koşmaz` : t("alerts.title"), message: a.message,
+            time: new Date(a.at).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit" }),
+            type: "race", read: !!a.read,
+          }));
+          return fresh.length ? [...fresh, ...prev] : prev;
+        });
+      } catch { /* ignore */ }
+    };
+    load();
+    const iv = setInterval(load, 3 * 60_000);
+    return () => { off = true; clearInterval(iv); };
+  }, [user?.uid, subscriptionPlan]);
+
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const markAllAsRead = () => {
@@ -199,10 +285,10 @@ export default function App() {
     async function loadData() {
       try {
         const [horsesRes, jockeysRes, tracksRes, racesRes] = await Promise.all([
-          axios.get("/api/data/horses"),
-          axios.get("/api/data/jockeys"),
-          axios.get("/api/data/tracks"),
-          axios.get("/api/data/races"),
+          getWithRetry("/api/data/horses"),
+          getWithRetry("/api/data/jockeys"),
+          getWithRetry("/api/data/tracks"),
+          getWithRetry("/api/data/races"),
         ]);
 
         const hData = horsesRes.data.data;
@@ -238,7 +324,8 @@ export default function App() {
         }
 
         if (rData.length > 0) {
-          setSelectedRaceId(rData[0].id);
+          const firstOpen = rData.find((r: any) => !r.locked) || rData[0];
+          setSelectedRaceId(firstOpen.id);
         }
       } catch (e) {
         console.error("Error loading data", e);
@@ -247,7 +334,8 @@ export default function App() {
       }
     }
     loadData();
-  }, []);
+    // Re-fetch when identity/plan changes: the server returns tier-limited data.
+  }, [user?.uid, subscriptionPlan, isAdmin]);
 
   // MVP #9: bounce disabled international tabs
   useEffect(() => {
@@ -274,6 +362,7 @@ export default function App() {
     if (!statFilterModal || statFilterModal === "all") return currentHorses;
     return currentHorses.filter((horse) => {
       const riskAnalysis = calculateRisk(horse, "all", "all", t);
+      if (riskAnalysis.noData) return false;
       if (statFilterModal === "highRisk") return riskAnalysis.riskScore > 75;
       if (statFilterModal === "trusted") return riskAnalysis.riskScore < 35;
       if (statFilterModal === "surprise")
@@ -281,6 +370,15 @@ export default function App() {
       return true;
     });
   }, [currentHorses, statFilterModal, t]);
+
+  useEffect(() => {
+    const f = (e: Event) => { const tab = (e as CustomEvent).detail; if (typeof tab === 'string') { setActiveTab(tab); try { window.scrollTo({ top: 0 }); } catch { /* */ } } };
+    window.addEventListener('gx-nav', f); return () => window.removeEventListener('gx-nav', f);
+  }, []);
+  useEffect(() => {
+    const f = (e: Event) => { const id = (e as CustomEvent).detail; if (typeof id === 'string' && id) setSelectedRaceId(id); };
+    window.addEventListener('gx-select-race', f); return () => window.removeEventListener('gx-select-race', f);
+  }, []);
 
   useEffect(() => {
     if (isDarkMode) {
@@ -293,26 +391,40 @@ export default function App() {
   // Logged-out users must stay on landing (refresh / logout must not skip into app)
   useEffect(() => {
     if (authLoading) return;
-    if (!user) {
+    if (!isAuthenticated) {
       setShowLandingPage(true);
       setShowWelcome(false);
       setShowPremiumUpsell(false);
       wasAuthenticated.current = false;
+      adminAutoEntered.current = false;
       return;
     }
-    if (pendingEnterAfterAuth.current) {
+    if (isAdmin && !adminAutoEntered.current) {
+      adminAutoEntered.current = true;
+      pendingEnterAfterAuth.current = false;
+      wasAuthenticated.current = true;
+      const entry = adminSignInEntry();
+      enterApp({ welcome: entry.welcome, upsell: entry.upsell });
+      // Admin lands in the app; the admin panel (a blocking modal) opens only from the sidebar button.
+      setShowAuthModal(false);
+      return;
+    }
+    // Auth completed while the auth modal was open (e.g. opened from landing
+    // without ?enter=1): onSuccess sets the ref only after this effect ran,
+    // so also treat an open modal as intent to enter the app.
+    if (pendingEnterAfterAuth.current || showAuthModal) {
       pendingEnterAfterAuth.current = false;
       wasAuthenticated.current = true;
       enterApp({
         welcome: true,
-        upsell: true, // banner self-hides if plan is not free
+        upsell: !isAdmin, // banner self-hides if plan is not free
       });
       return;
     }
     if (!wasAuthenticated.current) {
       wasAuthenticated.current = true;
     }
-  }, [user, authLoading]);
+  }, [isAuthenticated, isAdmin, authLoading]);
 
   // Handle race horses: prefer daily-program horses; demo generator only as labeled fallback
   useEffect(() => {
@@ -320,6 +432,11 @@ export default function App() {
       if (!selectedRaceId || apiRaces.length === 0) return;
       const race = apiRaces.find((r) => r.id === selectedRaceId);
       if (!race) return;
+      if ((race as any).locked) {
+        // Tier-locked on the server: no horse data, never generate demo horses.
+        setCurrentHorses([]);
+        return;
+      }
 
       const programHorses = (race.horseIds || [])
         .map((id) => apiHorses.find((h) => h.id === id))
@@ -443,11 +560,12 @@ export default function App() {
       open={showAuthModal}
       onClose={() => {
         setShowAuthModal(false);
+        clearAuthError();
         // Cancelling auth while logged out keeps them on landing
-        if (!user) pendingEnterAfterAuth.current = false;
+        if (!isAuthenticated) pendingEnterAfterAuth.current = false;
       }}
       onSuccess={() => {
-        // onAuthStateChanged effect also handles enter; mark intent
+        // onAuthStateChanged / admin login effect also handles enter; mark intent
         pendingEnterAfterAuth.current = true;
       }}
       initialMode="register"
@@ -455,7 +573,7 @@ export default function App() {
   );
 
   // Hard gate: no sidebar app without auth; landing is the public front door
-  if (!user || showLandingPage) {
+  if ((!user && !isAdmin) || showLandingPage) {
     return (
       <>
         {authModal}
@@ -470,6 +588,14 @@ export default function App() {
       {showAdminDashboard && (
         <AdminDashboard
           onClose={() => setShowAdminDashboard(false)}
+          onLogout={async () => {
+            setShowAdminDashboard(false);
+            await logout();
+            setShowLandingPage(true);
+            setShowWelcome(false);
+            setShowPremiumUpsell(false);
+            setShowAuthModal(true);
+          }}
           systemErrors={systemErrors}
           onClearErrors={() => setSystemErrors([])}
         />
@@ -491,18 +617,22 @@ export default function App() {
           subscriptionPlan={subscriptionPlan}
           onBackToLanding={() => setShowLandingPage(true)}
           onOpenAdmin={() => setShowAdminDashboard(true)}
+          isAdmin={isAdmin}
         />
 
-        <div className="flex flex-col flex-1 h-full w-full relative">
-          <header className="h-24 shrink-0 bg-white border-b border-gray-200 flex items-center justify-between px-4 lg:px-8 z-20">
-            <div className="flex items-center gap-4">
+        <div className="flex flex-col flex-1 min-w-0 h-full w-full relative">
+          <header className="h-24 shrink-0 bg-white border-b border-gray-200 flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-4 lg:px-8 z-20">
+            <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
               <button
                 onClick={() => setSidebarOpen(true)}
-                className="p-2 -ml-2 rounded-lg text-gray-500 hover:bg-gray-100 lg:hidden"
+                aria-label={L("Menüyü aç", "Open menu")}
+                data-testid="menu-open"
+                className="p-2 -ml-2 shrink-0 rounded-lg text-gray-500 hover:bg-gray-100 lg:hidden"
               >
                 <Menu size={20} />
               </button>
-              <h1 className="hidden sm:flex flex-col leading-none">
+              <img src="/brand/gallopx-mark.svg" alt="GallopX" data-testid="header-logo" className="block h-7 w-[42px] min-w-[42px] sm:h-12 sm:w-auto sm:min-w-0 object-contain shrink-0" />
+              <h1 className="hidden sm:flex shrink-0 flex-col leading-none">
                 <span className="text-xl font-black tracking-tight text-gray-900">
                   Gallop<span className="text-blue-500">X</span>
                 </span>
@@ -510,31 +640,32 @@ export default function App() {
                   Intelligence
                 </span>
               </h1>
-              <div className="flex items-center gap-3 bg-[#1E293B] border-2 border-slate-600 px-4 py-2.5 rounded-xl ml-0 sm:ml-4 text-white shadow-lg shadow-indigo-500/20">
-                <Trophy size={20} className="text-amber-400" />
+              <div className="flex items-center gap-1 sm:gap-3 min-w-0 flex-1 max-w-xl bg-[#1E293B] border-2 border-slate-600 px-1.5 sm:px-4 py-2 sm:py-2.5 rounded-xl ml-0 sm:ml-4 text-white shadow-lg shadow-indigo-500/20">
+                <Trophy size={20} className="hidden sm:block text-amber-400 shrink-0" />
                 <select
                   value={selectedRaceId || ""}
                   onChange={(e) => {
                     setSelectedRaceId(e.target.value);
                     setSelectedHorseId(null);
                   }}
-                  className="bg-transparent border-none text-base sm:text-lg font-black text-white focus:ring-0 cursor-pointer outline-none w-56 sm:w-auto tracking-wide"
+                  className="bg-transparent border-none text-xs sm:text-lg font-bold sm:font-black text-white focus:ring-0 cursor-pointer outline-none w-full min-w-0 truncate tracking-wide"
                 >
                   {apiRaces.map((race) => (
                     <option key={race.id} value={race.id} className="bg-[#1E293B] text-white font-bold py-2 text-base">
-                      {new Date(race.datetime).toLocaleTimeString([], {
+                      {new Date(race.datetime).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", 
                         hour: "2-digit",
                         minute: "2-digit",
                       })}{" "}
-                      - {race.name} (
-                      {apiTracks.find((t) => t.id === race.hippodromeId)?.name})
+                      - {raceLabelL(race.name, language)} (
+                      {hippodromeL(apiTracks.find((t) => t.id === race.hippodromeId)?.name || "", language)})
+                      {(race as any).locked ? " 🔒" : ""}
                     </option>
                   ))}
                 </select>
               </div>
             </div>
 
-            <div className="flex items-center gap-4 relative">
+            <div className="flex items-center gap-1 sm:gap-4 relative shrink-0">
               <button
                 className="p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded-full hover:bg-gray-50 dark:hover:bg-gray-800 transition relative"
                 onClick={() => setShowNotifications(!showNotifications)}
@@ -546,7 +677,7 @@ export default function App() {
               </button>
 
               {showNotifications && (
-                <div className="absolute top-full mt-2 right-0 w-80 bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-800 z-50 overflow-hidden transform origin-top-right transition-all">
+                <div className="absolute top-full mt-2 right-0 w-80 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-800 z-50 overflow-hidden transform origin-top-right transition-all">
                   <div className="p-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
                     <h3 className="font-bold text-gray-900 dark:text-white">
                       {t("app.notifications")}
@@ -610,14 +741,36 @@ export default function App() {
                 </div>
               )}
 
-              <div className="relative">
-                {user ? (
+              <div className="relative flex items-center gap-2">
+                {isAuthenticated && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setShowUserMenu(false);
+                      setShowAdminDashboard(false);
+                      await logout();
+                      setShowLandingPage(true);
+                      setShowWelcome(false);
+                      setShowPremiumUpsell(false);
+                      // Land on public door so Google/Firebase login is available
+                      setShowAuthModal(true);
+                    }}
+                    data-testid="header-logout"
+                    className="flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-black transition-all shadow-sm whitespace-nowrap shrink-0"
+                    aria-label={t("app.logout")}
+                    title={t("app.logout")}
+                  >
+                    <LogOut size={14} className="sm:hidden" aria-hidden="true" />
+                    <span className="hidden sm:inline">{t("app.logout")}</span>
+                  </button>
+                )}
+                {isAuthenticated ? (
                   <button
                     onClick={() => setShowUserMenu(!showUserMenu)}
-                    className="w-8 h-8 rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 flex items-center justify-center text-white font-bold text-xs ring-2 ring-transparent focus:ring-indigo-300 transition-all"
-                    title={user.email || undefined}
+                    className="w-8 h-8 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 flex items-center justify-center text-white font-bold text-xs ring-2 ring-transparent focus:ring-indigo-300 transition-all"
+                    title={displayEmail || undefined}
                   >
-                    {(user.email || "U").slice(0, 2).toUpperCase()}
+                    {upperL((displayEmail || (isAdmin ? "A" : "U")).slice(0, 2), language)}
                   </button>
                 ) : (
                   <button
@@ -629,14 +782,14 @@ export default function App() {
                   </button>
                 )}
 
-                {showUserMenu && user && (
+                {showUserMenu && isAuthenticated && (
                   <div className="absolute top-full mt-2 right-0 w-64 bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-800 z-50 overflow-hidden transform origin-top-right transition-all">
                     <div className="p-4 border-b border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/50">
                       <p className="font-bold text-gray-900 dark:text-white">
-                        {t("app.analystDemo")}
+                        {isAdmin ? "Admin" : t("app.analystDemo")}
                       </p>
                       <p className="text-xs text-gray-500 font-medium truncate">
-                        {user.email}
+                        {displayEmail}
                       </p>
                       <div className="mt-3 flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
@@ -687,14 +840,17 @@ export default function App() {
                       <button
                         onClick={async () => {
                           setShowUserMenu(false);
+                          setShowAdminDashboard(false);
                           await logout();
                           setShowLandingPage(true);
                           setShowWelcome(false);
                           setShowPremiumUpsell(false);
+                          setShowAuthModal(true);
                         }}
-                        className="w-full text-left px-3 py-2 text-sm font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
+                        className="w-full text-left px-3 py-2.5 text-sm font-black text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors border border-red-200 dark:border-red-800"
                       >
                         {t("app.logout")}
+                        {isAdmin ? " · Google ile devam" : ""}
                       </button>
                     </div>
                   </div>
@@ -717,12 +873,18 @@ export default function App() {
           />
 
           <main className="flex-1 overflow-hidden relative">
-            <div className="h-full overflow-y-auto p-4 lg:p-8">
+            <div ref={tabScrollRef} data-testid="tab-scroll" className="h-full overflow-y-auto p-4 lg:p-8" style={{ overflowAnchor: 'none' }}>
               <div className="max-w-7xl mx-auto w-full">
+                <AdSlot
+                  subscriptionPlan={subscriptionPlan}
+                  isAdmin={isAdmin}
+                  variant="top"
+                  className="mb-6"
+                />
                 {activeTab === "dashboard" && (
                   <>
                     {/* MVP #9: country switcher removed — Türkiye hipodrom seçici */}
-                    <div className="mb-6 flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
+                    <div className="mb-6 flex flex-wrap items-center gap-2 pb-2">
                       <button
                         onClick={() =>
                           setCountryFlow({ country: "Türkiye", step: "hippodromes" })
@@ -730,11 +892,16 @@ export default function App() {
                         className="px-5 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 shadow-sm text-sm font-bold text-indigo-700 hover:bg-indigo-100 transition-all shrink-0 flex items-center gap-2"
                       >
                         <MapPin size={16} />
-                        Türkiye Hipodromları
+                        {L("Türkiye Hipodromları", "Turkish Racecourses")}
                       </button>
-                      <span className="px-3 py-2.5 text-xs font-semibold text-gray-400 flex items-center">
-                        MVP: yalnızca TJK / Türkiye
-                      </span>
+                      {([["GB", "🇬🇧 Birleşik Krallık (YD)"], ["US", "🇺🇸 ABD (YD)"]] as const).map(([cc, lbl]) =>
+                        tracksForCountry(apiTracks, cc).length > 0 ? (
+                          <button key={cc} data-testid={`country-${cc}`} onClick={() => setCountryFlow({ country: cc, step: "hippodromes" })}
+                            className="px-5 py-2.5 rounded-xl border border-sky-200 bg-sky-50 shadow-sm text-sm font-bold text-sky-700 hover:bg-sky-100 transition-all">
+                            {lbl} <span className="ml-1 text-[10px] font-semibold text-sky-600">{FOREIGN_NOTE_TR}</span>
+                          </button>
+                        ) : null,
+                      )}
                     </div>
 
                     <div className="mb-6 lg:mb-8">
@@ -750,12 +917,14 @@ export default function App() {
                       onStatClick={setStatFilterModal}
                     />
 
-                    {subscriptionPlan === "free" && (
-                      <div className="mt-6 space-y-3">
-                        <AdSlot
-                          subscriptionPlan={subscriptionPlan}
-                          onUpgrade={() => setActiveTab("subscription")}
-                        />
+                    <div className="mt-6 space-y-3">
+                      <AdSlot
+                        subscriptionPlan={subscriptionPlan}
+                        isAdmin={isAdmin}
+                        variant="inline"
+                        onUpgrade={() => setActiveTab("subscription")}
+                      />
+                      {subscriptionPlan === "free" && !isAdmin && (
                         <button
                           type="button"
                           onClick={() => setActiveTab("subscription")}
@@ -768,46 +937,54 @@ export default function App() {
                             {t("app.upgrade")}
                           </span>
                         </button>
-                      </div>
-                    )}
+                      )}
+                    </div>
 
                     {selectedRace && (
                       <div className="mt-8 mb-6 p-5 bg-gradient-to-r from-indigo-50 to-white border border-indigo-100 rounded-3xl flex flex-col md:flex-row gap-4 justify-between md:items-center shadow-sm">
                         <div>
                           <div className="flex items-center gap-2 mb-1">
                             <span className="bg-indigo-600 text-white text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md">
-                              Seçili Koşu
+                              {L("Seçili Koşu", "Selected Race")}
                             </span>
                             <h3 className="text-xl font-black text-indigo-900">
-                              {selectedRace.name}
+                              {raceLabelL(selectedRace.name, language)}
                             </h3>
                           </div>
                           <p className="text-sm text-indigo-700 font-medium flex items-center gap-2">
                             <span>
                               {new Date(
                                 selectedRace.datetime,
-                              ).toLocaleDateString()}{" "}
+                              ).toLocaleDateString(language === "tr" ? "tr-TR" : "en-GB", { timeZone: "Europe/Istanbul" })}{" "}
                               {new Date(
                                 selectedRace.datetime,
-                              ).toLocaleTimeString([], {
+                              ).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", 
                                 hour: "2-digit",
                                 minute: "2-digit",
                               })}
                             </span>
                             <span className="w-1 h-1 rounded-full bg-indigo-300" />
                             <span>
-                              {selectedRace.distance}m {selectedRace.trackType}
+                              {selectedRace.distance}m {tv(selectedRace.trackType)}
                             </span>
                             <span className="w-1 h-1 rounded-full bg-indigo-300" />
                             <span>
-                              İkramiye: {selectedRace.prize.toLocaleString()} ₺
+                              {L("İkramiye", "Prize")}: {selectedRace.prize.toLocaleString()} ₺
                             </span>
                           </p>
                         </div>
                         <div className="text-indigo-700 bg-white border border-indigo-100 px-4 py-2 rounded-xl text-sm font-bold shadow-sm self-start md:self-auto">
-                          Şart: {selectedRace.condition}
+                          {L("Şart", "Conditions")}: {conditionL(selectedRace.condition, language)}
                         </div>
                       </div>
+                    )}
+                    {selectedRace && (
+                      <PremiumInsights
+                        raceId={selectedRace.id}
+                        hippodromeId={selectedRace.hippodromeId}
+                        country={(selectedRace as any).country || "TR"}
+                        onOpenSubscription={() => setActiveTab("subscription")}
+                      />
                     )}
                   </>
                 )}
@@ -879,13 +1056,13 @@ export default function App() {
                               {t("main.sort.desc")}
                             </p>
                           </div>
-                          <div className="flex items-center bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                          <div className="grid grid-cols-2 w-full sm:w-auto sm:flex items-center bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                             <select
                               value={targetTrackType}
                               onChange={(e) =>
                                 setTargetTrackType(e.target.value as any)
                               }
-                              className="bg-transparent border-0 text-sm font-bold text-indigo-700 py-2.5 pl-4 pr-8 focus:ring-0 cursor-pointer border-r border-gray-100 outline-none hover:bg-gray-50 transition-colors"
+                              className="min-w-0 w-full truncate bg-transparent border-0 text-sm font-bold text-indigo-700 py-2.5 pl-3 sm:pl-4 pr-7 sm:pr-8 focus:ring-0 cursor-pointer border-r border-gray-100 outline-none hover:bg-gray-50 transition-colors"
                             >
                               <option value="all">{t("main.track.all")}</option>
                               <option value="Çim">
@@ -907,7 +1084,7 @@ export default function App() {
                                     : Number(e.target.value),
                                 )
                               }
-                              className="bg-transparent border-0 text-sm font-bold text-indigo-700 py-2.5 pl-4 pr-8 focus:ring-0 cursor-pointer outline-none hover:bg-gray-50 transition-colors"
+                              className="min-w-0 w-full truncate bg-transparent border-0 text-sm font-bold text-indigo-700 py-2.5 pl-3 sm:pl-4 pr-7 sm:pr-8 focus:ring-0 cursor-pointer outline-none hover:bg-gray-50 transition-colors"
                             >
                               <option value="all">
                                 {t("main.distance.all")}
@@ -930,12 +1107,10 @@ export default function App() {
                           <div className="flex flex-col items-center justify-center p-20 text-center bg-white rounded-3xl border border-gray-200">
                             <Activity className="w-12 h-12 text-indigo-500 mb-4 animate-bounce" />
                             <h3 className="text-xl font-black text-gray-900 mb-2">
-                              Yarış verisi yükleniyor...
+                              {L("Yarış verisi yükleniyor...", "Loading race data...")}
                             </h3>
                             <p className="text-gray-500 max-w-md">
-                              Aktif koşu için safkan profilleri, jokey
-                              değişiklikleri ve geçmiş koşu verileri sunucudan
-                              alınıyor. Lütfen bekleyin.
+                              {L("Aktif koşu için safkan profilleri, jokey değişiklikleri ve geçmiş koşu verileri sunucudan alınıyor. Lütfen bekleyin.", "Thoroughbred profiles, jockey changes and past race data for the active race are being fetched from the server. Please wait.")}
                             </p>
                           </div>
                         ) : (
@@ -974,13 +1149,13 @@ export default function App() {
                                 className="bg-emerald-600 text-white hover:bg-emerald-700 px-8 py-4 rounded-2xl font-black text-lg transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 group w-full sm:w-auto"
                               >
                                 <Layers size={20} />
-                                Yarış Bülteni (Program)
+                                {L("Yarış Bülteni (Program)", "Race Bulletin (Program)")}
                               </button>
                               <button
                                 onClick={() => setActiveTab("profiles")}
                                 className="bg-white text-indigo-700 border-2 border-indigo-200 hover:border-indigo-400 hover:bg-indigo-50 px-8 py-4 rounded-2xl font-black text-lg transition-all shadow-sm hover:shadow flex items-center justify-center gap-2 group w-full sm:w-auto"
                               >
-                                At, Jokey ve Apranti Profilleri
+                                {L("At, Jokey ve Apranti Profilleri", "Horse, Jockey and Apprentice Profiles")}
                                 <ExternalLink
                                   size={20}
                                   className="group-hover:translate-x-1 transition-transform"
@@ -990,7 +1165,7 @@ export default function App() {
                                 onClick={() => setActiveTab("analysis")}
                                 className="bg-indigo-600 text-white hover:bg-indigo-700 px-8 py-4 rounded-2xl font-black text-lg transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 group w-full sm:w-auto"
                               >
-                                Sistem Analizine Git
+                                {L("Sistem Analizine Git", "Go to System Analysis")}
                                 <ExternalLink
                                   size={20}
                                   className="group-hover:translate-x-1 transition-transform"
@@ -1073,7 +1248,9 @@ export default function App() {
                             ) : (
                               <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 text-center">
                                 <p className="text-xs text-gray-400">
-                                  Canlı kaynak aranıyor...
+                                  {newsLoaded
+                                    ? L("Şu anda gösterilecek güncel haber yok.", "There is no current news to show right now.")
+                                    : L("Haberler yükleniyor...", "Loading news...")}
                                 </p>
                               </div>
                             )}
@@ -1116,13 +1293,36 @@ export default function App() {
                       />
                     )}
 
-                    {subscriptionPlan === "free" && (
-                      <div className="mb-6">
-                        <AdSlot
-                          subscriptionPlan={subscriptionPlan}
-                          variant="inline"
-                          onUpgrade={() => setActiveTab("subscription")}
-                        />
+                    <div className="empty:hidden mb-6">
+                      <AdSlot
+                        subscriptionPlan={subscriptionPlan}
+                        isAdmin={isAdmin}
+                        variant="inline"
+                        onUpgrade={() => setActiveTab("subscription")}
+                      />
+                    </div>
+
+                    {selectedRace && (selectedRace as any).country && (selectedRace as any).country !== "TR" && (
+                      <div data-testid="foreign-race-note" className="rounded-2xl border border-sky-200 bg-sky-50 p-3 text-sky-900 text-sm">
+                        {t("premium.foreign.note")}
+                      </div>
+                    )}
+                    {(selectedRace as any)?.locked && (
+                      <div data-testid="race-locked" className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-900">
+                        <h3 className="font-black text-lg">🔒 {L("Bu koşunun detayları kilitli", "The details of this race are locked")}</h3>
+                        <p className="text-sm mt-1">
+                          {raceLabelL(selectedRace?.name || "", language)} · {selectedRace?.distance}m {tv(selectedRace?.trackType)} ·{" "}
+                          {(selectedRace as any).horseCount ?? 0} {L("at", "horses")}
+                        </p>
+                        <p className="text-sm mt-2">
+                          {L("Ücretsiz planda her hipodromun günün ilk koşusu tam detaylıdır. Diğer koşuların at listesi, AGF, jokey/kilo ve analizleri Standart veya Premium üyelikte açılır.", "On the free plan the first race of the day at each racecourse is fully detailed. The horse list, AGF, jockey/weight and analyses of the other races open with a Standard or Premium membership.")}
+                        </p>
+                        <button
+                          onClick={() => setActiveTab("subscription")}
+                          className="mt-3 px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-sm"
+                        >
+                          {L("Paketleri gör", "See plans")}
+                        </button>
                       </div>
                     )}
 
@@ -1164,6 +1364,7 @@ export default function App() {
                     isDarkMode={isDarkMode}
                     onToggleDarkMode={() => setIsDarkMode(!isDarkMode)}
                     subscriptionPlan={subscriptionPlan}
+                    isAdmin={isAdmin}
                   />
                 )}
 
@@ -1171,6 +1372,7 @@ export default function App() {
                   <SubscriptionPanel
                     currentPlan={subscriptionPlan}
                     onSelectPlan={setSubscriptionPlan}
+                    onNeedLogin={() => setShowAuthModal(true)}
                   />
                 )}
 
@@ -1181,9 +1383,11 @@ export default function App() {
                       jockeys={currentJockeys}
                       selectedRace={apiRaces.find((r) => r.id === selectedRaceId) || null}
                       horses={currentHorses}
+                      races={apiRaces}
+                      allHorses={apiHorses}
                       liveWeather={liveWeather}
                     />
-                    <MyTickets />
+                    <MyTickets races={apiRaces} horses={apiHorses} />
                   </div>
                 )}
 
@@ -1221,10 +1425,10 @@ export default function App() {
                                 : statFilterModal === "trusted"
                                   ? t("stats.trusted")
                                   : t("stats.surprise")}{" "}
-                            Profilleri
+                            {L("Profilleri", "Profiles")}
                           </h3>
                           <p className="text-sm font-medium text-gray-500 mt-1">
-                            Bu kritere uyan atlar listeleniyor.
+                            {L("Bu kritere uyan atlar listeleniyor.", "Horses matching this criterion are listed.")}
                           </p>
                         </div>
                         <button
@@ -1258,17 +1462,17 @@ export default function App() {
                           <h3 className="text-xl font-black text-gray-900 dark:text-white">
                             {countryFlow.country} -{" "}
                             {countryFlow.step === "hippodromes"
-                              ? "Hipodromlar"
+                              ? L("Hipodromlar", "Racecourses")
                               : countryFlow.step === "races"
-                                ? "Yarış Takvimi"
-                                : "Koşan Atlar"}
+                                ? L("Yarış Takvimi", "Race Calendar")
+                                : L("Koşan Atlar", "Runners")}
                           </h3>
                           <p className="text-sm font-medium text-gray-500 mt-1">
                             {countryFlow.step === "hippodromes"
-                              ? "Lütfen yarışların listesini görmek için bir hipodrom seçin."
+                              ? L("Lütfen yarışların listesini görmek için bir hipodrom seçin.", "Please choose a racecourse to see its races.")
                               : countryFlow.step === "races"
-                                ? "Atları, koşanları ve istatistikleri görmek için bir yarış seçin."
-                                : "Yarşı simüle etmek veya tekli at analizini görmek için seçim yapın."}
+                                ? L("Atları, koşanları ve istatistikleri görmek için bir yarış seçin.", "Choose a race to see the horses, runners and statistics.")
+                                : L("Yarşı simüle etmek veya tekli at analizini görmek için seçim yapın.", "Choose to simulate the race or see a single-horse analysis.")}
                           </p>
                         </div>
                         <div className="flex gap-2">
@@ -1300,24 +1504,7 @@ export default function App() {
                       <div className="p-6 overflow-y-auto">
                         {countryFlow.step === "hippodromes" && (
                           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                            {apiTracks
-                              .filter(
-                                (t) =>
-                                  t.country
-                                    ?.toLowerCase()
-                                    .includes(
-                                      countryFlow.country.toLowerCase(),
-                                    ) ||
-                                  (countryFlow.country === "Amerika" &&
-                                    (t.country?.toLowerCase() === "usa" ||
-                                      t.country?.toLowerCase() === "Amerika" ||
-                                      t.country?.toLowerCase() === "abd")) ||
-                                  (countryFlow.country === "İngiltere" &&
-                                    (t.country?.toLowerCase() === "uk" ||
-                                      t.country
-                                        ?.toLowerCase()
-                                        .includes("ingiltere"))),
-                              )
+                            {tracksForCountry(apiTracks, countryFlow.country)
                               .map((track) => (
                                 <button
                                   key={track.id}
@@ -1336,28 +1523,16 @@ export default function App() {
                                   <p className="text-base font-bold text-gray-500 mt-2 uppercase tracking-widest">
                                     {track.city}
                                   </p>
+                                  {track.foreign && (
+                                    <p data-testid="track-foreign" className="mt-2 text-xs font-bold text-sky-700">
+                                      {track.countryCode === "GB" ? "🇬🇧 GB" : track.countryCode === "US" ? "🇺🇸 US" : track.countryCode} · {FOREIGN_NOTE_TR}
+                                    </p>
+                                  )}
                                 </button>
                               ))}
-                            {apiTracks.filter(
-                              (t) =>
-                                t.country
-                                  ?.toLowerCase()
-                                  .includes(
-                                    countryFlow.country.toLowerCase(),
-                                  ) ||
-                                (countryFlow.country === "Amerika" &&
-                                  (t.country?.toLowerCase() === "usa" ||
-                                    t.country?.toLowerCase() === "Amerika" ||
-                                    t.country?.toLowerCase() === "abd")) ||
-                                (countryFlow.country === "İngiltere" &&
-                                  (t.country?.toLowerCase() === "uk" ||
-                                    t.country
-                                      ?.toLowerCase()
-                                      .includes("ingiltere"))),
-                            ).length === 0 && (
+                            {tracksForCountry(apiTracks, countryFlow.country).length === 0 && (
                               <div className="col-span-full py-12 text-center text-gray-500">
-                                Bu ülkede şu an sisteme kayıtlı aktif hipodrom
-                                bulunamadı.
+                                {L("Bu ülkede şu an sisteme kayıtlı aktif hipodrom bulunamadı.", "No active racecourse is registered for this country right now.")}
                               </div>
                             )}
                           </div>
@@ -1388,27 +1563,28 @@ export default function App() {
                                 >
                                   <div>
                                     <h4 className="font-bold text-lg text-gray-900">
-                                      {race.name}
+                                      {raceLabelL(race.name, language)}
                                     </h4>
                                     <div className="flex items-center gap-3 text-sm text-gray-500 mt-1">
                                       <span>
                                         {new Date(
                                           race.datetime,
-                                        ).toLocaleTimeString([], {
+                                        ).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", 
                                           hour: "2-digit",
                                           minute: "2-digit",
                                         })}
                                       </span>
                                       <span className="w-1 h-1 rounded-full bg-gray-300"></span>
                                       <span>
-                                        {race.distance}m {race.trackType}
+                                        {race.distance}m {tv(race.trackType)}
                                       </span>
                                       <span className="w-1 h-1 rounded-full bg-gray-300"></span>
-                                      <span>{race.condition}</span>
+                                      <span>{conditionL(race.condition, language)}</span>
+                                      {isForeignRace(race as any) && (<><span className="w-1 h-1 rounded-full bg-gray-300"></span><span data-testid="race-foreign" className="text-sky-700 font-bold">{(race as any).country} · {FOREIGN_NOTE_TR}</span></>)}
                                     </div>
                                   </div>
                                   <div className="bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg text-sm font-bold">
-                                    Atları Gör
+                                    {L("Atları Gör", "See horses")}
                                   </div>
                                 </button>
                               ))}
@@ -1418,7 +1594,7 @@ export default function App() {
                                 countryFlow.selectedHippodromeId,
                             ).length === 0 && (
                               <div className="text-center py-12 text-gray-500">
-                                Bu hipodromda bugün yarış bulunmuyor.
+                                {L("Bu hipodromda bugün yarış bulunmuyor.", "There are no races at this racecourse today.")}
                               </div>
                             )}
                           </div>
@@ -1429,12 +1605,10 @@ export default function App() {
                             <div className="bg-indigo-50 rounded-2xl p-4 border border-indigo-100 flex flex-col md:flex-row justify-between items-center gap-4">
                               <div>
                                 <h4 className="font-bold text-indigo-900">
-                                  Yarış Seçildi
+                                  {L("Yarış Seçildi", "Race selected")}
                                 </h4>
                                 <p className="text-sm text-indigo-700">
-                                  Seçtiğiniz yarış global olarak aktif.
-                                  İsterseniz bu yarış için otomatik simülasyon
-                                  başlatabilirsiniz.
+                                  {L("Seçtiğiniz yarış global olarak aktif. İsterseniz bu yarış için otomatik simülasyon başlatabilirsiniz.", "The race you chose is now active everywhere. You can start an automatic simulation for this race.")}
                                 </p>
                               </div>
                               <div className="flex gap-2 w-full md:w-auto">
@@ -1445,7 +1619,7 @@ export default function App() {
                                   }}
                                   className="flex-1 md:flex-none whitespace-nowrap bg-indigo-600 text-white px-4 py-2 rounded-xl font-bold shadow-sm hover:bg-indigo-700 transition"
                                 >
-                                  Kuponu Simüle Et
+                                  {L("Kuponu Simüle Et", "Simulate Coupon")}
                                 </button>
                                 <button
                                   onClick={() => {
@@ -1454,20 +1628,20 @@ export default function App() {
                                   }}
                                   className="flex-1 md:flex-none whitespace-nowrap bg-white text-indigo-600 border border-indigo-200 px-4 py-2 rounded-xl font-bold shadow-sm hover:bg-indigo-50 transition"
                                 >
-                                  Geniş Analiz
+                                  {L("Geniş Analiz", "Full Analysis")}
                                 </button>
                               </div>
                             </div>
 
                             <div>
                               <h4 className="font-black text-gray-900 mb-4 px-1">
-                                Koşacak Atlar
+                                {L("Koşacak Atlar", "Runners")}
                               </h4>
                               {isGeneratingHorses ? (
                                 <div className="py-20 flex flex-col items-center justify-center text-center">
                                   <Activity className="w-12 h-12 text-indigo-500 mb-4 animate-bounce" />
                                   <p className="font-bold text-gray-700">
-                                    At listesi oluşturuluyor...
+                                    {L("At listesi oluşturuluyor...", "Building the horse list...")}
                                   </p>
                                 </div>
                               ) : (
@@ -1489,6 +1663,13 @@ export default function App() {
                     </div>
                   </div>
                 )}
+                <AdSlot
+                  subscriptionPlan={subscriptionPlan}
+                  isAdmin={isAdmin}
+                  variant="bottom"
+                  className="mt-8"
+                />
+                <SiteDisclaimer className="mt-8 pb-4" dark={false} />
               </div>
             </div>
           </main>

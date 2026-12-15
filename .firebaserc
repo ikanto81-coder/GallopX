@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "gallopx-auth-host",
+    "legacy-ai-studio": "resolute-epoch-8sjh2"
+  }
+}

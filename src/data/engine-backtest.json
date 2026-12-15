@@ -1,0 +1,53 @@
+{
+ "period": {
+  "train": "20260913–20260930",
+  "test": "20261001–20261012"
+ },
+ "testRaces": 117,
+ "trainRaces": 248,
+ "engines": {
+  "harville": {
+   "races": 117,
+   "top1WinPct": 24.8,
+   "top1InTop3Pct": 59,
+   "logLoss": 1.9529
+  },
+  "agf": {
+   "races": 117,
+   "top1WinPct": 23.1,
+   "top1InTop3Pct": 61.5,
+   "logLoss": 1.9509
+  },
+  "form": {
+   "races": 117,
+   "top1WinPct": 23.9,
+   "top1InTop3Pct": 62.4,
+   "logLoss": 1.9478
+  },
+  "random": {
+   "races": 117,
+   "top1WinPct": 9.4,
+   "top1InTop3Pct": 35,
+   "logLoss": 2.3004
+  }
+ },
+ "rest": {
+  "marketOnly": {
+   "races": 117,
+   "top1WinPct": 23.1,
+   "top1InTop3Pct": 61.5,
+   "logLoss": 1.9444
+  },
+  "marketPlusRest": {
+   "races": 117,
+   "top1WinPct": 23.9,
+   "top1InTop3Pct": 59,
+   "logLoss": 1.9399
+  },
+  "logLossGain": 0.0045,
+  "verdict": "informational",
+  "verdictTr": "Bilgi amaçlı: ayrılmış test günlerinde AGF'ye eklenen dinlenme/yük özellikleri log-loss'u yalnız 0,0045 iyileştirdi (117 koşu); bu fark gürültü düzeyinde, tahmin gücü kanıtlanmadı. Olasılıklara katılmıyor."
+ },
+ "caveatTr": "Girdi AGF/ganyan KAPANIŞ değerleridir (yarış öncesi değil) → piyasa tabanlı motorların ölçülen isabeti olduğundan yüksek görünür. Örnek küçük (12 test günü), geçmiş penceresi 30 gün. Geçmiş sonuç gelecek garantisi değildir.",
+ "source": "TJK GunlukYarisSonuclari (13.09–12.10.2026); ilk 16 gün eğitim, son 12 gün test"
+}

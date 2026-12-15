@@ -10,6 +10,19 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
+# Optional client AdSense bake-in (prefer runtime /api/adsense-config + Docker -e).
+# Leave empty for placeholders. Never invent fake ca-pub ids.
+ARG VITE_ADSENSE_CLIENT_ID=
+ARG VITE_ADSENSE_SLOT_BANNER=
+ARG VITE_ADSENSE_SLOT_INLINE=
+ARG VITE_GROWTH_MODE=0
+# Optional: Firebase Auth domain override (staging test of gallopxapp.com). Empty = default *.firebaseapp.com.
+ARG VITE_FIREBASE_AUTH_DOMAIN=
+ENV VITE_ADSENSE_CLIENT_ID=$VITE_ADSENSE_CLIENT_ID \
+    VITE_ADSENSE_SLOT_BANNER=$VITE_ADSENSE_SLOT_BANNER \
+    VITE_ADSENSE_SLOT_INLINE=$VITE_ADSENSE_SLOT_INLINE \
+    VITE_GROWTH_MODE=$VITE_GROWTH_MODE \
+    VITE_FIREBASE_AUTH_DOMAIN=$VITE_FIREBASE_AUTH_DOMAIN
 # Vite client → dist/ ; esbuild server → dist/server.cjs
 RUN npm run build
 

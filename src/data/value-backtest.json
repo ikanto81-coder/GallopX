@@ -1,0 +1,708 @@
+{
+ "generatedAt": "2026-10-21T16:41:44.421Z",
+ "source": "TJK GunlukYarisSonuclari şehir sayfaları (önbellek, 52 hipodrom-gün), gerçek ikramiye (dividend) satırları",
+ "period": {
+  "all": "20260913–20261012",
+  "train": "20260913–20260930",
+  "test": "20261001–20261012"
+ },
+ "races": {
+  "all": 364,
+  "train": 248,
+  "test": 116,
+  "horses": 4001
+ },
+ "preRaceOdds": false,
+ "caveatTr": "Ganyan/AGF değerleri sonuç sayfasındaki KAPANIŞ değerleridir; yarış öncesi anlık oran arşivi yok. Bu yüzden 'değer' seçimi, kapanış oranı biliniyormuş gibi yapılır; gerçek kullanımda oran son dakikada değişir → ROI gerçekte daha kötü olabilir. Örnek küçüktür (12 test günü). İkramiyeler TJK'nın 1 birim için yayımladığı tutardır. Geçmiş sonuç gelecek garantisi değildir.",
+ "easy": {
+  "chosenOnTrain": [
+   "ganyan",
+   "plase_ikili"
+  ],
+  "trainRoiPct": {
+   "ganyan": 61.6,
+   "plase_ikili": 35
+  },
+  "test": {
+   "period": "20261001–20261012",
+   "races": 14,
+   "hits": 2,
+   "hitPct": 14.3,
+   "staked": 28,
+   "returned": 31.5,
+   "roiPct": 12.5,
+   "longestLosingStreak": 8
+  },
+  "minTestBets": 50,
+  "approvalRuleTr": "Tür ancak test (görülmemiş) döneminde ROI > 0, en az 50 bahis ve yarış öncesi oran verisiyle ölçülmüşse önerilir.",
+  "approvedTypes": []
+ },
+ "features": {
+  "live": [
+   "logMarket",
+   "agfVsOdds",
+   "weightDiff",
+   "ageDiff"
+  ],
+  "full": [
+   "logMarket",
+   "agfVsOdds",
+   "weightDiff",
+   "ageDiff",
+   "form",
+   "noHist",
+   "surfForm",
+   "distForm",
+   "jockeyWin",
+   "trainerWin",
+   "restLog",
+   "hpDiff"
+  ]
+ },
+ "weights": {
+  "full": [
+   0.95494,
+   0.75105,
+   0.022,
+   -0.14113,
+   0.1731,
+   -0.08786,
+   0.25869,
+   0.22782,
+   -0.14316,
+   -0.03574,
+   0.00288,
+   -0.00276
+  ],
+  "live": [
+   0.95626,
+   0.75284,
+   0.02121,
+   -0.14408
+  ],
+  "marketOnly": [
+   0.96549
+  ]
+ },
+ "edge": {
+  "full": 0.1,
+  "live": 0.1
+ },
+ "calibrationTest": {
+  "full": {
+   "races": 116,
+   "logLoss": 1.9455,
+   "win": [
+    {
+     "range": "0-5%",
+     "n": 554,
+     "predictedPct": 2.3,
+     "actualPct": 1.6
+    },
+    {
+     "range": "5-10%",
+     "n": 239,
+     "predictedPct": 7.2,
+     "actualPct": 9.6
+    },
+    {
+     "range": "10-20%",
+     "n": 259,
+     "predictedPct": 14,
+     "actualPct": 15.8
+    },
+    {
+     "range": "20-30%",
+     "n": 101,
+     "predictedPct": 23.9,
+     "actualPct": 24.8
+    },
+    {
+     "range": "30-50%",
+     "n": 53,
+     "predictedPct": 37.8,
+     "actualPct": 32.1
+    },
+    {
+     "range": "50-100%",
+     "n": 9,
+     "predictedPct": 57.9,
+     "actualPct": 11.1
+    }
+   ],
+   "placeMeanPredPct": 26.7,
+   "placeActualPct": 27.2
+  },
+  "live": {
+   "races": 116,
+   "logLoss": 1.9453,
+   "win": [
+    {
+     "range": "0-5%",
+     "n": 537,
+     "predictedPct": 2.4,
+     "actualPct": 1.9
+    },
+    {
+     "range": "5-10%",
+     "n": 256,
+     "predictedPct": 7.3,
+     "actualPct": 9.4
+    },
+    {
+     "range": "10-20%",
+     "n": 264,
+     "predictedPct": 14.1,
+     "actualPct": 15.9
+    },
+    {
+     "range": "20-30%",
+     "n": 104,
+     "predictedPct": 24.1,
+     "actualPct": 22.1
+    },
+    {
+     "range": "30-50%",
+     "n": 45,
+     "predictedPct": 37.3,
+     "actualPct": 35.6
+    },
+    {
+     "range": "50-100%",
+     "n": 9,
+     "predictedPct": 57.2,
+     "actualPct": 11.1
+    }
+   ],
+   "placeMeanPredPct": 26.7,
+   "placeActualPct": 27.2
+  },
+  "marketOnly": {
+   "races": 116,
+   "logLoss": 1.9502,
+   "win": [
+    {
+     "range": "0-5%",
+     "n": 532,
+     "predictedPct": 2.7,
+     "actualPct": 2.4
+    },
+    {
+     "range": "5-10%",
+     "n": 271,
+     "predictedPct": 7.3,
+     "actualPct": 8.5
+    },
+    {
+     "range": "10-20%",
+     "n": 253,
+     "predictedPct": 14,
+     "actualPct": 14.6
+    },
+    {
+     "range": "20-30%",
+     "n": 101,
+     "predictedPct": 24.3,
+     "actualPct": 24.8
+    },
+    {
+     "range": "30-50%",
+     "n": 54,
+     "predictedPct": 37,
+     "actualPct": 31.5
+    },
+    {
+     "range": "50-100%",
+     "n": 4,
+     "predictedPct": 54.2,
+     "actualPct": 25
+    }
+   ],
+   "placeMeanPredPct": 26.7,
+   "placeActualPct": 27.2
+  }
+ },
+ "backtest": {
+  "train": {
+   "full": {
+    "racesWithPick": 30,
+    "picks": 30,
+    "bets": {
+     "ganyan": {
+      "bets": 30,
+      "hits": 5,
+      "hitPct": 16.7,
+      "staked": 30,
+      "returned": 60.35,
+      "roiPct": 101.2,
+      "longestLosingStreak": 11
+     },
+     "plase": {
+      "bets": 30,
+      "hits": 5,
+      "hitPct": 16.7,
+      "staked": 30,
+      "returned": 33.45,
+      "roiPct": 11.5,
+      "longestLosingStreak": 7
+     },
+     "ikili": {
+      "bets": 30,
+      "hits": 2,
+      "hitPct": 6.7,
+      "staked": 30,
+      "returned": 46.7,
+      "roiPct": 55.7,
+      "longestLosingStreak": 17
+     },
+     "sirali_ikili": {
+      "bets": 30,
+      "hits": 2,
+      "hitPct": 6.7,
+      "staked": 60,
+      "returned": 132.65,
+      "roiPct": 121.1,
+      "longestLosingStreak": 17
+     },
+     "plase_ikili": {
+      "bets": 30,
+      "hits": 4,
+      "hitPct": 13.3,
+      "staked": 30,
+      "returned": 75.7,
+      "roiPct": 152.3,
+      "longestLosingStreak": 14
+     },
+     "uclu": {
+      "bets": 30,
+      "hits": 0,
+      "hitPct": 0,
+      "staked": 180,
+      "returned": 0,
+      "roiPct": -100,
+      "longestLosingStreak": 30
+     }
+    }
+   },
+   "live": {
+    "racesWithPick": 22,
+    "picks": 22,
+    "bets": {
+     "ganyan": {
+      "bets": 22,
+      "hits": 4,
+      "hitPct": 18.2,
+      "staked": 22,
+      "returned": 35.55,
+      "roiPct": 61.6,
+      "longestLosingStreak": 5
+     },
+     "plase": {
+      "bets": 22,
+      "hits": 3,
+      "hitPct": 13.6,
+      "staked": 22,
+      "returned": 13.1,
+      "roiPct": -40.5,
+      "longestLosingStreak": 7
+     },
+     "ikili": {
+      "bets": 22,
+      "hits": 1,
+      "hitPct": 4.5,
+      "staked": 22,
+      "returned": 3.95,
+      "roiPct": -82,
+      "longestLosingStreak": 11
+     },
+     "sirali_ikili": {
+      "bets": 22,
+      "hits": 1,
+      "hitPct": 4.5,
+      "staked": 44,
+      "returned": 8.95,
+      "roiPct": -79.7,
+      "longestLosingStreak": 11
+     },
+     "plase_ikili": {
+      "bets": 22,
+      "hits": 2,
+      "hitPct": 9.1,
+      "staked": 22,
+      "returned": 29.7,
+      "roiPct": 35,
+      "longestLosingStreak": 8
+     },
+     "uclu": {
+      "bets": 22,
+      "hits": 0,
+      "hitPct": 0,
+      "staked": 132,
+      "returned": 0,
+      "roiPct": -100,
+      "longestLosingStreak": 22
+     }
+    }
+   }
+  },
+  "test": {
+   "full": {
+    "racesWithPick": 21,
+    "picks": 21,
+    "bets": {
+     "ganyan": {
+      "bets": 21,
+      "hits": 1,
+      "hitPct": 4.8,
+      "staked": 21,
+      "returned": 25.1,
+      "roiPct": 19.5,
+      "longestLosingStreak": 20
+     },
+     "plase": {
+      "bets": 21,
+      "hits": 3,
+      "hitPct": 14.3,
+      "staked": 21,
+      "returned": 14.95,
+      "roiPct": -28.8,
+      "longestLosingStreak": 7
+     },
+     "ikili": {
+      "bets": 21,
+      "hits": 1,
+      "hitPct": 4.8,
+      "staked": 21,
+      "returned": 12.1,
+      "roiPct": -42.4,
+      "longestLosingStreak": 14
+     },
+     "sirali_ikili": {
+      "bets": 21,
+      "hits": 2,
+      "hitPct": 9.5,
+      "staked": 42,
+      "returned": 20.25,
+      "roiPct": -51.8,
+      "longestLosingStreak": 10
+     },
+     "plase_ikili": {
+      "bets": 21,
+      "hits": 2,
+      "hitPct": 9.5,
+      "staked": 21,
+      "returned": 15.9,
+      "roiPct": -24.3,
+      "longestLosingStreak": 12
+     },
+     "uclu": {
+      "bets": 21,
+      "hits": 1,
+      "hitPct": 4.8,
+      "staked": 126,
+      "returned": 104.3,
+      "roiPct": -17.2,
+      "longestLosingStreak": 14
+     }
+    }
+   },
+   "live": {
+    "racesWithPick": 14,
+    "picks": 14,
+    "bets": {
+     "ganyan": {
+      "bets": 14,
+      "hits": 1,
+      "hitPct": 7.1,
+      "staked": 14,
+      "returned": 25.1,
+      "roiPct": 79.3,
+      "longestLosingStreak": 13
+     },
+     "plase": {
+      "bets": 14,
+      "hits": 2,
+      "hitPct": 14.3,
+      "staked": 14,
+      "returned": 10.05,
+      "roiPct": -28.2,
+      "longestLosingStreak": 7
+     },
+     "ikili": {
+      "bets": 14,
+      "hits": 1,
+      "hitPct": 7.1,
+      "staked": 14,
+      "returned": 12.1,
+      "roiPct": -13.6,
+      "longestLosingStreak": 9
+     },
+     "sirali_ikili": {
+      "bets": 14,
+      "hits": 2,
+      "hitPct": 14.3,
+      "staked": 28,
+      "returned": 20.25,
+      "roiPct": -27.7,
+      "longestLosingStreak": 6
+     },
+     "plase_ikili": {
+      "bets": 14,
+      "hits": 1,
+      "hitPct": 7.1,
+      "staked": 14,
+      "returned": 6.4,
+      "roiPct": -54.3,
+      "longestLosingStreak": 9
+     },
+     "uclu": {
+      "bets": 14,
+      "hits": 1,
+      "hitPct": 7.1,
+      "staked": 84,
+      "returned": 104.3,
+      "roiPct": 24.2,
+      "longestLosingStreak": 9
+     }
+    }
+   },
+   "marketOnlyEdge0": {
+    "racesWithPick": 0,
+    "picks": 0,
+    "bets": {
+     "ganyan": {
+      "bets": 0,
+      "hits": 0,
+      "hitPct": null,
+      "staked": 0,
+      "returned": 0,
+      "roiPct": null,
+      "longestLosingStreak": 0
+     },
+     "plase": {
+      "bets": 0,
+      "hits": 0,
+      "hitPct": null,
+      "staked": 0,
+      "returned": 0,
+      "roiPct": null,
+      "longestLosingStreak": 0
+     },
+     "ikili": {
+      "bets": 0,
+      "hits": 0,
+      "hitPct": null,
+      "staked": 0,
+      "returned": 0,
+      "roiPct": null,
+      "longestLosingStreak": 0
+     },
+     "sirali_ikili": {
+      "bets": 0,
+      "hits": 0,
+      "hitPct": null,
+      "staked": 0,
+      "returned": 0,
+      "roiPct": null,
+      "longestLosingStreak": 0
+     },
+     "plase_ikili": {
+      "bets": 0,
+      "hits": 0,
+      "hitPct": null,
+      "staked": 0,
+      "returned": 0,
+      "roiPct": null,
+      "longestLosingStreak": 0
+     },
+     "uclu": {
+      "bets": 0,
+      "hits": 0,
+      "hitPct": null,
+      "staked": 0,
+      "returned": 0,
+      "roiPct": null,
+      "longestLosingStreak": 0
+     }
+    }
+   }
+  }
+ },
+ "fieldStats": [
+  {
+   "minRunners": 2,
+   "maxRunners": 7,
+   "races": 59,
+   "favWinPct": 45.8,
+   "dividends": {
+    "ganyan": {
+     "n": 59,
+     "mean": 4.11,
+     "median": 2.6
+    },
+    "plase": {
+     "n": 6,
+     "mean": 1.26,
+     "median": 1.05
+    },
+    "ikili": {
+     "n": 32,
+     "mean": 9.52,
+     "median": 7.15
+    },
+    "sirali_ikili": {
+     "n": 59,
+     "mean": 20.86,
+     "median": 8.3
+    },
+    "plase_ikili": null,
+    "uclu": {
+     "n": 24,
+     "mean": 209.09,
+     "median": 96.9
+    },
+    "tabela": null,
+    "sirali_besli": null
+   }
+  },
+  {
+   "minRunners": 8,
+   "maxRunners": 10,
+   "races": 127,
+   "favWinPct": 28.3,
+   "dividends": {
+    "ganyan": {
+     "n": 127,
+     "mean": 6.51,
+     "median": 4.3
+    },
+    "plase": {
+     "n": 182,
+     "mean": 4.78,
+     "median": 2.5
+    },
+    "ikili": {
+     "n": 127,
+     "mean": 30.11,
+     "median": 17.05
+    },
+    "sirali_ikili": {
+     "n": 127,
+     "mean": 59.69,
+     "median": 32.3
+    },
+    "plase_ikili": {
+     "n": 102,
+     "mean": 22.51,
+     "median": 13.7
+    },
+    "uclu": {
+     "n": 91,
+     "mean": 838.53,
+     "median": 327.8
+    },
+    "tabela": null,
+    "sirali_besli": {
+     "n": 1,
+     "mean": 113572.5,
+     "median": 113572.5
+    }
+   }
+  },
+  {
+   "minRunners": 11,
+   "maxRunners": 13,
+   "races": 107,
+   "favWinPct": 27.1,
+   "dividends": {
+    "ganyan": {
+     "n": 107,
+     "mean": 7.7,
+     "median": 4.75
+    },
+    "plase": {
+     "n": 141,
+     "mean": 4.76,
+     "median": 2.95
+    },
+    "ikili": {
+     "n": 108,
+     "mean": 42.4,
+     "median": 24.85
+    },
+    "sirali_ikili": {
+     "n": 108,
+     "mean": 83.9,
+     "median": 51.55
+    },
+    "plase_ikili": {
+     "n": 210,
+     "mean": 23.72,
+     "median": 15.7
+    },
+    "uclu": {
+     "n": 60,
+     "mean": 1420.47,
+     "median": 683.3
+    },
+    "tabela": {
+     "n": 11,
+     "mean": 31270.81,
+     "median": 3015.9
+    },
+    "sirali_besli": {
+     "n": 49,
+     "mean": 53515.49,
+     "median": 16635.56
+    }
+   }
+  },
+  {
+   "minRunners": 14,
+   "maxRunners": 30,
+   "races": 71,
+   "favWinPct": 26.8,
+   "dividends": {
+    "ganyan": {
+     "n": 71,
+     "mean": 9.22,
+     "median": 5.8
+    },
+    "plase": {
+     "n": 132,
+     "mean": 3.94,
+     "median": 2.7
+    },
+    "ikili": {
+     "n": 71,
+     "mean": 64.35,
+     "median": 28.35
+    },
+    "sirali_ikili": {
+     "n": 71,
+     "mean": 139.46,
+     "median": 55.2
+    },
+    "plase_ikili": {
+     "n": 200,
+     "mean": 40.64,
+     "median": 19.1
+    },
+    "uclu": null,
+    "tabela": {
+     "n": 66,
+     "mean": 18793.24,
+     "median": 3629.7
+    },
+    "sirali_besli": {
+     "n": 68,
+     "mean": 58065.89,
+     "median": 20358
+    }
+   }
+  }
+ ],
+ "countries": [
+  "TR"
+ ]
+}

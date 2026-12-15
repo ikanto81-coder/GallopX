@@ -71,3 +71,23 @@ After the first public URL is live:
 4. Optionally `GEMINI_API_KEY` and any Stripe backup keys if used.
 
 Do not commit real secrets; keep them only in Railway env / local `.env` (gitignored).
+
+## Current setup (2026-10-21)
+
+- **Site + API (same origin):** https://gallopxapp.com. `www.gallopxapp.com` 301s to the apex.
+- **Hosting:** Hostinger VPS, Docker container `gallopx` on `127.0.0.1:3000` (`--restart unless-stopped`). Staging is `gallopx-staging` on `127.0.0.1:3901` (https://staging.gallopxapp.com).
+- **nginx + TLS (certbot):** managed by Pyro (shared VPS). Do not edit nginx, ufw, ssh or certbot from this repo.
+- **Env:** `APP_URL=https://gallopxapp.com`, `BILLING_BASE_URL=https://gallopxapp.com`, `CORS_EXTRA_ORIGIN=https://www.gallopxapp.com`.
+- **Firebase Auth:** gallopxapp.com must be in Firebase Console → Authentication → Settings → Authorized domains. By default the client's authDomain is the project's `*.firebaseapp.com`, which keeps `*.firebaseapp.com` in the CSP `frame-src`/`connect-src`.
+
+### Firebase authDomain on gallopxapp.com (staging flag)
+- **Enable (staging only):**
+  1. Build with `--build-arg VITE_FIREBASE_AUTH_DOMAIN=staging.gallopxapp.com`.
+  2. Run with `-e FIREBASE_AUTH_PROXY_TARGET=https://<project>.firebaseapp.com`. Express then proxies `/__/auth/*` and `/__/firebase/*`.
+  3. Add `https://staging.gallopxapp.com/__/auth/handler` to the OAuth client's authorized redirect URIs (Google Cloud console).
+- **Prod is unchanged** while both flags are unset (that is the default).
+- **Rollback:** rebuild without the build arg (or redeploy the previous image tag `gallopx-staging-prev-<sha>`) and drop `FIREBASE_AUTH_PROXY_TARGET`. No data migration is involved, and the redirect URI can stay.
+
+### Admin cookie SameSite (2026-10-21)
+- The default is now `SameSite=Strict` (plus `Secure` on HTTPS). Override with env `ADMIN_COOKIE_SAMESITE=lax|none`.
+- **Include in the staging e2e login test; if it breaks, revert to Lax** (`-e ADMIN_COOKIE_SAMESITE=lax`, no rebuild needed).

@@ -55,7 +55,10 @@ export interface ScrapedHorse {
   lastSix?: string;
   hp?: number;
   scratched?: boolean;
+  /** TJK 'St' (start/gate) column — distinct from program number (horseNo) */
   gateNumber?: number;
+  /** 'DS Tercihli Start' marker in St column */
+  preferredStart?: boolean;
 }
 
 export interface ScrapedRace {
@@ -74,6 +77,8 @@ export interface ScrapedTrack {
   sehirId: string;
   name: string;
   hippodromeId: string;
+  /** ISO-3166 alpha-2 (TR, CL, FR, US, GB…), 'MIXED' for TJK 'Karma', 'XX' unknown */
+  country?: string;
   races: ScrapedRace[];
 }
 
@@ -84,7 +89,7 @@ export interface DailyProgramResult {
   warning?: string;
 }
 
-function http() {
+function rawHttp() {
   return axios.create({
     baseURL: BASE_URL,
     timeout: 20000,
@@ -93,6 +98,44 @@ function http() {
     validateStatus: (s: number) => s >= 200 && s < 400,
     maxRedirects: 5,
   });
+}
+
+/** Transient = timeout / network reset / 5xx / 429. 4xx otherwise is final. */
+export function isTransientError(err: any): boolean {
+  const st = err?.response?.status;
+  if (typeof st === 'number') return st >= 500 || st === 429;
+  const code = String(err?.code || '');
+  return /ECONNABORTED|ETIMEDOUT|ECONNRESET|EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ERR_NETWORK|EPIPE/.test(code) || /timeout/i.test(String(err?.message || ''));
+}
+
+/** Retry with exponential backoff + jitter. attempts includes the first try. */
+export async function withRetry<T>(
+  fn: (attempt: number) => Promise<T>,
+  opts: { attempts?: number; baseMs?: number; maxMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<T> {
+  const attempts = opts.attempts ?? 3;
+  const base = opts.baseMs ?? 800;
+  const max = opts.maxMs ?? 6000;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let last: any;
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      return await fn(i);
+    } catch (e) {
+      last = e;
+      if (i >= attempts || !isTransientError(e)) throw e;
+      const delay = Math.min(max, base * 2 ** (i - 1)) * (0.75 + Math.random() * 0.5);
+      await sleep(delay);
+    }
+  }
+  throw last;
+}
+
+function http() {
+  const c = rawHttp();
+  return {
+    get: (url: string, cfg?: any) => withRetry(() => c.get(url, cfg)),
+  };
 }
 
 function formatDateTR(d = new Date()): string {
@@ -129,8 +172,11 @@ function parseAgf(text: string): number | undefined {
   return m ? safeFloat(m[1]) : undefined;
 }
 
+/** Equipment icons on TJK carry tooltip sentences like "Kulaklık takılacağını ifade eder." */
+const EQUIPMENT_TOOLTIP = /[^.]*ifade eder\.?/gi;
 function cleanHorseName(raw: string): string {
   return raw
+    .replace(EQUIPMENT_TOOLTIP, ' ')
     .replace(/\(\d+\)/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -154,9 +200,66 @@ function hippodromeIdFor(cityName: string, sehirId: string): string {
   return `tjk_${sehirId}`;
 }
 
-function isDomesticTrack(name: string): boolean {
-  if (/^Karma$/i.test(name.trim())) return false;
-  return !FOREIGN_MARKERS.test(name);
+/** Turkish TJK hippodromes (allowlist). Anything else (YD n, foreign, Karma) is excluded. */
+export const TURKISH_HIPPODROMES = [
+  'adana', 'ankara', 'antalya', 'bursa', 'diyarbakir', 'elazig', 'istanbul', 'izmir', 'kocaeli', 'sanliurfa',
+];
+
+function foldTr(s: string): string {
+  return s
+    .replace(/İ/g, 'i').replace(/I/g, 'i').replace(/ı/g, 'i')
+    .toLowerCase()
+    .replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ö/g, 'o').replace(/ç/g, 'c')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+/**
+ * Allowlist-based domestic check. Tab names look like "Adana  (17. Y.G.)" (domestic)
+ * or "Club Hipico de Concepcion Şili (YD 7)" (foreign, YD = yurt dışı).
+ */
+export function isDomesticTrack(name: string): boolean {
+  const raw = (name || '').replace(/\s+/g, ' ').trim();
+  if (!raw || /^Karma$/i.test(raw)) return false;
+  if (/\(\s*YD\b/i.test(raw) || FOREIGN_MARKERS.test(raw) || /Şili|Sili\b|Chile|Hipico/i.test(raw)) return false;
+  const base = foldTr(raw.replace(/\(.*\)\s*$/, '').trim());
+  return TURKISH_HIPPODROMES.includes(base);
+}
+
+const COUNTRY_MARKERS: [RegExp, string][] = [
+  [/Şili|Sili\b|Chile/i, 'CL'], [/Fransa/i, 'FR'], [/ABD/i, 'US'], [/Birleşik\s*Krallık|İngiltere/i, 'GB'],
+  [/İrlanda/i, 'IE'], [/Almanya/i, 'DE'], [/İtalya/i, 'IT'], [/Kanada/i, 'CA'], [/Avustralya/i, 'AU'],
+  [/BAE|Birleşik\s*Arap/i, 'AE'], [/Katar/i, 'QA'], [/Suudi/i, 'SA'], [/Hindistan/i, 'IN'], [/Japonya/i, 'JP'],
+  [/Hong\s*Kong/i, 'HK'], [/Güney\s*Afrika/i, 'ZA'], [/Arjantin/i, 'AR'], [/Brezilya/i, 'BR'], [/Uruguay/i, 'UY'],
+];
+
+/** Country for a TJK program tab name. TR via hippodrome allowlist; Karma → MIXED; else by name marker. */
+/** Default enabled countries (TR + TJK 'YD' tabs from GB/US). Override with ENABLED_COUNTRIES. */
+export const DEFAULT_COUNTRIES = 'TR,GB,US';
+/** Foreign (YD) country → display label. */
+export const COUNTRY_LABEL: Record<string, string> = { TR: 'Türkiye', GB: '🇬🇧 Birleşik Krallık', US: '🇺🇸 ABD' };
+export function countryForTrack(name: string): string {
+  const raw = (name || '').trim();
+  if (/^Karma$/i.test(raw)) return 'MIXED';
+  if (isDomesticTrack(raw)) return 'TR';
+  for (const [re, cc] of COUNTRY_MARKERS) if (re.test(raw)) return cc;
+  return 'XX';
+}
+
+/**
+ * API/display-layer filter. ENABLED_COUNTRIES: comma list (default 'TR,GB,US'), or 'ALL' (every country except
+ * MIXED/Karma, which duplicates domestic races — list 'MIXED' explicitly to include it).
+ * ENABLED_TRACKS: optional comma list of sehirId / hippodromeId / track name that are ALWAYS included.
+ */
+export function trackEnabled(
+  t: { country?: string; sehirId?: string; hippodromeId?: string; name?: string },
+  env: { ENABLED_COUNTRIES?: string; ENABLED_TRACKS?: string } = process.env,
+): boolean {
+  const country = t.country || countryForTrack(t.name || '');
+  const tracks = (env.ENABLED_TRACKS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (tracks.length && [t.sehirId, t.hippodromeId, t.name].some((v) => v && tracks.includes(String(v).toLowerCase()))) return true;
+  const list = (env.ENABLED_COUNTRIES || DEFAULT_COUNTRIES).split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+  if (list.includes('ALL')) return country !== 'MIXED' || list.includes('MIXED');
+  return list.includes(country);
 }
 
 function cellText($: cheerio.CheerioAPI, row: any, sel: string, opts?: { preferLink?: boolean }): string {
@@ -223,8 +326,12 @@ function parseProgramHorseRow($: cheerio.CheerioAPI, row: any): ScrapedHorse | n
     };
   }
 
-  const link = nameCell.find('a').first();
-  const rawName = (link.attr('title') || link.text() || nameCell.text()).replace(/\s+/g, ' ').trim();
+  // Prefer the horse-detail link; equipment-icon anchors carry tooltip titles ("… ifade eder.").
+  const anchors = nameCell.find('a');
+  const horseLink = anchors.filter((_: number, el: any) => /AtId=|AtKosuBilgileri/i.test($(el).attr('href') || '')).first();
+  const link = horseLink.length ? horseLink : anchors.filter((_: number, el: any) => !/ifade eder/i.test($(el).attr('title') || '')).first();
+  const linkTitle = link.attr('title') && !/ifade eder/i.test(link.attr('title') || '') ? link.attr('title') : '';
+  const rawName = (linkTitle || link.text() || nameCell.text()).replace(/\s+/g, ' ').trim();
   const horseName = cleanHorseName(rawName);
   if (!horseName) return null;
 
@@ -257,7 +364,8 @@ function parseProgramHorseRow($: cheerio.CheerioAPI, row: any): ScrapedHorse | n
     lastSix,
     hp,
     scratched,
-    gateNumber: safeInt(horseNo),
+    gateNumber: safeInt(cellText($, row, `td.${P}-StartId`, { preferLink: false })),
+    preferredStart: /Tercihli\s*Start|\bDS\b/i.test(cellText($, row, `td.${P}-StartId`, { preferLink: false })) || undefined,
   };
 }
 
@@ -278,7 +386,7 @@ function parseRaceConfig(text: string): {
   };
 }
 
-function parseCityHtml(
+export function parseCityHtml(
   html: string,
   trackName: string,
   sehirId: string,
@@ -379,7 +487,7 @@ function parseCityHtml(
   return races;
 }
 
-function discoverTracks(
+export function discoverTracks(
   html: string,
 ): { sehirId: string; name: string; href?: string }[] {
   const $ = cheerio.load(html);
@@ -443,9 +551,8 @@ export async function scrapeDailyProgram(date?: Date): Promise<DailyProgramResul
       };
     }
 
-    // Prefer domestic Turkish tracks; if none, keep all
-    const domestic = tracksMeta.filter((t) => isDomesticTrack(t.name));
-    const toFetch = domestic.length ? domestic : tracksMeta;
+    // Scrape ALL tracks (domestic + foreign); country filtering happens at the API layer (ENABLED_COUNTRIES)
+    const toFetch = tracksMeta;
 
     const tracks: ScrapedTrack[] = [];
 
@@ -466,6 +573,7 @@ export async function scrapeDailyProgram(date?: Date): Promise<DailyProgramResul
           sehirId: meta.sehirId,
           name: meta.name,
           hippodromeId: hippodromeIdFor(meta.name, meta.sehirId),
+          country: countryForTrack(meta.name),
           races,
         });
       } catch (err: any) {

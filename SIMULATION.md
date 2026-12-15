@@ -27,11 +27,13 @@ Kod: `src/src/utils/simulationEngine.ts` → `computeRawScore`.
 
 ## Kazanma yüzdesi (alan)
 
-Alandaki atların ham skorları **softmax** (sıcaklık ≈ 12) ile yüzdeye çevrilir; toplam ≈ %100.
+Alandaki atların ham skorları **softmax** (sıcaklık ≈ 18) ile yüzdeye çevrilir; toplam ≈ %100.
+AGF alanı doluysa (≥ yarısı): `win% ≈ 0.7×AGF_norm + 0.3×softmax` — TJK AGF en yakın doğru tahmine yaklaşır.
 
 - Tek seçim: o atın `winPercent`
 - Bacaktaki çoklu seçim: seçilenlerin yüzdeleri toplanır (tavan 100)
-- Çok bacaklı kupon: bacak yüzdelerinin çarpımı (bağımsız varsayım)
+- Çok bacaklı kupon: bacak yüzdelerinin çarpımı (bağımsız varsayım) — `estimateCouponWinPercent`
+- Kupon UI: "Kuponu Simüle Et" anındaki % dondurulur; stub/`aiScore/2` kullanılmaz
 
 Canlı simülasyon hızı: normalize(ham) + **seeded** küçük gürültü (±~%8). Seed dokümante: `chaosSeed` + `horseId` → mulberry32. Skorun kendisi seed’sizdir.
 

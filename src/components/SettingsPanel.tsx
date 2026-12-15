@@ -1,16 +1,20 @@
-import { Settings2, Bell, Cpu, Globe, Moon, Shield, Save, Lock, Languages } from 'lucide-react';
+import AnalysisModePicker from './AnalysisModePicker';
+import { Settings2, Cpu, Globe, Moon, Shield, Save, Lock, Languages } from 'lucide-react';
 import { useState } from 'react';
 import { SubscriptionPlan } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import { canUsePremiumFeatures } from '../lib/features';
 
 interface Props {
   isDarkMode: boolean;
   onToggleDarkMode: () => void;
   subscriptionPlan: SubscriptionPlan;
+  /** Only admins may change AI motor toggles (not unlocked by growth/plan). */
+  isAdmin?: boolean;
 }
 
-export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan }: Props) {
-  const { t, language, setLanguage } = useLanguage();
+export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan, isAdmin = false }: Props) {
+  const { t, language, setLanguage, L } = useLanguage();
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   
   const handleSave = () => {
@@ -18,8 +22,10 @@ export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan }
     setTimeout(() => setSaveStatus(null), 3000);
   };
 
-  const isPremium = subscriptionPlan === 'premium';
-  const isStandard = subscriptionPlan === 'standard' || subscriptionPlan === 'premium';
+  // Growth mode unlocks standard locks only; premium stays plan-gated
+  // AI motor section is admin-only — never unlocked via GROWTH_MODE / canUseStandardFeatures
+  const isPremium = canUsePremiumFeatures(subscriptionPlan);
+  const canEditAiMotor = isAdmin;
 
   return (
     <div className="flex flex-col gap-6 h-full max-w-4xl">
@@ -29,84 +35,24 @@ export function SettingsPanel({ isDarkMode, onToggleDarkMode, subscriptionPlan }
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* AI Motor Ayarları */}
+        {/* Analiz modu — Premium seçer, diğer paketler sabit Dengeli */}
         <div className="bg-white rounded-3xl border border-gray-200 p-6 shadow-sm">
-          <h3 className="text-lg font-black text-gray-900 mb-6 flex items-center gap-2">
+          <h3 className="text-lg font-black text-gray-900 mb-2 flex items-center gap-2">
             <Cpu className="text-indigo-500" size={20} />
             {t('settings.aiEngine')}
+            {!(isPremium || isAdmin) && <Lock size={16} className="text-gray-400" />}
           </h3>
-          
           <div className="space-y-5">
-            <div>
-              <label className="block text-sm font-bold text-gray-700 mb-2">{t('settings.simulationAccuracy')}</label>
-              <select 
-                defaultValue={t('settings.balancedModel')} 
-                className="w-full bg-gray-50 border border-gray-200 text-gray-900 text-sm rounded-xl focus:ring-indigo-500 focus:border-indigo-500 block p-3 font-medium"
-              >
-                <option disabled={!isStandard}>{t('settings.fastModel')} {!isStandard && '(Standart+)'}</option>
-                <option>{t('settings.balancedModel')}</option>
-                <option disabled={!isPremium}>{t('settings.deepModel')} {!isPremium && '(Premium)'}</option>
-              </select>
-            </div>
+            <AnalysisModePicker tier={(isPremium || isAdmin) ? 'premium' : subscriptionPlan === 'standard' ? 'standard' : 'free'} />
+            <p className="text-[11px] text-amber-700">{L('Olasılık tahminidir, garanti değildir. Motorların geriye dönük test sonuçları Premium analiz kartında gösterilir.', 'Probability estimate, not a guarantee. The engines’ backtest results are shown in the Premium analysis card.')}</p>
             <div>
               <label className="block text-sm font-bold text-gray-700 mb-2">{t('settings.riskFactors')}</label>
               <div className="space-y-2">
-                <label className={`flex items-center gap-3 ${!isPremium ? 'opacity-50' : ''}`}>
-                  <input type="checkbox" disabled={!isPremium} defaultChecked={isPremium} className="w-4 h-4 text-indigo-600 bg-gray-100 border-gray-300 rounded focus:ring-indigo-500" />
-                  <span className="text-sm font-medium text-gray-700 flex items-center gap-1">{t('settings.weatherFactor')} {!isPremium && <Lock size={12} />}</span>
-                </label>
-                <label className={`flex items-center gap-3 ${!isPremium ? 'opacity-50' : ''}`}>
-                  <input type="checkbox" disabled={!isPremium} defaultChecked={isPremium} className="w-4 h-4 text-indigo-600 bg-gray-100 border-gray-300 rounded focus:ring-indigo-500" />
-                  <span className="text-sm font-medium text-gray-700 flex items-center gap-1">{t('settings.jockeyFactor')} {!isPremium && <Lock size={12} />}</span>
-                </label>
-                <label className={`flex items-center gap-3 ${!isStandard ? 'opacity-50' : ''}`}>
-                  <input type="checkbox" disabled={!isStandard} className="w-4 h-4 text-indigo-600 bg-gray-100 border-gray-300 rounded focus:ring-indigo-500" />
-                  <span className="text-sm font-medium text-gray-700 flex items-center gap-1">{t('settings.varianceFactor')} {!isStandard && <Lock size={12} />}</span>
+                <label className={`flex items-center gap-3 ${!canEditAiMotor ? 'opacity-50' : ''}`}>
+                  <input type="checkbox" disabled={!canEditAiMotor} defaultChecked={canEditAiMotor} className="w-4 h-4 text-indigo-600 bg-gray-100 border-gray-300 rounded focus:ring-indigo-500" />
+                  <span className="text-sm font-medium text-gray-700 flex items-center gap-1">{t('settings.weatherFactor')} {!canEditAiMotor && <Lock size={12} />}</span>
                 </label>
               </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Bildirimler */}
-        <div className="bg-white rounded-3xl border border-gray-200 p-6 shadow-sm">
-          <h3 className="text-lg font-black text-gray-900 mb-6 flex items-center gap-2">
-            <Bell className="text-rose-500" size={20} />
-            {t('settings.notificationsTitle')}
-          </h3>
-          
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-3 bg-gray-50 rounded-xl border border-gray-100">
-              <div>
-                <span className="block text-sm font-bold text-gray-800">{t('settings.notifRaceStart')}</span>
-                <span className="block text-xs font-medium text-gray-500 mt-0.5">{t('settings.notifRaceStart.desc')}</span>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input type="checkbox" value="" className="sr-only peer" defaultChecked />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
-              </label>
-            </div>
-            
-            <div className="flex items-center justify-between p-3 bg-gray-50 rounded-xl border border-gray-100">
-              <div>
-                <span className="block text-sm font-bold text-gray-800">{t('settings.notifNews')}</span>
-                <span className="block text-xs font-medium text-gray-500 mt-0.5">{t('settings.notifNews.desc')}</span>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input type="checkbox" value="" className="sr-only peer" defaultChecked />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-rose-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-500"></div>
-              </label>
-            </div>
-
-            <div className={`flex items-center justify-between p-3 bg-gray-50 rounded-xl border border-gray-100 ${!isPremium ? 'opacity-50 relative overflow-hidden' : ''}`}>
-              <div>
-                <span className="block text-sm font-bold text-gray-800 flex items-center gap-1">{t('settings.notifFavor')} {!isPremium && <Lock size={12} />}</span>
-                <span className="block text-xs font-medium text-gray-500 mt-0.5">{t('settings.notifFavor.desc')}</span>
-              </div>
-              <label className={`relative inline-flex items-center ${isPremium ? 'cursor-pointer' : 'cursor-not-allowed'}`}>
-                <input type="checkbox" value="" disabled={!isPremium} className="sr-only peer" />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
-              </label>
             </div>
           </div>
         </div>

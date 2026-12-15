@@ -15,7 +15,7 @@ interface Props {
 }
 
 export function HorseList({ horses, targetDistance, targetTrackType, selectedId, onSelect, limit }: Props) {
-  const { t } = useLanguage();
+  const { t, L } = useLanguage();
 
   const getRiskColor = (score: number) => {
     if (score > 66) return 'text-red-700 bg-red-50 border border-red-100';
@@ -35,7 +35,7 @@ export function HorseList({ horses, targetDistance, targetTrackType, selectedId,
         const analysis = calculateRisk(horse, targetDistance, targetTrackType, t);
         return { horse, analysis };
       })
-      .sort((a, b) => a.analysis.riskScore - b.analysis.riskScore); // Düşük riskli atlar üstte
+      .sort((a, b) => (a.analysis.noData ? 1 : 0) - (b.analysis.noData ? 1 : 0) || a.analysis.riskScore - b.analysis.riskScore); // Düşük riskli atlar üstte; verisi olmayanlar en altta
       
     if (limit) {
       sorted = sorted.slice(0, limit);
@@ -73,14 +73,26 @@ export function HorseList({ horses, targetDistance, targetTrackType, selectedId,
             </div>
 
             <div className="flex flex-col flex-1 min-w-0">
-              <div className="flex justify-between items-start w-full mb-3">
-                <span className="font-bold text-lg text-gray-900 leading-tight group-hover:text-indigo-700 transition-colors truncate pr-2">{horse.name}</span>
+              <div className="flex flex-wrap justify-between items-start gap-1 w-full mb-3">
+                <span className="font-bold text-base sm:text-lg text-gray-900 leading-tight group-hover:text-indigo-700 transition-colors break-words min-w-0 basis-full sm:basis-auto sm:flex-1 pr-2">{horse.programNo ? <span className="text-gray-400 mr-1">{horse.programNo}.</span> : null}{horse.name}</span>
+                {typeof horse.gateNumber === 'number' && (
+                  <span data-testid="gate-badge" title={horse.preferredStart ? 'Start (Tercihli Start)' : 'Start'} className="text-[10px] sm:text-xs font-bold bg-indigo-100 text-indigo-700 px-2 py-1 rounded-md shrink-0 mr-1">
+                    St {horse.gateNumber}{horse.preferredStart ? ' DS' : ''}
+                  </span>
+                )}
                 <span className="text-[10px] sm:text-xs font-bold bg-gray-100 text-gray-600 px-2 py-1 rounded-md shrink-0">
                   {horse.age} {t('horse_list.age')}
                 </span>
               </div>
               
+              {analysis.noData ? (
               <div className="flex flex-wrap gap-2 mb-3">
+                <div data-testid="horse-nodata" className="flex items-center gap-1 px-2 py-1 rounded-md text-gray-700 bg-gray-100 border border-gray-200">
+                  <span className="text-[10px] font-bold uppercase tracking-wider">{L('Risk / Güven: veri yok', 'Risk / Confidence: no data')}</span>
+                </div>
+              </div>
+              ) : (
+              <div className="flex flex-wrap gap-2 mb-3" data-testid="horse-scores" title={analysis.dataSource === 'lastSix' ? L(`TJK son ${analysis.runsCount} yarış derecesinden hesaplandı`, `Calculated from the last ${analysis.runsCount} TJK race placings`) : L(`${analysis.runsCount} TJK yarış sonucundan hesaplandı`, `Calculated from ${analysis.runsCount} TJK race results`)}>
                 <div className={`flex items-center gap-1 px-2 py-1 rounded-md ${getRiskColor(analysis.riskScore)}`}>
                   <ShieldAlert size={12} className="shrink-0" />
                   <span className="text-[10px] font-bold uppercase tracking-wider">{t('horse_list.risk')} {analysis.riskScore}</span>
@@ -90,6 +102,7 @@ export function HorseList({ horses, targetDistance, targetTrackType, selectedId,
                   <span className="text-[10px] font-bold uppercase tracking-wider">{t('horse_list.confidence')} {analysis.confidenceScore}</span>
                 </div>
               </div>
+              )}
 
               <div className="flex justify-between w-full text-sm text-gray-500 font-medium pb-3 mb-2 border-b border-gray-100/60">
                 <span className="flex flex-col gap-0.5 min-w-0">
