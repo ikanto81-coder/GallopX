@@ -77,6 +77,7 @@ import premiumBacktestStats from './src/data/premium-backtest-stats.json';
 import engineBacktest from './src/data/engine-backtest.json';
 import { restLoad, marketProbs, formScore, parseLastSix, features, softmax, FORM_WEIGHTS, ENGINE_LABELS, type EngineId, type HistRun } from './src/lib/engines.js';
 import { BET_SPECS, STANDARD_BETS, PREMIUM_ONLY_BETS, PROB_LABEL_TR, simulateCoupon, optimizeForTarget, topVirtualCoupons, SINGLE_RACE_BETS, combinations as couponCombos, couponCost, unitPriceFor, type BetType, type Leg as CouponLeg } from './src/lib/coupon-prob.js';
+import { createCouponSimGuard, buildCouponSimKey, legsFingerprint, clampCouponSims, yieldToEventLoop, CouponSimBusyError } from './src/lib/coupon-sim-guard.js';
 import { resolveMode, blendProbs, MODES, MOTORS, type MotorId } from './src/lib/analysis-modes.js';
 import couponCalibration from './src/data/coupon-calibration.json';
 import { BudgetStore, canCall, record as budgetRecord, LLM_MODEL, PRICE_PER_M, MONTHLY_LIMIT_USD, DAILY_CALL_CAP, COMMENTARY_LABEL_TR, COMMENTARY_UNAVAILABLE_TR, sanitizeCommentary, commentaryPrompt } from './src/lib/llm-budget.js';
@@ -812,6 +813,14 @@ async function startServer() {
     res.json({ ok: true, label: PROB_LABEL_TR, tier: t.tier, bets: Object.values(BET_SPECS).map((b) => ({ ...b, tier: PREMIUM_ONLY_BETS.includes(b.id) ? 'premium' : 'standard' })), tiers: couponTierProposal,
       priceSource: 'TJK Bahisler sayfası (tjk.org/TR/Yarissever/Static/Page/Bahisler), 13.10.2026' });
   }));
+  const couponSimGuard = createCouponSimGuard();
+  const handleSimBusy = (res: any, e: unknown): boolean => {
+    if (e instanceof CouponSimBusyError) {
+      res.status(e.status).json({ ok: false, error: e.code, message: e.message });
+      return true;
+    }
+    return false;
+  };
   apiRouter.post("/coupon/probability", safe(async (req: any, res: any) => {
     const t = await couponGate(req, res, String(req.body?.betType || '') as BetType, false); if (!t) return;
     const q = await parseCouponReq(req, res, t); if (!q) return;
@@ -819,7 +828,12 @@ async function startServer() {
     const slots = q.spec.legs > 1 ? q.spec.legs : q.spec.positions;
     if (sel.length !== slots || sel.some((x) => !x.length)) return res.status(400).json({ ok: false, error: 'bad_selections', need: slots, message: 'Her sıraya ve her ayağa en az bir at seçin. Eksik seçimle bu bahis hesaplanamaz.' });
     const c = { betType: q.bt, sel };
-    const r = simulateCoupon(c, q.legs, q.rm.sims, 20261013);
+    const sims = clampCouponSims(q.rm.sims);
+    const simKey = buildCouponSimKey('prob', { bt: q.bt, sel, sims, seed: 20261013, legs: legsFingerprint(q.legs) });
+    let r;
+    try {
+      r = await couponSimGuard.run(simKey, () => simulateCoupon(c, q.legs, sims, 20261013));
+    } catch (e) { if (handleSimBusy(res, e)) return; throw e; }
     res.json({ ok: true, label: PROB_LABEL_TR, betType: q.bt, betLabel: q.spec.tr, engine: q.engine, mode: { id: q.rm.mode, label: q.rm.tr, motorLabel: MOTORS[q.rm.motor].tr, locked: q.rm.locked }, ...r, combinations: couponCombos(c), unitTL: unitPriceFor(q.bt, q.hip), costTL: couponCost(c, q.hip),
       assumptions: { sampling: 'Plackett–Luce (Harville) tam bitiş sırası örneklemesi; motor kazanma olasılıklarından', independence: q.spec.legs > 1 ? 'Ayaklar bağımsız varsayılır' : undefined, plase: q.bt === 'plase' ? '≤7 koşan: ilk 2, ≥8 koşan: ilk 3 (varsayım)' : undefined, ci: 'Wilson %95 (yalnız simülasyon hatası; model hatası dahil değil)' } });
   }));
@@ -828,7 +842,11 @@ async function startServer() {
     const q = await parseCouponReq(req, res, t); if (!q) return;
     const target = Number(req.body?.target);
     if (![0.4, 0.5, 0.6].includes(target)) return res.status(400).json({ ok: false, error: 'bad_target' });
-    const o = optimizeForTarget(q.bt, q.legs, target, { hippodromeId: q.hip, maxCostTL: 20000 });
+    const simKey = buildCouponSimKey('target', { bt: q.bt, target, hip: q.hip, maxCostTL: 20000, legs: legsFingerprint(q.legs) });
+    let o;
+    try {
+      o = await couponSimGuard.run(simKey, () => optimizeForTarget(q.bt, q.legs, target, { hippodromeId: q.hip, maxCostTL: 20000 }));
+    } catch (e) { if (handleSimBusy(res, e)) return; throw e; }
     res.json({ ok: true, label: PROB_LABEL_TR, betLabel: q.spec.tr, engine: q.engine, mode: { id: q.rm.mode, label: q.rm.tr, motorLabel: MOTORS[q.rm.motor].tr, locked: q.rm.locked }, ...o, names: Object.assign({}, ...q.legs.map((l) => l.names)) });
   }));
   apiRouter.get("/coupon/top/:raceId", safe(async (req: any, res: any) => {
@@ -842,8 +860,21 @@ async function startServer() {
     if (!race || race.locked) return res.status(404).json({ ok: false, error: 'race_not_found' });
     const leg = couponEngineLeg(payload, race, engine);
     const allowed = SINGLE_RACE_BETS.filter((b) => hasPremiumTools(t.tier) || !PREMIUM_ONLY_BETS.includes(b));
-    const lists = allowed.map((b) => ({ betType: b, betLabel: BET_SPECS[b].tr, coupons: topVirtualCoupons(leg, b, k, rm.sims, 20261013).map((c) => ({ ...c, costTL: unitPriceFor(b, race.hippodromeId), names: c.sel.map((x) => x.map((id) => leg.names[id] || id)) })) }));
-    res.json({ ok: true, label: PROB_LABEL_TR, raceId: race.id, engine, mode: { id: rm.mode, label: rm.tr, motorLabel: MOTORS[rm.motor].tr, locked: rm.locked }, sims: rm.sims, lockedBets: SINGLE_RACE_BETS.filter((b) => !allowed.includes(b)), note: 'Sanal yarışlarda en sık tutan tek kombinasyonlu kuponlar (Monte Carlo).', lists });
+    const sims = clampCouponSims(rm.sims);
+    const simKey = buildCouponSimKey('top', { raceId: race.id, hip: race.hippodromeId, k, sims, seed: 20261013, allowed, leg: legsFingerprint([leg]) });
+    let lists;
+    try {
+      lists = await couponSimGuard.run(simKey, async () => {
+        const out = [];
+        for (let i = 0; i < allowed.length; i++) {
+          if (i > 0) await yieldToEventLoop();
+          const b = allowed[i];
+          out.push({ betType: b, betLabel: BET_SPECS[b].tr, coupons: topVirtualCoupons(leg, b, k, sims, 20261013).map((c) => ({ ...c, costTL: unitPriceFor(b, race.hippodromeId), names: c.sel.map((x) => x.map((id) => leg.names[id] || id)) })) });
+        }
+        return out;
+      });
+    } catch (e) { if (handleSimBusy(res, e)) return; throw e; }
+    res.json({ ok: true, label: PROB_LABEL_TR, raceId: race.id, engine, mode: { id: rm.mode, label: rm.tr, motorLabel: MOTORS[rm.motor].tr, locked: rm.locked }, sims, lockedBets: SINGLE_RACE_BETS.filter((b) => !allowed.includes(b)), note: 'Sanal yarışlarda en sık tutan tek kombinasyonlu kuponlar (Monte Carlo).', lists });
   }));
   apiRouter.get("/coupon/calibration", safe(async (req: any, res: any) => {
     const t = await couponGate(req, res, null, false); if (!t) return;
