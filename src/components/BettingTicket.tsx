@@ -11,6 +11,7 @@ import { legLabel, probDetailText, pctText, type StoredResult, type TicketCardVi
 import { betName, betDesc, raceNameL } from '../i18n/values';
 import { CouponProbability, requestCouponProb, errTr, labelL } from './CouponProbability';
 import { saveCoupon, betTypeForLegs } from '../lib/coupon-store';
+import { raceNumberOf, raceNumberLabel, horseNumberLabel } from '../lib/race-numbers';
 import { saveTicketLocal } from '../lib/saved-ticket';
 import { fmtPct, upperL } from '../lib/locale-case';
 import { db, auth } from '../lib/firebase';
@@ -425,17 +426,18 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
 
   // Generate legs for the ticket
   const nameOf = (id: string) => legRaces[0]?.horses.find(h => h.id === id)?.name || t('ticket.unknown');
-  const ticketLegs = isOrdered ? (ordSel || []).map((slot, i) => (slot.length ? { leg: i + 1, label: legLabel(i + 1, true, language, ''), horseName: slot.map(nameOf).join(', ') } : null)).filter(Boolean) as { leg: number; label: string; horseName: string }[] : activeHorses.map((leg, index) => {
+  const ticketLegs = isOrdered ? (ordSel || []).map((slot, i) => (slot.length ? { leg: i + 1, label: legLabel(i + 1, true, language, ''), horseName: (raceNumberLabel(legRaces[0]?.race, language) ? raceNumberLabel(legRaces[0]?.race, language) + ' · ' : '') + slot.map((id) => horseNumberLabel(legRaces[0]?.horses.find(h => h.id === id), t('ticket.unknown'))).join(', ') } : null)).filter(Boolean) as { leg: number; label: string; horseName: string }[] : activeHorses.map((leg, index) => {
     if (leg.length === 0) return null;
     const selectedNames = leg.map(id => {
       const horse = legRaces[index]?.horses.find(h => h.id === id);
-      return horse?.name || t('ticket.unknown');
+      return horseNumberLabel(horse, t('ticket.unknown'));
     }).join(', ');
     
     return {
       leg: index + 1,
       label: legLabel(index + 1, false, language, t('ticket.leg')),
-      horseName: selectedNames
+      horseName: raceNumberLabel(legRaces[index]?.race, language) ? raceNumberLabel(legRaces[index]?.race, language) + ' · ' + selectedNames : selectedNames,
+      raceNo: raceNumberLabel(legRaces[index]?.race, language),
     };
   }).filter(Boolean) as { leg: number; label: string; horseName: string }[];
 
@@ -563,7 +565,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
               <div key={index} className={`flex flex-col md:flex-row items-start md:items-center gap-3 p-3 rounded-xl border-2 transition-all ${legSelections.length > 0 ? 'border-amber-500 bg-amber-50 shadow-sm' : 'border-indigo-100 bg-indigo-50/50'}`}>
                 <div className="flex items-center gap-3 w-full md:w-auto md:flex-col">
                   <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm shrink-0 ${legSelections.length > 0 ? 'bg-amber-500 text-white' : 'bg-indigo-300 text-indigo-900'}`}>
-                    {betFormat === 'fixed-odds' ? t('ticket.firstRaceShort') : index + 1}
+                    {betFormat !== 'fixed-odds' && raceNumberOf(legRaces[index]?.race) != null ? raceNumberOf(legRaces[index]?.race) : betFormat === 'fixed-odds' ? t('ticket.firstRaceShort') : index + 1}
                   </div>
                   {legSelections.length > 0 && (
                     <div className="text-sm font-black text-indigo-600 block md:hidden">
@@ -574,7 +576,12 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
                 <div className="flex-1 w-full relative">
                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
                      {legRaces[index]?.race && (
-                       <div className="col-span-full text-[11px] font-bold text-indigo-500 truncate">{raceNameL(legRaces[index].race!.name, language)}</div>
+                       <div className="col-span-full flex items-center gap-2 min-w-0">
+                         {raceNumberLabel(legRaces[index].race, language) && (
+                           <span data-testid="ticket-race-no" className="shrink-0 px-2 py-0.5 rounded-md bg-indigo-900 text-white text-xs font-black">{raceNumberLabel(legRaces[index].race, language)}</span>
+                         )}
+                         <span className="text-[11px] font-bold text-indigo-500 truncate">{raceNameL(legRaces[index].race!.name, language)}</span>
+                       </div>
                      )}
                      {legItems.map(item => {
                        const isSelected = legSelections.includes(item.horse.id);
@@ -588,7 +595,7 @@ export function BettingTicketSimulation({ horses, liveWeather, jockeys, selected
                                : 'bg-indigo-600 text-white border-indigo-700 hover:bg-indigo-700 hover:border-indigo-800 opacity-90 hover:opacity-100'
                            }`}
                          >
-                           <span className="truncate w-full block">{item.horse.name}</span>
+                           <span className="truncate w-full block" data-testid="ticket-horse">{horseNumberLabel(item.horse)}</span>
                            <span className={`text-[10px] mt-0.5 ${isSelected ? 'text-amber-100' : 'text-indigo-200'}`}>
                              {item.odds == null ? '—' : betFormat === 'fixed-odds' ? item.odds : t('ticket.winOddsAbbr') + ' ' + item.odds.toFixed(2)}
                            </span>

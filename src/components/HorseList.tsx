@@ -4,6 +4,8 @@ import { ShieldAlert, CheckCircle2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { APP_IMAGES } from '../assets/images';
+import { FloatingAddButton } from './FloatingCouponWindow';
+import type { Race } from '../types';
 
 interface Props {
   horses: Horse[];
@@ -12,9 +14,11 @@ interface Props {
   selectedId?: string | null;
   onSelect: (id: string) => void;
   limit?: number;
+  /** TUR 12: listenin koşusu (seyyar kupona eklemek için); verilmezse ekleme butonu yok */
+  race?: Race | null;
 }
 
-export function HorseList({ horses, targetDistance, targetTrackType, selectedId, onSelect, limit }: Props) {
+export function HorseList({ horses, targetDistance, targetTrackType, selectedId, onSelect, limit, race }: Props) {
   const { t, L } = useLanguage();
 
   const getRiskColor = (score: number) => {
@@ -53,10 +57,10 @@ export function HorseList({ horses, targetDistance, targetTrackType, selectedId,
             : null;
 
         return (
+          <div key={horse.id} className="relative flex">
           <button
-            key={horse.id}
             onClick={() => onSelect(horse.id)}
-            className={`group flex text-left p-4 rounded-2xl border-2 transition-all duration-300 ease-out outline-none ${
+            className={`w-full group flex text-left p-4 rounded-2xl border-2 transition-all duration-300 ease-out outline-none ${
               selectedId === horse.id
                 ? 'border-indigo-500 bg-indigo-50/60 shadow-md ring-4 ring-indigo-50/50'
                 : 'border-transparent bg-white shadow-sm hover:border-indigo-200 hover:shadow-xl hover:-translate-y-1'
@@ -124,6 +128,8 @@ export function HorseList({ horses, targetDistance, targetTrackType, selectedId,
               )}
             </div>
           </button>
+          {race && <div className="absolute bottom-3 right-3"><FloatingAddButton horse={horse} race={race} compact /></div>}
+          </div>
         );
       })}
     </div>

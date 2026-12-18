@@ -5,6 +5,8 @@ import { Horse, RiskAnalysis } from '../types';
 import { PerformanceChart } from './PerformanceChart';
 import { useLanguage } from '../context/LanguageContext';
 import { APP_IMAGES } from '../assets/images';
+import { FloatingAddButton } from './FloatingCouponWindow';
+import type { Race } from '../types';
 
 interface Props {
   horse: Horse;
@@ -12,9 +14,11 @@ interface Props {
   onBack: () => void;
   onNext?: () => void;
   onPrev?: () => void;
+  /** TUR 12: atın koşusu (seyyar kupona eklemek için) */
+  race?: Race | null;
 }
 
-export function HorseProfileView({ horse, analysis, onBack, onNext, onPrev }: Props) {
+export function HorseProfileView({ horse, analysis, onBack, onNext, onPrev, race }: Props) {
   const { t, language, L } = useLanguage();
   const localeDate = language === 'tr' ? 'tr-TR' : language === 'es' ? 'es-ES' : 'en-US';
 
@@ -68,7 +72,10 @@ export function HorseProfileView({ horse, analysis, onBack, onNext, onPrev }: Pr
         <div className="absolute bottom-6 left-6 right-6 z-20">
           <div className="flex justify-between items-end">
             <div>
-              <h2 className="text-3xl md:text-4xl font-black text-white tracking-tight">{horse.name}</h2>
+              <div className="flex flex-wrap items-center gap-3">
+                <h2 className="text-3xl md:text-4xl font-black text-white tracking-tight">{horse.programNo ? <span className="text-white/70 mr-2">{horse.programNo} -</span> : null}{horse.name}</h2>
+                {race && <FloatingAddButton horse={horse} race={race} />}
+              </div>
               <div className="flex flex-wrap items-center gap-3 mt-3 text-sm text-gray-300 font-medium">
                 <span className="bg-white/20 px-2.5 py-1 rounded-md text-white border border-white/10">{horse.age} {t('profile.age')}</span>
                 <span className="flex items-center gap-1.5"><strong className="text-white">{t('profile.jockey')}</strong> {horse.jockey}</span>

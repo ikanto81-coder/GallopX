@@ -18,7 +18,7 @@ export function navigateTab(tab: string) { try { window.dispatchEvent(new Custom
 export function requestWatch(c: Omit<StoredCoupon, 'savedAt'>) { saveCoupon(c); try { sessionStorage.setItem('gx_watch', c.raceIds[0]); } catch { /* */ } navigateTab('live'); }
 export function takeWatch(raceId?: string | null): boolean { try { if (raceId && sessionStorage.getItem('gx_watch') === raceId) { sessionStorage.removeItem('gx_watch'); return true; } } catch { /* */ } return false; }
 /** Collider → simulator: load this coupon into the simulator panel. */
-export function transferToSimulator(c: Omit<StoredCoupon, 'savedAt'>, opts: { auto?: boolean; from?: 'collider' | 'value' } = {}) {
+export function transferToSimulator(c: Omit<StoredCoupon, 'savedAt'>, opts: { auto?: boolean; from?: 'collider' | 'value' | 'floating' } = {}) {
   saveCoupon(c); try { sessionStorage.setItem('gx_transfer', opts.auto === false ? 'manual' : '1'); sessionStorage.setItem('gx_transfer_from', opts.from || 'value'); } catch { /* */ }
   // select the coupon's first race in the app so the simulator's legs match, then open the tab
   try { window.dispatchEvent(new CustomEvent('gx-select-race', { detail: c.raceIds[0] })); } catch { /* */ }

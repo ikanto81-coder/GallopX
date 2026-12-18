@@ -258,7 +258,7 @@ export function CouponProbability({ legRaces, allRaces, rankedIdsPerLeg, betType
       {xfer && bet && (
         <div data-testid="cp-transfer-banner" className="rounded-2xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950 flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <b data-testid="cp-transfer-title">{xfer.from === 'value' ? L('Değer analizinden aktarıldı', 'Imported from value analysis') : L('Çarpıştırıcıdan aktarıldı', 'Imported from the collider')}: {bn(bet)} · {raceNameL(legRaces[0]?.race?.name || '', language)}</b>
+            <b data-testid="cp-transfer-title">{xfer.from === 'floating' ? L('Seyyar kupondan aktarıldı', 'Imported from the floating coupon') : xfer.from === 'value' ? L('Değer analizinden aktarıldı', 'Imported from value analysis') : L('Çarpıştırıcıdan aktarıldı', 'Imported from the collider')}: {bn(bet)} · {raceNameL(legRaces[0]?.race?.name || '', language)}</b>
             <button data-testid="cp-transfer-clear" onClick={clearXfer} className="px-3 py-1 rounded-lg border border-emerald-400 bg-white text-emerald-900 text-xs font-black dark:bg-slate-700 dark:text-slate-100">{L('Temizle', 'Clear')}</button>
           </div>
           <div data-testid="cp-transfer-sel" className="text-xs">{selText()}</div>

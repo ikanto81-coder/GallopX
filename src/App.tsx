@@ -49,6 +49,7 @@ import { AdSlot } from "./components/AdSlot";
 import { MVP_TURKEY_ONLY, DEFAULT_NEWS_COUNTRY } from "./lib/features";
 import { SiteDisclaimer } from "./components/SiteDisclaimer";
 import { tracksForCountry, FOREIGN_NOTE_TR, isForeignRace } from "./lib/track-list";
+import { FloatingCouponWindow, FloatingAddButton } from "./components/FloatingCouponWindow";
 
 /** Retry transient gateway errors (502/503/504) and network failures with backoff. */
 async function getWithRetry(url: string, attempts = 3) {
@@ -1003,6 +1004,7 @@ export default function App() {
                               return (
                                 <HorseProfileView
                                   horse={selectedHorse}
+                                  race={selectedRace || null}
                                   analysis={riskAnalysis}
                                   onBack={() => setSelectedHorseId(null)}
                                   onNext={
@@ -1099,6 +1101,7 @@ export default function App() {
                             selectedId={selectedHorseId}
                             onSelect={handleSelectHorse}
                             limit={activeTab === "dashboard" ? 2 : undefined}
+                            race={selectedRace || null}
                           />
                         )}
                       </>
@@ -1654,6 +1657,8 @@ export default function App() {
           </main>
         </div>
       </div>
+      {/* TUR 12: seyyar kupon penceresi (program / at bilgileri sayfalarında) */}
+      <FloatingCouponWindow races={apiRaces as any} selectedRace={(selectedRace as any) || null} activeTab={activeTab} />
     </>
   );
 }

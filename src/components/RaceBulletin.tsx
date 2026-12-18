@@ -4,6 +4,8 @@ import { Layers, Search } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { ageSexColourL } from '../i18n/values';
 import { fmtPct } from '../lib/locale-case';
+import { FloatingAddButton } from './FloatingCouponWindow';
+import { raceNumberLabel } from '../lib/race-numbers';
 
 export type BulletinDataSource = 'tjk-api' | 'tjk-html' | 'demo' | string;
 
@@ -76,6 +78,7 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
           <h2 className="text-xl font-black text-gray-900 flex items-center gap-2">
             <Layers className="text-indigo-600" />
             {t('bulletin.title')}
+            {raceNumberLabel(selectedRace, language) && <span data-testid="bulletin-race-no" className="ml-1 px-2 py-0.5 rounded-lg bg-indigo-100 text-indigo-800 text-sm font-black">{raceNumberLabel(selectedRace, language)}</span>}
           </h2>
           <p className="text-sm font-medium text-gray-500 mt-1">{t('bulletin.subtitle')}</p>
         </div>
@@ -152,7 +155,7 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
                 onClick={() => onNavigateToHorse(horse.id)}
               >
                 <td className="px-3 py-4 text-center font-black text-gray-600 md:table-cell hidden">
-                  {idx + 1}
+                  {horse.programNo ?? '—'}{horse.scratched ? <span className="block text-[10px] text-rose-600">({language === 'tr' ? 'Koşmaz' : 'Scratched'})</span> : null}
                 </td>
                 <td className="px-3 py-4 md:flex justify-center items-center h-full hidden">
                   <div className={`w-8 h-8 rounded-full ${getFormaColor(idx)} border-2 border-white shadow-sm flex-shrink-0`}></div>
@@ -160,12 +163,15 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
                 <td className="px-4 py-2 md:py-4 flex md:table-cell items-center gap-2 col-span-2 md:col-span-1">
                   {/* Mobile header view */}
                   <div className="md:hidden flex items-center gap-2 shrink-0">
-                    <span className="font-black text-gray-600 text-xs bg-gray-100 px-1.5 py-0.5 rounded">{idx + 1}</span>
+                    <span className="font-black text-gray-600 text-xs bg-gray-100 px-1.5 py-0.5 rounded">{horse.programNo ?? '—'}</span>
                     <div className={`w-4 h-4 rounded-full ${getFormaColor(idx)} border border-gray-300`}></div>
                   </div>
                   {/* Name value */}
                   <div>
                     <span className="font-extrabold text-[#113a5d] text-base hover:text-indigo-600 truncate max-w-[240px] md:max-w-[150px] inline-block">{horse.name}</span>
+                  </div>
+                  <div className="ml-auto" onClick={(e) => e.stopPropagation()}>
+                    <FloatingAddButton horse={horse} race={selectedRace} compact />
                   </div>
                 </td>
                 <td className="px-4 py-1 md:py-4 md:table-cell text-gray-600 font-medium">
