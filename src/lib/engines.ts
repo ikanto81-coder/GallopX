@@ -74,7 +74,7 @@ export function fitCondLogit(races: { X: number[][]; win: number }[], dim: numbe
 /** Weights fitted on the TR backtest train split (see qa/premium-v3-20261013/backtest.ts). */
 export const FORM_WEIGHTS = [0.924, 0.373, -0.115];
 export const ENGINE_LABELS: Record<EngineId, { tr: string; desc: string }> = {
-  harville: { tr: 'İstatistiksel (Harville)', desc: 'AGF + ganyan piyasa olasılığı, kondisyon düzeltmeleri; ilk 3 Harville yöntemi.' },
+  harville: { tr: 'İstatistiksel (Harville)', desc: 'AGF + ganyan piyasa olasılığı, AGF yoksa yedek puanlama; ilk 3 Harville yöntemi.' },
   agf: { tr: 'AGF ağırlıklı', desc: 'Yalnızca AGF yüzdesi (yoksa ganyan) normalize edilir.' },
   form: { tr: 'Form ağırlıklı', desc: 'AGF piyasa olasılığı + son 6 yarış derecesi; ağırlıklar geçmiş günlerde öğrenildi.' },
 };

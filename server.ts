@@ -306,7 +306,7 @@ function sendInjectedIndex(
     res.status(200).type("html").send(html);
   } catch (e) {
     console.error("[seo] failed to read index.html:", e);
-    res.status(500).send("index unavailable");
+    res.status(500).send("Sayfa şu an yüklenemiyor.");
   }
 }
 
@@ -334,7 +334,7 @@ async function startServer() {
         res.status(r.status);
         for (const h of ["content-type", "cache-control", "location"]) { const v = r.headers.get(h); if (v) res.setHeader(h, v); }
         res.send(Buffer.from(await r.arrayBuffer()));
-      } catch { res.status(502).send("auth proxy error"); }
+      } catch { res.status(502).send("Giriş servisine şu an ulaşılamıyor."); }
     });
   }
   app.use("/api/billing/webhook", limitWebhook);
@@ -398,7 +398,7 @@ async function startServer() {
           event = stripe.webhooks.constructEvent(req.body, sig, secret);
         } catch (err: any) {
           console.error("[billing/webhook] signature verify failed:", err.message);
-          return res.status(400).json({ ok: false, error: `Webhook signature verification failed: ${err.message}` });
+          return res.status(400).json({ ok: false, error: "Webhook signature verification failed" });
         }
       } else {
         if (process.env.NODE_ENV === "production") {
@@ -443,7 +443,7 @@ async function startServer() {
       return res.json({ ok: true, received: true });
     } catch (e: any) {
       console.error("[billing/webhook] error:", e);
-      return res.status(500).json({ ok: false, error: e.message || "Webhook handler error" });
+      return res.status(500).json({ ok: false, error: "Webhook handler error" });
     }
   });
 
@@ -580,7 +580,7 @@ async function startServer() {
       return res.status(202).json({ ok: true, received: true, type, action, result, claim });
     } catch (e: any) {
       console.error("[billing/polar/webhook] error:", e);
-      return res.status(500).json({ ok: false, error: e.message || "Webhook handler error" });
+      return res.status(500).json({ ok: false, error: "Webhook handler error" });
     }
   });
 
@@ -595,6 +595,11 @@ async function startServer() {
     limitCheckout,
   );
   app.use("/api/analyze-weather-horse", limitAi);
+  // TUR 10: auth / AI / payment uclarinda eksik sinirlar (mevcut desen)
+  app.use("/api/premium/commentary", limitAi);
+  app.use("/api/auth", limitAuth);
+  app.use("/api/billing/sync-plan", limitCheckout);
+  app.use("/api/preorder/register", limitCheckout);
   app.use("/api/crowdsource", (req, res, next) => (req.method === "POST" ? limitUgc(req, res, next) : next()));
   app.use("/api", (req, res, next) => {
     // webhooks/notify have their own budget
@@ -681,7 +686,7 @@ async function startServer() {
     (req as any).premiumAccess = a;
     next();
   };
-  const safe = (fn: any) => (req: any, res: any, next: any) => Promise.resolve(fn(req, res, next)).catch((e: any) => { if (!res.headersSent) res.status(500).json({ ok: false, error: e?.message || 'error' }); });
+  const safe = (fn: any) => (req: any, res: any, next: any) => Promise.resolve(fn(req, res, next)).catch((e: any) => { console.error(`[api] ${req.method} ${req.originalUrl} hata:`, e); if (!res.headersSent) res.status(500).json({ ok: false, error: 'server_error', message: 'Beklenmeyen bir hata oluştu. Lütfen biraz sonra tekrar deneyin.' }); });
   // Rest/load history (TJK results backfill on volume: <data>/history/runs.json, keyed by TJK AtId)
   const histFile = process.env.HISTORY_FILE || (process.env.AGF_SNAPSHOT_DIR ? path.join(path.dirname(process.env.AGF_SNAPSHOT_DIR), 'history', 'runs.json') : '');
   let histRuns: Record<string, HistRun[]> = {};
@@ -1365,7 +1370,8 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
         }
       } catch (tpdErr: any) {
         const errorMsg = e.response?.data?.detail || e.message;
-        apiWarning = `TheRacingAPI/TPD kurs listesi alınamadı. Haritadaki yerel veri tabanı pistleri ile devam ediliyor. [${errorMsg}]`;
+        console.warn('[api/data/tracks] upstream hata:', errorMsg);
+        apiWarning = 'Pist listesi şu an güncellenemiyor. Haritadaki yerel veri tabanı pistleri ile devam ediliyor.';
         console.log(apiWarning);
       }
     }
@@ -1432,7 +1438,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       res.json(payload);
     } catch (e) {
       console.error("[WeatherAPI] Error fetching weather:", e);
-      res.status(500).json({ error: "Failed to fetch weather data" });
+      res.status(500).json({ error: "weather_unavailable", message: "Hava durumu verisi şu an alınamıyor. Lütfen biraz sonra tekrar deneyin." });
     }
   });
 
@@ -1738,7 +1744,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       return res.status(500).json({
         ok: false,
         error: "checkout_failed",
-        message: e.message || "Checkout oturumu oluşturulamadı.",
+        message: "Ödeme oturumu oluşturulamadı. Lütfen biraz sonra tekrar deneyin.",
       });
     }
   });
@@ -1777,7 +1783,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       return res.status(500).json({
         ok: false,
         error: "sync_failed",
-        message: e.message || "Plan senkronizasyonu başarısız.",
+        message: "Plan bilgisi şu an güncellenemedi. Lütfen biraz sonra tekrar deneyin.",
       });
     }
   });
@@ -1854,12 +1860,12 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       if (result.ok === false) {
         const stub =
           result.error === "not_configured" || result.error === "missing_product";
+        if (!stub) console.warn("[billing/polar/checkout] failed:", result.error, result.message, result.body);
         return res.status(stub ? 200 : 502).json({
           ok: false,
           mode: stub ? "stub" : "polar",
           error: result.error,
-          message: result.message,
-          polar: result.body,
+          message: stub ? result.message : "Ödeme başlatılamadı. Lütfen biraz sonra tekrar deneyin.",
         });
       }
 
@@ -1875,7 +1881,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       return res.status(500).json({
         ok: false,
         error: "polar_checkout_error",
-        message: e.message || "Polar checkout isteği başarısız.",
+        message: "Ödeme başlatılamadı. Lütfen biraz sonra tekrar deneyin.",
       });
     }
   });
@@ -1962,12 +1968,12 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       if (result.ok === false) {
         const stub =
           result.error === "not_configured" || result.error === "missing_plan";
+        if (!stub) console.warn("[billing/iyzico/checkout] failed:", result.error, result.message, result.body);
         return res.status(stub ? 200 : 502).json({
           ok: false,
           mode: stub ? "stub" : "iyzico",
           error: result.error,
-          message: result.message,
-          iyzico: result.body,
+          message: stub ? result.message : "Ödeme başlatılamadı. Lütfen biraz sonra tekrar deneyin.",
         });
       }
 
@@ -1986,7 +1992,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       return res.status(500).json({
         ok: false,
         error: "iyzico_checkout_error",
-        message: e.message || "iyzico checkout isteği başarısız.",
+        message: "Ödeme başlatılamadı. Lütfen biraz sonra tekrar deneyin.",
       });
     }
   });
@@ -2228,17 +2234,14 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       return res.status(502).json({
         ok: false,
         error: "paytr_token_failed",
-        message:
-          (typeof data?.reason === "string" && data.reason) ||
-          "PayTR token alınamadı. Mağaza ayarlarını ve test modunu kontrol edin.",
-        paytr: data,
+        message: "Ödeme başlatılamadı. Lütfen biraz sonra tekrar deneyin.",
       });
     } catch (e: any) {
       console.error("[billing/paytr/token] error:", e);
       return res.status(500).json({
         ok: false,
         error: "paytr_token_error",
-        message: e.message || "PayTR token isteği başarısız.",
+        message: "Ödeme başlatılamadı. Lütfen biraz sonra tekrar deneyin.",
       });
     }
   });
