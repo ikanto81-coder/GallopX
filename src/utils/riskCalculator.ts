@@ -10,7 +10,7 @@ export interface FormRun { position: number; distance?: number; trackType?: stri
  * Nothing is invented: no runs -> `source: 'none'` and the UI shows an empty state.
  */
 export function formRuns(horse: Pick<Horse, 'history' | 'lastSix'>): { runs: FormRun[]; source: 'history' | 'lastSix' | 'none' } {
-  const hist = (horse.history || []).filter((r) => r && Number.isFinite(r.position));
+  const hist = (horse.history || []).filter((r) => r && Number.isFinite(r.position) && !(r as any).synthetic); // TUR 13: yapay kalibrasyon kaydı form sayılmaz
   const six = String(horse.lastSix || '').replace(/[^0-9]/g, '').split('').map((c) => (c === '0' ? 10 : +c)).reverse();
   if (hist.length && hist.length >= six.length) {
     const runs = [...hist].sort((a, b) => String(b.date).localeCompare(String(a.date)))

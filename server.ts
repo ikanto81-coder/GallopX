@@ -71,6 +71,8 @@ import {
   TURKEY_RACES,
 } from './src/data/internationalData.js';
 import { resolveDailyProgram, startDailyProgramPrewarm, MSG_UNAVAILABLE } from './src/lib/daily-program.js';
+import { archiveDir, loadArchive, buildArchiveIndex, attachPastRaces, type ArchiveIndex } from './src/lib/results-archive.js';
+import { startNightArchiveScheduler, trtDateKey } from './src/lib/results-archive-night.js';
 import { resolveTier, applyTierLimits, hasPremiumTools, hasFullRaceDetail, isAdFree, tierCountries, raceLockedForTier } from './src/lib/tier-access.js';
 import { raceInsights, optimizeAltili, altiliUnitPrice, harvilleTop3 } from './src/utils/premiumInsights.js';
 import premiumBacktestStats from './src/data/premium-backtest-stats.json';
@@ -706,6 +708,19 @@ async function startServer() {
     }));
     return { ...h, history };
   }) : horses);
+  // TUR 13: gün bazlı sonuç arşivi (disk); dosyalar değişince yeniden okunur. TJK'ya istek atmaz.
+  let archCache: { key: string; idx: ArchiveIndex } | null = null;
+  const archiveIndex = (): ArchiveIndex => {
+    const dir = archiveDir();
+    let key = dir;
+    try { key += '|' + fs.readdirSync(dir).map((d) => { try { const st = fs.statSync(path.join(dir, d)); return d + ':' + st.mtimeMs; } catch { return d; } }).join(','); } catch { /* arşiv yok */ }
+    if (!archCache || archCache.key !== key) archCache = { key, idx: buildArchiveIndex(loadArchive(dir)) };
+    return archCache.idx;
+  };
+  const withPastRaces = (horses: any[]): any[] => {
+    try { return attachPastRaces(horses, archiveIndex(), horseHistory, { before: trtDateKey() }); }
+    catch (e: any) { console.warn('[results-archive] at geçmişi üretilemedi:', e?.message || e); return horses; }
+  };
   const raceFieldInputs = (payload: any, race: any) => {
     const byId = new Map(payload.data.horses.map((h: any) => [h.id, h]));
     return (race.horseIds || []).map((id: string) => byId.get(id)).filter(Boolean);
@@ -1246,7 +1261,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     try {
       const { payload } = await tieredProgram(req, res);
       res.json({
-        data: withRealHistory(payload.data.horses),
+        data: withPastRaces(withRealHistory(payload.data.horses)),
         meta: {
           source: payload.source,
           ...programStatusMeta(payload),
@@ -2373,6 +2388,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
 
   if (process.env.PROGRAM_PREWARM !== "0" && process.env.NODE_ENV !== "test") startDailyProgramPrewarm();
   if (process.env.NODE_ENV !== "test") startAgfSnapshotScheduler(resolveDailyProgram);
+  startNightArchiveScheduler(); // TUR 13: yalnızca RESULTS_ARCHIVE_NIGHT=1 ise kurulur
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });

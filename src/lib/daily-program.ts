@@ -373,6 +373,7 @@ export function softCalibrateFromResults(
       const posList = finishes.get(key);
       if (!posList?.length) return horse;
       const historyExtra = posList.slice(0, 3).map((position) => ({
+        synthetic: true as const, // TUR 13: kalibrasyon kaydı; gerçek geçmiş olarak gösterilmez
         date: new Date().toISOString().slice(0, 10),
         position,
         trackCondition: 'good' as const,

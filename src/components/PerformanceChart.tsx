@@ -13,7 +13,7 @@ export function PerformanceChart({ history, lastSix }: Props) {
   const localeDate = language === 'tr' ? 'tr-TR' : language === 'es' ? 'es-ES' : 'en-US';
 
   // Geçmiş yarışları tarih sırasına göre sırala
-  const sortedHistory = [...history].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  const sortedHistory = [...history].filter((h) => !(h as any).synthetic).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   
   const six = String(lastSix || '').replace(/[^0-9]/g, '').split('');
   const fromSix = sortedHistory.length < six.length;

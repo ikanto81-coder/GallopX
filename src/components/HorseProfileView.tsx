@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, ArrowRight, Play, Pause, Activity, TrendingUp, ShieldAlert, CheckCircle2, Award, Clock, Coins } from 'lucide-react';
 import { Horse, RiskAnalysis } from '../types';
 import { PerformanceChart } from './PerformanceChart';
+import { HorsePastRaces } from './HorsePastRaces';
 import { useLanguage } from '../context/LanguageContext';
 import { APP_IMAGES } from '../assets/images';
 import { FloatingAddButton } from './FloatingCouponWindow';
@@ -193,6 +194,9 @@ export function HorseProfileView({ horse, analysis, onBack, onNext, onPrev, race
             </div>
           </div>
         </div>
+
+        {/* TUR 13: sonuç arşivinden son 5 koşu */}
+        <HorsePastRaces horse={horse} />
 
         {/* Geçmiş Performans Grafiği */}
         <div className="bg-white rounded-2xl p-5 md:p-6 border border-gray-100 shadow-sm w-full">

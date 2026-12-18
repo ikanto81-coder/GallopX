@@ -1,6 +1,8 @@
 export type SubscriptionPlan = 'free' | 'standard' | 'standard_annual' | 'premium' | 'premium_annual' | 'lifetime';
 
 export interface RaceHistory {
+  /** TUR 13: softCalibrateFromResults tarafından eklenen yapay kayıt; gerçek geçmiş değildir. */
+  synthetic?: boolean;
   date: string;
   position: number; // 1 = 1st, 2 = 2nd, etc. (0 or null for did not finish/unplaced)
   trackCondition: 'firm' | 'good' | 'soft' | 'heavy';
@@ -51,6 +53,8 @@ export interface Horse {
   lastSix?: string;
   /** TJK program number */
   programNo?: number;
+  /** TUR 13: sonuç arşivinden (ve runs.json) türetilmiş gerçek son koşular, yeniden eskiye. */
+  pastRaces?: PastRace[];
   /** TJK start (gate) number — 'St' column */
   gateNumber?: number;
   /** 'DS' Tercihli Start */
@@ -107,4 +111,16 @@ export interface Race {
   trackType: 'Çim' | 'Kum' | 'Sentetik';
   prize: number;
   horseIds: string[];
+}
+
+/** TUR 13: at detay kartındaki geçmiş koşu satırı. Eksik alan null kalır, uydurulmaz. */
+export interface PastRace {
+  date: string;
+  hippodrome: string | null;
+  raceNo: number | null;
+  distance: number | null;
+  position: number | null;
+  top3: { position: number; name: string; programNo: number | null }[];
+  fieldSize: number | null;
+  source: 'archive' | 'runs';
 }
