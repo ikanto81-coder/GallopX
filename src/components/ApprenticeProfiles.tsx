@@ -80,7 +80,7 @@ export function ApprenticeProfiles({ jockeys, horses, onNavigateToHorse, limit, 
                   />
                   <div>
                     <h4 className="font-bold text-white text-lg">{apprentice.name}</h4>
-                    <p className="text-sm text-slate-400">{t('sys_analysis.apprentice')} ({apprentice.experienceYears} {t('sys_analysis.expYears')})</p>
+                    <p className="text-sm text-slate-400">{t('sys_analysis.apprentice')}{String(apprentice.id).startsWith('j_mock_') ? '' : ` (${apprentice.experienceYears} ${t('sys_analysis.expYears')})`}</p>
                   </div>
                 </div>
                 <div className="flex flex-col items-end text-right">

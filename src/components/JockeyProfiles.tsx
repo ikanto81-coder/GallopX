@@ -52,7 +52,7 @@ export function JockeyProfiles({ jockeys, onNavigateToHorseName, limit, dataSour
               <div>
                 <h4 className="font-bold text-gray-900 text-lg leading-tight">{jockey.name}</h4>
                 <div className="flex items-center gap-2 mt-1">
-                  <span className="text-xs font-semibold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">{jockey.experienceYears} {t('jockey.exp')}</span>
+                  <span className="text-xs font-semibold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">{String(jockey.id).startsWith('j_mock_') ? '—' : `${jockey.experienceYears} ${t('jockey.exp')}`}</span>
                 </div>
               </div>
             </div>
@@ -60,11 +60,11 @@ export function JockeyProfiles({ jockeys, onNavigateToHorseName, limit, dataSour
             <div className="grid grid-cols-2 gap-2 mb-4">
               <div className="bg-gray-50 rounded-xl p-3 flex justify-between items-center">
                 <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">{t('jockey.win')}</span>
-                <span className="text-sm font-black text-emerald-600">{pc((jockey.winRate || 0).toString())}</span>
+                <span className="text-sm font-black text-emerald-600">{String(jockey.id).startsWith('j_mock_') ? '—' : pc((jockey.winRate || 0).toString())}</span>
               </div>
               <div className="bg-gray-50 rounded-xl p-3 flex justify-between items-center">
                 <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">{t('jockey.race')}</span>
-                <span className="text-sm font-black text-gray-900">{jockey.totalRaces}</span>
+                <span className="text-sm font-black text-gray-900">{String(jockey.id).startsWith('j_mock_') ? '—' : jockey.totalRaces}</span>
               </div>
             </div>
 

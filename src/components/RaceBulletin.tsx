@@ -34,11 +34,10 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
     return language === 'tr' ? `${horse.age}y` : `${horse.age}yo`;
   };
 
-  const getRandomOwner = (id: string, name: string) => {
-    const lastChar = id.charCodeAt(id.length - 1);
-    const prefixes = ['Ali', 'Mehmet', 'Ayşe', 'Hakan', 'Selin', 'TJK', 'Can', 'Kemal', 'Zeynep'];
-    const surnames = ['Yılmaz', 'Kaya', 'Demir', 'Şahin', 'Çelik', 'Yıldız', 'Öztürk', 'Koç'];
-    return `${prefixes[lastChar % prefixes.length]} ${surnames[(lastChar * 2) % surnames.length]}`;
+  // Gerçek TJK sahip verisi; yoksa "—" (uydurma sahip adı üretilmez).
+  const getOwner = (horse: Horse) => {
+    const owner = (horse as Horse & { owner?: string }).owner;
+    return owner && owner.trim() ? owner : '—';
   };
 
   const getHK = (horse: Horse) => {
@@ -46,11 +45,15 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
   };
   
   const getSon6 = (horse: Horse) => {
-    // Generate mock string like "1-34415" from horse history
-    if (!horse.history || horse.history.length === 0) return '0-00000';
-    let positions = horse.history.slice(0, 6).map(h => h.position <= 9 && h.position > 0 ? h.position : '0').join('');
-    // Ensure length 6
-    while(positions.length < 6) positions += Math.floor(Math.random() * 9 + 1);
+    // Gerçek TJK Son6 varsa o gösterilir; yoksa geçmiş dereceler. Eksik hane "—" olur, rastgele rakam üretilmez.
+    const lastSix = String(horse.lastSix || '').replace(/[^0-9]/g, '').slice(0, 6);
+    let positions = lastSix;
+    if (!positions) {
+      if (!horse.history || horse.history.length === 0) return '—';
+      positions = horse.history.slice(0, 6).map(h => h.position <= 9 && h.position > 0 ? String(h.position) : '0').join('');
+    }
+    if (!positions) return '—';
+    while (positions.length < 6) positions += '—';
     return `${positions.substring(0, 1)}-${positions.substring(1, 6)}`;
   };
 
@@ -156,7 +159,7 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
                   {idx === 0 || idx === 3 ? <span className="ml-1 text-[10px] bg-red-100 text-red-700 px-1 rounded-sm uppercase font-bold">{t('bulletin.ap')}</span> : null}
                 </td>
                 <td className="px-4 py-1 md:py-4 hidden lg:table-cell text-gray-600 truncate max-w-[120px]">
-                  {getRandomOwner(horse.id, horse.name)}
+                  {getOwner(horse)}
                 </td>
                 <td className="px-4 py-1 md:py-4 hidden sm:table-cell text-gray-600 truncate max-w-[120px]">
                   {horse.trainer}
