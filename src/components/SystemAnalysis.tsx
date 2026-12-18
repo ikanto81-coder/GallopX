@@ -6,6 +6,7 @@ import { raceNameL } from '../i18n/values';
 import { APP_IMAGES } from '../assets/images';
 import { geminiFallbackAnalysis } from '../utils/simulationEngine';
 import { apiUrl } from '../lib/api';
+import { auth } from '../lib/firebase';
 
 interface Props {
   horses: Horse[];
@@ -38,9 +39,16 @@ export function SystemAnalysis({ horses, jockeys, selectedRace, onNavigateToHors
       setAiAnalysis(null);
 
       try {
+        // Giriş yapmış kullanıcının Firebase ID token'ını gönder (uç giriş istiyor); misafirde token yok.
+        const aiHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+        try {
+          await auth.authStateReady();
+          const id = await auth.currentUser?.getIdToken();
+          if (id) aiHeaders.Authorization = 'Bearer ' + id;
+        } catch { /* misafir */ }
         const response = await fetch(apiUrl('/api/analyze-weather-horse'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: aiHeaders,
           body: JSON.stringify({
             horse: aiHorse,
             race: selectedRace,

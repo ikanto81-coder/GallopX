@@ -830,12 +830,47 @@ async function startServer() {
     res.json({ ok: true, engines: (Object.keys(ENGINE_LABELS) as EngineId[]).map((id) => ({ id, ...ENGINE_LABELS[id], measured: (engineBacktest as any).engines[id] })), backtest: engineBacktest });
   });
 
+  // Gemini uçları: giriş zorunlu (mevcut resolveTier / Firebase ID token) + kullanıcı başına hız sınırı.
+  const geminiLoginGate = async (req: any, res: any, next: any) => {
+    const t = req.tierInfo || await resolveTier(req);
+    if (t.tier === 'guest') {
+      return res.status(401).json({ ok: false, error: 'login_required', reason: 'login_required', message: 'Yapay zekâ analizi için giriş yapmanız gerekiyor.' });
+    }
+    req.tierInfo = t;
+    next();
+  };
+  // Mevcut rateLimit ile aynı sabit pencere deseni; anahtar doğrulanmış uid, uid yoksa (admin çerezi) istemci IP'si.
+  const geminiUserBuckets = new Map<string, { count: number; start: number }>();
+  const GEMINI_USER_WINDOW_MS = 60_000;
+  const GEMINI_USER_MAX = 30; // limitAi ile aynı
+  let geminiLastSweep = Date.now();
+  const limitGeminiPerUser = (req: any, res: any, next: any) => {
+    const now = Date.now();
+    if (now - geminiLastSweep > GEMINI_USER_WINDOW_MS || geminiUserBuckets.size > 50_000) {
+      for (const [k, b] of geminiUserBuckets) if (now - b.start >= GEMINI_USER_WINDOW_MS) geminiUserBuckets.delete(k);
+      geminiLastSweep = now;
+    }
+    const uid = req.tierInfo?.uid;
+    const key = uid ? 'u:' + uid : 'ip:' + getClientIp(req);
+    let b = geminiUserBuckets.get(key);
+    if (!b || now - b.start >= GEMINI_USER_WINDOW_MS) {
+      b = { count: 0, start: now };
+      geminiUserBuckets.set(key, b);
+    }
+    b.count += 1;
+    if (b.count > GEMINI_USER_MAX) {
+      const retry = Math.max(1, Math.ceil((b.start + GEMINI_USER_WINDOW_MS - now) / 1000));
+      res.setHeader('Retry-After', String(retry));
+      return res.status(429).json({ ok: false, error: 'rate_limited', message: 'Çok fazla istek. Lütfen biraz sonra tekrar deneyin.' });
+    }
+    next();
+  };
   // ---------- Premium LLM race commentary (Gemini, cached per race, HARD monthly $ limit) ----------
   const llmDir = process.env.LLM_DATA_DIR || (process.env.AGF_SNAPSHOT_DIR ? path.join(path.dirname(process.env.AGF_SNAPSHOT_DIR), 'llm') : path.join(process.cwd(), '.llm'));
   const budget = new BudgetStore(path.join(llmDir, 'budget.json'));
   let llmChain: Promise<any> = Promise.resolve();
   const serial = <T,>(fn: () => Promise<T>): Promise<T> => { const p = llmChain.then(fn, fn); llmChain = p.catch(() => {}); return p; };
-  apiRouter.get("/premium/commentary/:raceId", safe(premiumGate), safe(async (req: any, res: any) => {
+  apiRouter.get("/premium/commentary/:raceId", safe(premiumGate), limitGeminiPerUser, safe(async (req: any, res: any) => {
     res.setHeader('Cache-Control', 'private, no-store');
     if (!resolveMode(true, req.query.mode).showCommentary) return res.status(403).json({ ok: false, error: 'mode_required', mode: 'derin', label: COMMENTARY_LABEL_TR, message: 'Yapay zekâ yorumu Derin araştırma modunda gösterilir' });
     const id = String(req.params.raceId).replace(/[^\w.-]/g, '_').slice(0, 120);
@@ -1058,7 +1093,7 @@ async function startServer() {
   const memoryCache = new Map<string, any>();
 
   // AI Analysis endpoint
-  apiRouter.post("/analyze-weather-horse", async (req, res) => {
+  apiRouter.post("/analyze-weather-horse", safe(geminiLoginGate), limitGeminiPerUser, async (req, res) => {
     try {
       const { horse, race, weather } = req.body;
       if (race?.id && typeof race.id === 'string') {
