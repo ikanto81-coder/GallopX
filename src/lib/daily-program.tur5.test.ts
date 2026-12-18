@@ -56,7 +56,7 @@ describe('TUR5 daily program fallback', () => {
     const ok = await m.resolveDailyProgram();
     expect(ok.source).toBe('tjk-html');
     const fetchedAt = ok.fetchedAt;
-    vi.setSystemTime(new Date('2026-12-18T10:20:00Z')); // beyond 60s + 10min stale window
+    vi.setSystemTime(new Date('2026-12-18T16:30:00Z')); // TUR 11: beyond 5 min TTL + 6 h stale window
     scrapeDailyProgram.mockResolvedValue(empty());
     const p = await m.resolveDailyProgram();
     console.log('a2 →', JSON.stringify({ source: p.source, status: p.status, stale: p.stale, date: p.date, fetchedAt: p.fetchedAt, warning: p.warning, races: p.data.races.length, firstHorse: p.data.horses[0]?.name }));
@@ -73,7 +73,7 @@ describe('TUR5 daily program fallback', () => {
     const m = await fresh();
     scrapeDailyProgram.mockResolvedValueOnce(program('KORUNAN AT'));
     await m.resolveDailyProgram();
-    vi.setSystemTime(new Date('2026-12-18T10:20:00Z'));
+    vi.setSystemTime(new Date('2026-12-18T16:30:00Z')); // TUR 11: beyond 5 min TTL + 6 h stale window
     scrapeDailyProgram.mockResolvedValue({ date: '18/12/2026', scrapedAt: '', tracks: [{ id: 'x', sehirId: '3', name: 'İstanbul', hippodromeId: 'tr_ist', races: [] }], warning: 'TJK HTML: tracks found but no races/horses parsed' });
     const p = await m.resolveDailyProgram();
     const logs = [...warn.mock.calls, ...err.mock.calls].map((c: any[]) => c.join(' '));
@@ -83,7 +83,7 @@ describe('TUR5 daily program fallback', () => {
     expect(logs.some((l: string) => /boş döndü/.test(l))).toBe(true);
     expect(logs.some((l: string) => /üstüne yazılmadı/.test(l))).toBe(true);
     // next call within fallback TTL still serves the preserved data; recovery returns live
-    vi.setSystemTime(new Date('2026-12-18T10:40:00Z')); // past fallback TTL + stale window → blocking reload
+    vi.setSystemTime(new Date('2026-12-18T23:00:00Z')); // TUR 11: past fallback TTL + 6 h stale window (02:00 TRT next day) → blocking reload
     scrapeDailyProgram.mockResolvedValue(program('YENI AT'));
     const p2 = await m.resolveDailyProgram();
     console.log('b recovery →', JSON.stringify({ source: p2.source, status: p2.status, horse: p2.data.horses[0].name }));

@@ -37,8 +37,9 @@ describe('withRetry', () => {
   const sleep = async () => {};
   it('retries transient errors then succeeds', async () => {
     let n = 0;
-    const r = await withRetry(async () => { n++; if (n < 3) throw { response: { status: 502 } }; return 'ok'; }, { sleep });
-    expect(r).toBe('ok'); expect(n).toBe(3);
+    // TUR 11: at most 1 retry → succeeds on the 2nd attempt
+    const r = await withRetry(async () => { n++; if (n < 2) throw { response: { status: 502 } }; return 'ok'; }, { sleep });
+    expect(r).toBe('ok'); expect(n).toBe(2);
   });
   it('retries timeouts', () => expect(isTransientError({ code: 'ECONNABORTED', message: 'timeout of 20000ms exceeded' })).toBe(true));
   it('does not retry 404', async () => {

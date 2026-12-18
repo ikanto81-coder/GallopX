@@ -16,6 +16,8 @@ import {
 } from './tjk-scraper.js';
 import type { HIPPODROMES } from '../data/internationalData.js';
 import { SwrCache } from './swr-cache.js';
+import { istanbulParts } from './agf-snapshot.js';
+import { isTjkRateLimitError, isTjkCoolingDown, tjkCooldownRemainingMs, noteTjkRateLimit, noteTjkSuccess } from './tjk-cooldown.js';
 
 /**
  * 'unavailable' = TJK data could not be obtained and no last successful data exists.
@@ -399,17 +401,83 @@ export function programDateKey(d = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(d);
 }
 
-/** Live program: fresh 60s. Unavailable / stale fallback: 15s so TJK recovery shows quickly. SWR stale window 10 min. */
-export const PROGRAM_TTL_MS = 60_000;
-export const PROGRAM_DEMO_TTL_MS = 15_000;
-export const PROGRAM_FALLBACK_TTL_MS = PROGRAM_DEMO_TTL_MS;
-export const PROGRAM_STALE_MS = 10 * 60_000;
+/**
+ * TUR 11 cache policy:
+ * - live program: fresh 5 min (was 60 s)
+ * - SWR stale window: 6 h (was 10 min)
+ * - stale/unavailable fallback after a non-429 failure: 60 s (was 15 s)
+ * - stale/unavailable fallback while the TJK 429 cooldown is active: exactly the remaining cooldown,
+ *   so user requests during cooldown are served from cache and never reach TJK.
+ */
+export const PROGRAM_TTL_MS = 5 * 60_000;
+export const PROGRAM_ERROR_TTL_MS = 60_000;
+export const PROGRAM_DEMO_TTL_MS = PROGRAM_ERROR_TTL_MS;
+export const PROGRAM_FALLBACK_TTL_MS = PROGRAM_ERROR_TTL_MS;
+export const PROGRAM_STALE_MS = 6 * 3600_000;
+
+export function programEntryTtlMs(p: DailyProgramPayload, now = Date.now()): number {
+  if (p.source === 'unavailable' || p.stale) {
+    const cd = tjkCooldownRemainingMs(now);
+    return cd > 0 ? cd : PROGRAM_ERROR_TTL_MS;
+  }
+  return PROGRAM_TTL_MS;
+}
 
 const programCache = new SwrCache<DailyProgramPayload>({
-  ttlMs: (p) => (p.source === 'unavailable' || p.stale ? PROGRAM_FALLBACK_TTL_MS : PROGRAM_TTL_MS),
+  ttlMs: (p) => programEntryTtlMs(p),
   staleMs: PROGRAM_STALE_MS,
   maxEntries: 4,
 });
+
+/**
+ * TUR 11 prewarm schedule (Europe/Istanbul):
+ * - race hours 10:00–23:30 TRT: every 5 min
+ * - morning AGF window 09:15–10:00 TRT: every 5 min, so a fresh fetch can run around the 09:30 morning
+ *   AGF snapshot (the long night interval never skips it)
+ * - otherwise (night / early morning): every 45 min (PROGRAM_PREWARM_NIGHT_MINUTES, clamped to 30–60)
+ */
+export const PREWARM_RACE_MS = 5 * 60_000;
+export const PREWARM_NIGHT_DEFAULT_MIN = 45;
+export const PREWARM_CHECK_MS = 30_000;
+export const RACE_HOURS_START_MIN = 10 * 60;
+export const RACE_HOURS_END_MIN = 23 * 60 + 30;
+export const MORNING_AGF_WINDOW_START_MIN = 9 * 60 + 15;
+
+export function nightPrewarmMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = parseInt(String(env.PROGRAM_PREWARM_NIGHT_MINUTES || ''), 10);
+  const min = Number.isFinite(raw) ? Math.min(60, Math.max(30, raw)) : PREWARM_NIGHT_DEFAULT_MIN;
+  return min * 60_000;
+}
+
+export function prewarmIntervalMs(now = new Date(), env: NodeJS.ProcessEnv = process.env): number {
+  const p = istanbulParts(now);
+  const m = p.hour * 60 + p.minute;
+  if (m >= RACE_HOURS_START_MIN && m <= RACE_HOURS_END_MIN) return PREWARM_RACE_MS;
+  if (m >= MORNING_AGF_WINDOW_START_MIN && m < RACE_HOURS_START_MIN) return PREWARM_RACE_MS;
+  return nightPrewarmMs(env);
+}
+
+// ---------- TUR 11: results on their own interval ----------
+/** Results are fetched at most every 20 min (15–30 min range), not on every program refresh. */
+export const RESULTS_INTERVAL_MS = 20 * 60_000;
+let resultsCache: { at: number; dateKey: string; data: any[] } | null = null;
+
+async function getResultsCached(): Promise<any[]> {
+  const key = programDateKey();
+  const cached = resultsCache && resultsCache.dateKey === key ? resultsCache.data : [];
+  if (isTjkCoolingDown()) return cached;
+  if (resultsCache && resultsCache.dateKey === key && Date.now() - resultsCache.at < RESULTS_INTERVAL_MS) return cached;
+  try {
+    const data = await scrapeResults();
+    resultsCache = { at: Date.now(), dateKey: key, data: Array.isArray(data) ? data : [] };
+    return resultsCache.data;
+  } catch (e: any) {
+    if (isTjkRateLimitError(e)) noteTjkRateLimit(e.retryAfterMs);
+    // keep previous results; remember the attempt time so failures are not retried every program refresh
+    resultsCache = { at: Date.now(), dateKey: key, data: cached };
+    return cached;
+  }
+}
 
 // ---------- Last successful data (memory + optional disk) ----------
 interface LastGood { payload: DailyProgramPayload; fetchedAt: string; dateKey: string }
@@ -465,6 +533,7 @@ function saveLastGood(p: DailyProgramPayload): void {
 export function __resetDailyProgramStateForTests(): void {
   lastGood = null;
   lastGoodLoaded = false;
+  resultsCache = null;
 }
 
 function fallbackPayload(reasons: string[]): DailyProgramPayload {
@@ -502,20 +571,31 @@ export async function resolveDailyProgram(): Promise<DailyProgramPayload> {
 }
 
 let prewarmTimer: ReturnType<typeof setInterval> | null = null;
-/** Background prewarm of today's program so user requests hit warm cache. */
-export function startDailyProgramPrewarm(intervalMs = PROGRAM_TTL_MS - 5_000): void {
+/**
+ * Background prewarm of today's program so user requests hit warm cache.
+ * TUR 11: checks every 30 s; refreshes when the cached entry is at least prewarmIntervalMs(now) old.
+ * During a TJK 429 cooldown nothing is refreshed (the loader would not call TJK anyway).
+ * Passing intervalMs forces a fixed interval (legacy behaviour).
+ */
+export function startDailyProgramPrewarm(intervalMs?: number): void {
   if (prewarmTimer) return;
   const tick = () => {
+    if (isTjkCoolingDown()) return;
+    const interval = intervalMs ?? prewarmIntervalMs();
     const key = programDateKey();
     const age = programCache.peekAge(key);
-    if (age === null || age >= intervalMs) void programCache.refresh(key, resolveDailyProgramUncached);
+    if (age === null || age >= interval) void programCache.refresh(key, resolveDailyProgramUncached);
   };
   tick();
-  prewarmTimer = setInterval(tick, Math.max(5_000, Math.floor(intervalMs / 2)));
+  prewarmTimer = setInterval(tick, PREWARM_CHECK_MS);
   (prewarmTimer as any).unref?.();
 }
 
 async function resolveDailyProgramUncached(): Promise<DailyProgramPayload> {
+  // TUR 11: during 429 cooldown never contact TJK; serve last-good (stale) or unavailable.
+  if (isTjkCoolingDown()) {
+    return fallbackPayload([`TJK 429 bekleme süresi aktif (${Math.ceil(tjkCooldownRemainingMs() / 60_000)} dk kaldı)`]);
+  }
   const tjkApiKey = (process.env.TJK_AUTH_KEY || '').trim();
   const warnings: string[] = [];
 
@@ -563,6 +643,7 @@ async function resolveDailyProgramUncached(): Promise<DailyProgramPayload> {
           },
         };
         if (warnings.length) console.warn('[daily-program] tjk-api kısmi uyarı:', warnings.join('; '));
+        noteTjkSuccess();
         saveLastGood(ok);
         return ok;
       }
@@ -574,10 +655,18 @@ async function resolveDailyProgramUncached(): Promise<DailyProgramPayload> {
 
   // (2) Free HTML scraper
   try {
-    const [htmlProgram, results] = await Promise.all([
-      scrapeDailyProgram(),
-      scrapeResults().catch(() => []),
-    ]);
+    // TUR 11: program first; results come from their own 20-min cache (never in parallel with the program).
+    let htmlProgram: DailyProgramResult;
+    try {
+      htmlProgram = await scrapeDailyProgram();
+    } catch (e: any) {
+      if (isTjkRateLimitError(e)) {
+        noteTjkRateLimit(e.retryAfterMs);
+        return fallbackPayload(['TJK HTTP 429 (program)']);
+      }
+      throw e;
+    }
+    const results = isTjkCoolingDown() ? [] : await getResultsCached();
 
     if (hasUsableProgram(htmlProgram)) {
       const normalized = normalizeFromHtml(htmlProgram);
@@ -609,6 +698,7 @@ async function resolveDailyProgramUncached(): Promise<DailyProgramPayload> {
             })),
           },
         };
+        noteTjkSuccess();
         saveLastGood(ok);
         return ok;
       }

@@ -5,6 +5,8 @@
  */
 import axios from 'axios';
 import * as cheerio from 'cheerio';
+import { TjkRateLimitError, isTjkRateLimitError, parseRetryAfterMs } from './tjk-cooldown.js';
+export { TjkRateLimitError, isTjkRateLimitError } from './tjk-cooldown.js';
 const BASE_URL = 'https://www.tjk.org';
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -100,20 +102,27 @@ function rawHttp() {
   });
 }
 
-/** Transient = timeout / network reset / 5xx / 429. 4xx otherwise is final. */
+/**
+ * TUR 11: 429 and 403 are NEVER retried. Transient = timeout / network error / 5xx only.
+ * 4xx otherwise is final.
+ */
 export function isTransientError(err: any): boolean {
   const st = err?.response?.status;
-  if (typeof st === 'number') return st >= 500 || st === 429;
+  if (typeof st === 'number') return st >= 500;
+  if (isTjkRateLimitError(err)) return false;
   const code = String(err?.code || '');
   return /ECONNABORTED|ETIMEDOUT|ECONNRESET|EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ERR_NETWORK|EPIPE/.test(code) || /timeout/i.test(String(err?.message || ''));
 }
 
-/** Retry with exponential backoff + jitter. attempts includes the first try. */
+/**
+ * Retry with exponential backoff + jitter. attempts includes the first try.
+ * TUR 11: default attempts = 2 (first try + at most 1 retry) for network errors / 5xx.
+ */
 export async function withRetry<T>(
   fn: (attempt: number) => Promise<T>,
   opts: { attempts?: number; baseMs?: number; maxMs?: number; sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<T> {
-  const attempts = opts.attempts ?? 3;
+  const attempts = opts.attempts ?? 2;
   const base = opts.baseMs ?? 800;
   const max = opts.maxMs ?? 6000;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -134,7 +143,18 @@ export async function withRetry<T>(
 function http() {
   const c = rawHttp();
   return {
-    get: (url: string, cfg?: any) => withRetry(() => c.get(url, cfg)),
+    // TUR 11: a 429 becomes a typed TjkRateLimitError (with Retry-After when present) so callers stop the round.
+    get: async (url: string, cfg?: any) => {
+      try {
+        return await withRetry(() => c.get(url, cfg));
+      } catch (e: any) {
+        if (e?.response?.status === 429) {
+          const ra = e.response?.headers?.['retry-after'] ?? e.response?.headers?.['Retry-After'];
+          throw new TjkRateLimitError(`TJK HTTP 429 (${url})`, parseRetryAfterMs(ra));
+        }
+        throw e;
+      }
+    },
   };
 }
 
@@ -553,7 +573,11 @@ export async function scrapeDailyProgram(date?: Date): Promise<DailyProgramResul
     }
 
     // Scrape ALL tracks (domestic + foreign); country filtering happens at the API layer (ENABLED_COUNTRIES)
-    const toFetch = tracksMeta;
+    // TUR 11: the Karma (MIXED) tab is not fetched from TJK at all when MIXED is disabled
+    // (not in ENABLED_COUNTRIES; 'ALL' also excludes MIXED). Foreign tabs are unaffected.
+    const toFetch = tracksMeta.filter(
+      (meta) => countryForTrack(meta.name) !== 'MIXED' || trackEnabled({ name: meta.name, sehirId: meta.sehirId, country: 'MIXED' }),
+    );
 
     const tracks: ScrapedTrack[] = [];
 
@@ -578,6 +602,8 @@ export async function scrapeDailyProgram(date?: Date): Promise<DailyProgramResul
           races,
         });
       } catch (err: any) {
+        // TUR 11: 429 → stop the round immediately (remaining tabs are not fetched)
+        if (isTjkRateLimitError(err)) throw err;
         warnings.push(`City ${meta.name} scrape failed: ${err?.message || err}`);
       }
       await new Promise((r) => setTimeout(r, 250));
@@ -598,6 +624,7 @@ export async function scrapeDailyProgram(date?: Date): Promise<DailyProgramResul
       warning: warnings.length ? warnings.join('; ') : undefined,
     };
   } catch (error: any) {
+    if (isTjkRateLimitError(error)) throw error;
     console.error('Error scraping TJK program:', error?.message || error);
     return {
       date: dateStr,
@@ -656,13 +683,16 @@ export async function scrapeResults(date?: Date): Promise<any[]> {
             });
           }
         });
-      } catch {
+      } catch (err: any) {
+        // TUR 11: 429 → stop results round immediately
+        if (isTjkRateLimitError(err)) throw err;
         // soft fail per city
       }
       await new Promise((r) => setTimeout(r, 200));
     }
     return results;
   } catch (error: any) {
+    if (isTjkRateLimitError(error)) throw error;
     console.error('Error scraping TJK results:', error?.message || error);
     return [];
   }
