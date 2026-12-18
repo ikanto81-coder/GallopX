@@ -1,6 +1,9 @@
 /**
- * Unified daily race program: tjk-api → tjk-html → demo
+ * Unified daily race program: tjk-api → tjk-html → last successful data (stale) → unavailable.
+ * Never generates demo/fake races when TJK data cannot be obtained.
  */
+import fs from 'fs';
+import path from 'path';
 import { TjkApi } from 'tjk-api';
 import {
   scrapeDailyProgram,
@@ -11,23 +14,17 @@ import {
   type DailyProgramResult,
   type ScrapedTrack,
 } from './tjk-scraper.js';
-import {
-  INTERNATIONAL_HORSES,
-  HIPPODROMES,
-  RACES,
-  TURKEY_HIPPODROMES,
-  TURKEY_HORSES,
-  TURKEY_RACES,
-} from '../data/internationalData.js';
-import { MVP_TURKEY_ONLY } from './features.js';
+import type { HIPPODROMES } from '../data/internationalData.js';
 import { SwrCache } from './swr-cache.js';
 
-/** Active static datasets — Turkey-only when MVP flag is on */
-const ACTIVE_HIPPODROMES = MVP_TURKEY_ONLY ? TURKEY_HIPPODROMES : HIPPODROMES;
-const ACTIVE_HORSES = MVP_TURKEY_ONLY ? TURKEY_HORSES : INTERNATIONAL_HORSES;
-const ACTIVE_RACES = MVP_TURKEY_ONLY ? TURKEY_RACES : RACES;
+/**
+ * 'unavailable' = TJK data could not be obtained and no last successful data exists.
+ * 'demo' is kept in the type only for backwards compatibility with older clients; it is never produced.
+ */
+export type DataSource = 'tjk-api' | 'tjk-html' | 'unavailable' | 'demo';
 
-export type DataSource = 'tjk-api' | 'tjk-html' | 'demo';
+/** Machine-readable status for the UI (no internal error details). */
+export type ProgramStatus = 'live' | 'stale' | 'unavailable';
 
 export interface NormalizedHorse {
   id: string;
@@ -85,6 +82,12 @@ export interface DailyProgramPayload {
   source: DataSource;
   warning?: string;
   date?: string;
+  /** live = fresh TJK data; stale = last successful data served because TJK failed; unavailable = no data */
+  status?: ProgramStatus;
+  /** ISO time when the served data was last successfully fetched from TJK */
+  fetchedAt?: string;
+  /** true when serving last successful data because the latest TJK fetch failed/was empty */
+  stale?: boolean;
   data: {
     program: ScrapedTrack[] | any;
     races: NormalizedRace[];
@@ -293,12 +296,7 @@ function normalizeFromTjkApi(apiData: any): {
   } else if (containers.length) {
     for (const c of containers) {
       const name = c.ad || c.name || c.hipodrom || 'TJK';
-      const hid =
-        ACTIVE_HIPPODROMES.find(
-          (h) =>
-            h.city.toLowerCase() === String(name).toLowerCase() ||
-            h.name.toLowerCase().includes(String(name).toLowerCase()),
-        )?.id || 'tr_ist';
+      const hid = 'tr_ist';
       const list = c.races || c.kosular || c.yarislar || [];
       if (Array.isArray(list)) walkRaces(list, hid, name);
     }
@@ -307,55 +305,34 @@ function normalizeFromTjkApi(apiData: any): {
   return { races, horses, program };
 }
 
-function buildDemoPayload(warning?: string): DailyProgramPayload {
-  const races: NormalizedRace[] = [...ACTIVE_RACES];
-  ACTIVE_HIPPODROMES.forEach((track, i) => {
-    if (!races.some((r) => r.hippodromeId === track.id)) {
-      races.push({
-        id: `r_demo_${track.id}_1`,
-        hippodromeId: track.id,
-        datetime: new Date(Date.now() + (i + 1) * 3600000).toISOString(),
-        name: `Şartlı 4 — ${track.city} (Demo)`,
-        condition: 'Demo koşu — gerçek TJK verisi yok',
-        distance: 1400,
-        trackType: Math.random() > 0.5 ? 'Kum' : 'Çim',
-        prize: 150000,
-        horseIds: ACTIVE_HORSES.slice(0, 8).map((h) => h.id),
-      });
-    }
-  });
+/** User-safe messages (no provider/system details). */
+export const MSG_UNAVAILABLE = 'Veri şu an alınamıyor.';
+export function staleMessage(fetchedAt: string, date?: string): string {
+  const when = formatTrTimestamp(fetchedAt);
+  return `Veri şu an alınamıyor. Son başarılı veri gösteriliyor${date ? ` (${date})` : ''}, son güncelleme: ${when}.`;
+}
 
-  const horses: NormalizedHorse[] = ACTIVE_HORSES.map((h, i) =>
-    horseDefaults({
-      ...h,
-      agf: 15 + i,
-      liveOdds: 2.5 + i,
-    }),
-  );
+function formatTrTimestamp(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat('tr-TR', {
+      timeZone: 'Europe/Istanbul', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+    }).format(new Date(iso)) + ' (TSİ)';
+  } catch {
+    return iso;
+  }
+}
 
-  return {
-    success: true,
-    source: 'demo',
-    warning:
-      warning ||
-      'TJK canlı veri alınamadı. Demo/üretilmiş program gösteriliyor.',
-    data: {
-      program: [],
-      races,
-      horses,
-      tracks: ACTIVE_HIPPODROMES,
-      agf: null,
-      results: null,
-      hippodromes: ACTIVE_HIPPODROMES,
-    },
-  };
+function isPopulated(p: DailyProgramPayload | null | undefined): boolean {
+  return !!p && p.source !== 'unavailable' && Array.isArray(p.data?.races) && p.data.races.length > 0;
 }
 
 /**
  * Resolve daily program with priority:
  * 1) tjk-api if TJK_AUTH_KEY set and returns usable data
  * 2) free TJK HTML scraper
- * 3) demo fallback (always labeled)
+ * 3) last successful data (marked stale, with its date / last update time)
+ * 4) unavailable (empty data, "Veri şu an alınamıyor.")
+ * Demo/fake races are never generated.
  */
 
 /**
@@ -422,16 +399,103 @@ export function programDateKey(d = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(d);
 }
 
-/** Live program/AGF: fresh 60s; demo fallback 15s so TJK recovery shows quickly. Stale window 10 min. */
+/** Live program: fresh 60s. Unavailable / stale fallback: 15s so TJK recovery shows quickly. SWR stale window 10 min. */
 export const PROGRAM_TTL_MS = 60_000;
 export const PROGRAM_DEMO_TTL_MS = 15_000;
+export const PROGRAM_FALLBACK_TTL_MS = PROGRAM_DEMO_TTL_MS;
 export const PROGRAM_STALE_MS = 10 * 60_000;
 
 const programCache = new SwrCache<DailyProgramPayload>({
-  ttlMs: (p) => (p.source === 'demo' ? PROGRAM_DEMO_TTL_MS : PROGRAM_TTL_MS),
+  ttlMs: (p) => (p.source === 'unavailable' || p.stale ? PROGRAM_FALLBACK_TTL_MS : PROGRAM_TTL_MS),
   staleMs: PROGRAM_STALE_MS,
   maxEntries: 4,
 });
+
+// ---------- Last successful data (memory + optional disk) ----------
+interface LastGood { payload: DailyProgramPayload; fetchedAt: string; dateKey: string }
+let lastGood: LastGood | null = null;
+let lastGoodLoaded = false;
+
+/**
+ * Optional persistence so the last successful program survives restarts.
+ * File: PROGRAM_LAST_GOOD_FILE, else <dir of AGF_SNAPSHOT_DIR>/program/last-good.json (mounted volume).
+ * Disabled when neither is set (memory only).
+ */
+export function lastGoodFilePath(env: NodeJS.ProcessEnv = process.env): string | null {
+  const explicit = (env.PROGRAM_LAST_GOOD_FILE || '').trim();
+  if (explicit) return explicit;
+  const dir = (env.AGF_SNAPSHOT_DIR || '').trim();
+  if (dir) return path.join(path.dirname(dir), 'program', 'last-good.json');
+  return null;
+}
+
+function loadLastGoodFromDisk(): void {
+  if (lastGoodLoaded) return;
+  lastGoodLoaded = true;
+  const f = lastGoodFilePath();
+  if (!f) return;
+  try {
+    const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+    if (j && isPopulated(j.payload) && typeof j.fetchedAt === 'string' && !lastGood) {
+      lastGood = { payload: j.payload, fetchedAt: j.fetchedAt, dateKey: String(j.dateKey || '') };
+    }
+  } catch {
+    /* no persisted data */
+  }
+}
+
+function saveLastGood(p: DailyProgramPayload): void {
+  const fetchedAt = new Date().toISOString();
+  const clean: DailyProgramPayload = { ...p, status: 'live', stale: false, fetchedAt, warning: undefined };
+  lastGood = { payload: clean, fetchedAt, dateKey: programDateKey() };
+  lastGoodLoaded = true;
+  const f = lastGoodFilePath();
+  if (!f) return;
+  try {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    const tmp = `${f}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(lastGood));
+    fs.renameSync(tmp, f);
+  } catch (e: any) {
+    console.warn('[daily-program] son başarılı veri diske yazılamadı:', e?.message || e);
+  }
+}
+
+/** Test helper: reset in-memory state. */
+export function __resetDailyProgramStateForTests(): void {
+  lastGood = null;
+  lastGoodLoaded = false;
+}
+
+function fallbackPayload(reasons: string[]): DailyProgramPayload {
+  loadLastGoodFromDisk();
+  // Internal details only in server logs, never in the response.
+  console.warn('[daily-program] TJK verisi alınamadı:', reasons.join('; ') || 'bilinmeyen neden');
+  if (lastGood && isPopulated(lastGood.payload)) {
+    console.warn(
+      `[daily-program] son başarılı veri korunuyor (tarih ${lastGood.payload.date || lastGood.dateKey}, alındı ${lastGood.fetchedAt}); boş/başarısız sonuç üstüne yazılmadı.`,
+    );
+    const lg = lastGood.payload;
+    return {
+      ...lg,
+      success: true,
+      status: 'stale',
+      stale: true,
+      fetchedAt: lastGood.fetchedAt,
+      warning: staleMessage(lastGood.fetchedAt, lg.date),
+      data: { ...lg.data },
+    };
+  }
+  return {
+    success: false,
+    source: 'unavailable',
+    status: 'unavailable',
+    stale: false,
+    warning: MSG_UNAVAILABLE,
+    date: undefined,
+    data: { program: [], races: [], horses: [], tracks: [], agf: null, results: null, hippodromes: [] },
+  };
+}
 
 export async function resolveDailyProgram(): Promise<DailyProgramPayload> {
   return programCache.get(programDateKey(), resolveDailyProgramUncached);
@@ -477,25 +541,30 @@ async function resolveDailyProgramUncached(): Promise<DailyProgramPayload> {
       };
 
       const normalized = normalizeFromTjkApi(apiBundle);
-      if (normalized.races.length > 0 || normalized.horses.length > 0) {
+      if (normalized.races.length > 0 && normalized.horses.length > 0) {
         const calibratedHorses = softCalibrateFromResults(
           normalized.horses,
           apiBundle.results,
         );
-        return {
+        const ok: DailyProgramPayload = {
           success: true,
           source: 'tjk-api',
-          warning: warnings.length ? warnings.join('; ') : undefined,
+          status: 'live',
+          stale: false,
+          fetchedAt: new Date().toISOString(),
           data: {
             program: apiBundle.program,
             races: normalized.races,
             horses: calibratedHorses,
-            tracks: ACTIVE_HIPPODROMES,
+            tracks: [],
             agf: apiBundle.agf,
             results: apiBundle.results,
             hippodromes: apiBundle.hippodromes,
           },
         };
+        if (warnings.length) console.warn('[daily-program] tjk-api kısmi uyarı:', warnings.join('; '));
+        saveLastGood(ok);
+        return ok;
       }
       warnings.push('tjk-api returned empty program; falling back to HTML scraper');
     } catch (e: any) {
@@ -512,35 +581,51 @@ async function resolveDailyProgramUncached(): Promise<DailyProgramPayload> {
 
     if (hasUsableProgram(htmlProgram)) {
       const normalized = normalizeFromHtml(htmlProgram);
-      const calibratedHorses = softCalibrateFromResults(normalized.horses, results);
-      const agf = agfFromProgram({ ...htmlProgram, tracks: normalized.tracks });
-      return {
-        success: true,
-        source: 'tjk-html',
-        date: htmlProgram.date,
-        warning: [htmlProgram.warning, ...warnings].filter(Boolean).join('; ') || undefined,
-        data: {
-          program: normalized.tracks,
-          races: normalized.races,
-          horses: calibratedHorses,
-          tracks: ACTIVE_HIPPODROMES,
-          agf,
-          results,
-          // same filter as program/races (was: raw htmlProgram.tracks → unfiltered foreign/Karma tabs)
-          hippodromes: normalized.tracks.map((t) => ({
-            id: t.hippodromeId,
-            name: t.name,
-            sehirId: t.sehirId,
-            country: t.country,
-          })),
-        },
-      };
+      if (normalized.races.length > 0 && normalized.horses.length > 0) {
+        const calibratedHorses = softCalibrateFromResults(normalized.horses, results);
+        const agf = agfFromProgram({ ...htmlProgram, tracks: normalized.tracks });
+        const partial = [htmlProgram.warning, ...warnings].filter(Boolean).join('; ');
+        if (partial) console.warn('[daily-program] TJK HTML kısmi uyarı:', partial);
+        const ok: DailyProgramPayload = {
+          success: true,
+          source: 'tjk-html',
+          status: 'live',
+          stale: false,
+          fetchedAt: new Date().toISOString(),
+          date: htmlProgram.date,
+          data: {
+            program: normalized.tracks,
+            races: normalized.races,
+            horses: calibratedHorses,
+            tracks: [],
+            agf,
+            results,
+            // same filter as program/races (was: raw htmlProgram.tracks → unfiltered foreign/Karma tabs)
+            hippodromes: normalized.tracks.map((t) => ({
+              id: t.hippodromeId,
+              name: t.name,
+              sehirId: t.sehirId,
+              country: t.country,
+            })),
+          },
+        };
+        saveLastGood(ok);
+        return ok;
+      }
+      console.error('[daily-program] TJK HTML ayrıştırıldı ama normalize sonrası koşu/at listesi boş (HTML yapısı değişmiş olabilir).');
+      warnings.push('HTML program normalized to empty races/horses');
+    } else {
+      console.error(
+        '[daily-program] TJK HTML ayrıştırma boş döndü (HTML yapısı değişmiş veya TJK erişilemez olabilir):',
+        htmlProgram?.warning || 'no detail',
+      );
+      warnings.push(htmlProgram.warning || 'HTML scraper returned empty program');
     }
-    warnings.push(htmlProgram.warning || 'HTML scraper returned empty program');
   } catch (e: any) {
+    console.error('[daily-program] TJK HTML kazıma hatası:', e?.message || e);
     warnings.push(`HTML scraper failed: ${e?.message || e}`);
   }
 
-  // (3) Demo fallback
-  return buildDemoPayload(warnings.join('; ') || undefined);
+  // (3) Last successful data (stale, with date) or (4) unavailable — never demo
+  return fallbackPayload(warnings);
 }

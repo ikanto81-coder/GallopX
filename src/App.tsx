@@ -172,6 +172,7 @@ export default function App() {
   const [dataSource, setDataSource] = useState<'tjk-api' | 'tjk-html' | 'demo' | string>('demo');
   const [apiNewsError, setApiNewsError] = useState<string | null>(null);
   const [apiMetaWarning, setApiMetaWarning] = useState<string | null>(null);
+  const [programStatus, setProgramStatus] = useState<'live' | 'stale' | 'unavailable'>('live');
   const [liveWeather, setLiveWeather] = useState<any>(null);
   const [systemErrors, setSystemErrors] = useState<any[]>([]);
 
@@ -309,6 +310,8 @@ export default function App() {
         setDataSource(source);
         setLiveApiConfigured(source !== 'demo');
         const warn = (rMeta && rMeta.warning) || (hMeta && hMeta.warning) || null;
+        const st = (rMeta && rMeta.status) || (hMeta && hMeta.status) || (source === 'unavailable' ? 'unavailable' : 'live');
+        setProgramStatus(st === 'stale' || st === 'unavailable' || source === 'unavailable' ? (st === 'stale' ? 'stale' : 'unavailable') : 'live');
         if (warn) {
           setApiMetaWarning(warn);
           setSystemErrors((prev) => [
@@ -329,6 +332,10 @@ export default function App() {
         }
       } catch (e) {
         console.error("Error loading data", e);
+        // Server unreachable: clean status only, never demo data.
+        setDataSource('demo');
+        setProgramStatus('unavailable');
+        setApiMetaWarning(null);
       } finally {
         setIsLoadingApi(false);
       }
@@ -1303,6 +1310,7 @@ export default function App() {
                       selectedRace={selectedRace || null}
                       dataSource={dataSource}
                       sourceWarning={apiMetaWarning}
+                      programStatus={programStatus}
                       onNavigateToHorse={(id) => {
                         setSelectedHorseId(id);
                         setActiveTab("profiles");

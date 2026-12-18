@@ -65,7 +65,7 @@ import {
   TURKEY_JOCKEYS,
   TURKEY_RACES,
 } from './src/data/internationalData.js';
-import { resolveDailyProgram, startDailyProgramPrewarm } from './src/lib/daily-program.js';
+import { resolveDailyProgram, startDailyProgramPrewarm, MSG_UNAVAILABLE } from './src/lib/daily-program.js';
 import { resolveTier, applyTierLimits, hasPremiumTools, hasFullRaceDetail, isAdFree, tierCountries, raceLockedForTier } from './src/lib/tier-access.js';
 import { raceInsights, optimizeAltili, altiliUnitPrice, harvilleTop3 } from './src/utils/premiumInsights.js';
 import premiumBacktestStats from './src/data/premium-backtest-stats.json';
@@ -595,7 +595,13 @@ async function startServer() {
   };
   
   // TJK_AUTH_KEY is optional — never block UX waiting for it.
-  // Priority for live/daily program: tjk-api (if key) → tjk-html scraper → demo.
+  // Priority for live/daily program: tjk-api (if key) → tjk-html scraper → last successful data → unavailable.
+  // Never demo/fake races. User-facing warning is always a clean message (no internal error details).
+  const programStatusMeta = (p: any) => ({
+    status: p?.status || (p?.source === 'unavailable' ? 'unavailable' : 'live'),
+    stale: !!p?.stale,
+    fetchedAt: p?.fetchedAt || null,
+  });
 
   apiRouter.get("/tjk/live", async (req, res) => {
     try {
@@ -605,6 +611,7 @@ async function startServer() {
         source: payload.source,
         warning: payload.warning,
         date: payload.date,
+        ...programStatusMeta(payload),
         data: {
           program: payload.data.program,
           races: payload.data.races,
@@ -616,11 +623,14 @@ async function startServer() {
         access: payload.access,
       });
     } catch (error: any) {
-      res.status(500).json({
+      console.error('[api/tjk/live] hata:', error?.message || error);
+      res.status(503).json({
         success: false,
-        source: 'demo',
-        warning: error.message,
-        error: "TJK verisi alınamadı: " + error.message,
+        source: 'unavailable',
+        status: 'unavailable',
+        warning: MSG_UNAVAILABLE,
+        error: MSG_UNAVAILABLE,
+        data: { program: [], races: [], horses: [], agf: null, results: null, hippodromes: [] },
       });
     }
   });
@@ -630,10 +640,12 @@ async function startServer() {
       const { payload } = await tieredProgram(req, res);
       return res.json(payload);
     } catch (error: any) {
-      res.status(500).json({
+      console.error('[api/data/daily-program] hata:', error?.message || error);
+      res.status(503).json({
         success: false,
-        source: 'demo',
-        warning: error.message,
+        source: 'unavailable',
+        status: 'unavailable',
+        warning: MSG_UNAVAILABLE,
         data: { program: [], races: [], horses: [], tracks: [] },
       });
     }
@@ -1183,19 +1195,22 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
         data: withRealHistory(payload.data.horses),
         meta: {
           source: payload.source,
-          liveApiConfigured: payload.source !== 'demo',
+          ...programStatusMeta(payload),
+          liveApiConfigured: payload.source !== 'demo' && payload.source !== 'unavailable',
           warning: payload.warning || null,
           results: payload.data.results || [],
           access: payload.access,
         },
       });
     } catch (e: any) {
+      console.error('[api/data/horses] hata:', e?.message || e);
       res.json({
-        data: STATIC_HORSES,
+        data: [],
         meta: {
-          source: 'demo',
+          source: 'unavailable',
+          status: 'unavailable',
           liveApiConfigured: false,
-          warning: e.message,
+          warning: MSG_UNAVAILABLE,
         },
       });
     }
@@ -1224,19 +1239,22 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
         data: payload.data.races,
         meta: {
           source: payload.source,
-          liveApiConfigured: payload.source !== 'demo',
+          ...programStatusMeta(payload),
+          liveApiConfigured: payload.source !== 'demo' && payload.source !== 'unavailable',
           warning: payload.warning || null,
           date: payload.date,
           access: payload.access,
         },
       });
     } catch (e: any) {
+      console.error('[api/data/races] hata:', e?.message || e);
       res.json({
-        data: STATIC_RACES,
+        data: [],
         meta: {
-          source: 'demo',
+          source: 'unavailable',
+          status: 'unavailable',
           liveApiConfigured: false,
-          warning: e.message,
+          warning: MSG_UNAVAILABLE,
         },
       });
     }
@@ -1247,12 +1265,13 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     // TR daily program remains the primary path via resolveDailyProgram.
     if (MVP_TURKEY_ONLY) {
       const daily = await tieredProgram(_req, res).then((x) => x.payload).catch(() => null);
-      const data = tracksFromProgram(daily?.data?.program, STATIC_HIPPODROMES, daily?.data?.races);
+      const data = !daily || daily.source === 'unavailable' ? [] : tracksFromProgram(daily?.data?.program, STATIC_HIPPODROMES, daily?.data?.races);
       return res.json({
         data,
         meta: {
-          source: daily?.source || 'demo',
-          liveApiConfigured: daily ? daily.source !== 'demo' : false,
+          ...programStatusMeta(daily),
+          source: daily?.source || 'unavailable',
+          liveApiConfigured: daily ? daily.source !== 'demo' && daily.source !== 'unavailable' : false,
           warning: daily?.warning || null,
           scope: 'turkey-only',
         },
@@ -1313,8 +1332,8 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     res.json({
       data: combinedTracks,
       meta: {
-        source: daily?.source || 'demo',
-        liveApiConfigured: daily ? daily.source !== 'demo' : false,
+        source: daily?.source || 'unavailable',
+        liveApiConfigured: daily ? daily.source !== 'demo' && daily.source !== 'unavailable' : false,
         warning: apiWarning || daily?.warning || null
       }
     });

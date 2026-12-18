@@ -543,6 +543,7 @@ export async function scrapeDailyProgram(date?: Date): Promise<DailyProgramResul
     }
 
     if (!tracksMeta.length) {
+      console.warn('[tjk-scraper] TJK program sayfasında hipodrom sekmesi bulunamadı (HTML yapısı değişmiş veya boş yanıt olabilir), tarih ' + dateStr);
       return {
         date: dateStr,
         tracks: [],
@@ -585,6 +586,9 @@ export async function scrapeDailyProgram(date?: Date): Promise<DailyProgramResul
     const totalRaces = tracks.reduce((n, t) => n + t.races.length, 0);
     if (!totalRaces) {
       warnings.push('TJK HTML: tracks found but no races/horses parsed');
+      console.warn(`[tjk-scraper] ${tracks.length} hipodrom bulundu ama hiç koşu/at ayrıştırılamadı (HTML yapısı değişmiş olabilir), tarih ${effectiveDate}`);
+    } else if (warnings.length) {
+      console.warn('[tjk-scraper] bazı hipodromlar alınamadı:', warnings.join('; '));
     }
 
     return {

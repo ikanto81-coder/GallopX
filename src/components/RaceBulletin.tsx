@@ -13,10 +13,12 @@ interface Props {
   selectedRace: Race | null;
   onNavigateToHorse: (id: string) => void;
   dataSource?: BulletinDataSource;
+  /** live | stale (last successful data shown) | unavailable */
+  programStatus?: 'live' | 'stale' | 'unavailable' | string;
   sourceWarning?: string | null;
 }
 
-export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse, dataSource = 'demo', sourceWarning }: Props) {
+export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse, dataSource = 'demo', sourceWarning, programStatus }: Props) {
   const { t, language } = useLanguage();
 
   const getFormaColor = (index: number) => {
@@ -79,24 +81,31 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
         </div>
         {(() => {
           const src = dataSource || 'demo';
-          const isDemo = src === 'demo';
+          const isUnavailable = programStatus === 'unavailable' || src === 'unavailable';
+          const isDemo = src === 'demo' && !isUnavailable;
           const isHtml = src === 'tjk-html';
-          const label = isDemo
+          const label = isUnavailable
+            ? language === 'en'
+              ? 'No data'
+              : language === 'es'
+                ? 'Sin datos'
+                : 'Veri yok'
+            : isDemo
             ? t('bulletin.sourceDemo')
             : isHtml
               ? t('bulletin.sourceHtml')
               : t('bulletin.sourceApi');
-          const color = isDemo
+          const color = isDemo || isUnavailable
             ? 'bg-amber-100 text-amber-800 border-amber-200'
             : 'bg-emerald-100 text-emerald-700 border-emerald-200';
-          const dot = isDemo ? 'bg-amber-500' : 'bg-emerald-500 animate-pulse';
+          const dot = isDemo || isUnavailable ? 'bg-amber-500' : 'bg-emerald-500 animate-pulse';
           return (
             <div className={`flex flex-col items-end gap-1`}>
               <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold border ${color}`}>
                 <div className={`w-2 h-2 rounded-full ${dot}`}></div>
                 {label}
               </div>
-              {sourceWarning ? (
+              {sourceWarning && programStatus !== 'stale' && programStatus !== 'unavailable' ? (
                 <span className="text-[10px] text-amber-600 max-w-[220px] text-right leading-tight">{sourceWarning}</span>
               ) : null}
             </div>
@@ -104,6 +113,20 @@ export function RaceBulletin({ horses, jockeys, selectedRace, onNavigateToHorse,
         })()}
       </div>
 
+      {(programStatus === 'unavailable' || programStatus === 'stale') && (
+        <div
+          role="status"
+          data-testid="program-status-banner"
+          className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800"
+        >
+          {sourceWarning ||
+            (language === 'en'
+              ? 'Race data is currently unavailable.'
+              : language === 'es'
+                ? 'Los datos de carreras no están disponibles en este momento.'
+                : 'Veri şu an alınamıyor.')}
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full block md:table text-sm text-left">
           <thead className="bg-[#124d77] text-white font-bold text-xs uppercase shadow-inner hidden md:table-header-group">
