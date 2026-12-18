@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowRight, Trophy, Brain, Orbit, Activity, ChevronRight, PlayCircle, Image as ImageIcon, Zap, ShieldCheck, Database, Globe, Cpu } from 'lucide-react';
 import { HowItWorks } from './HowItWorks';
+import { LandingUserGuide } from './LandingUserGuide';
 import { SimulationLegalNotice } from './SimulationLegalNotice';
 import { useLanguage } from '../context/LanguageContext';
 import { APP_IMAGES } from '../assets/images';
@@ -329,6 +330,9 @@ export function LandingPage({ onEnterApp }: Props) {
           </div>
         </div>
       </section>
+
+      {/* User Guide (how to use GallopX) */}
+      <LandingUserGuide />
 
       {/* Media & Content Upload Section (Placeholders) */}
       <section id="media" className="py-24 px-6">
