@@ -79,7 +79,8 @@ describe('optimizeAltili', () => {
 
 describe('backtest stats file is real measured data', () => {
   it('has sample/period/caveat', () => {
-    expect(stats.races).toBe(365); expect(stats.periodFrom).toBe('2026-09-13'); expect(stats.periodTo).toBe('2026-10-12');
+    expect(stats.races).toBe(117); expect(stats.periodFrom).toBe('2026-10-01'); expect(stats.periodTo).toBe('2026-10-12');
+    expect(stats.split.trainRaces).toBe(248); expect(stats.oddsType).toBe('closing'); expect(stats.top1WinPct).toBe(27.4);
     expect(stats.caveat).toMatch(/KAPANIŞ/); expect(stats.top1WinPct).toBeGreaterThan(0);
   });
 });

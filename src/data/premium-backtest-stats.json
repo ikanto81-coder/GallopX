@@ -1,109 +1,91 @@
 {
- "generatedAt": "2026-10-13T14:26:38.982Z",
+ "generatedBy": "scripts/backtest-holdout.ts",
  "source": "TJK GunlukYarisSonuclari (sonuç sayfaları)",
- "periodFrom": "2026-09-13",
+ "oddsType": "closing",
+ "split": {
+  "trainEnd": "2026-09-30",
+  "trainRaces": 248,
+  "testRaces": 117
+ },
+ "periodFrom": "2026-10-01",
  "periodTo": "2026-10-12",
- "races": 365,
- "horses": 4007,
- "raceDays": 28,
- "randomTop1Pct": 10,
- "top1WinPct": 29.6,
- "top1InTop3Pct": 62.7,
- "winnerInTop3PicksPct": 64.1,
- "winCalibration": [
-  {
-   "range": "0-10%",
-   "n": 2723,
-   "predictedPct": 4,
-   "actualPct": 4
-  },
-  {
-   "range": "10-20%",
-   "n": 817,
-   "predictedPct": 13.9,
-   "actualPct": 14.3
-  },
-  {
-   "range": "20-30%",
-   "n": 281,
-   "predictedPct": 24.2,
-   "actualPct": 24.2
-  },
-  {
-   "range": "30-50%",
-   "n": 152,
-   "predictedPct": 37,
-   "actualPct": 38.8
-  },
-  {
-   "range": "50-100%",
-   "n": 34,
-   "predictedPct": 57.2,
-   "actualPct": 35.3
-  }
- ],
- "top3Calibration": [
-  {
-   "range": "0-25%",
-   "n": 2293,
-   "predictedPct": 11.5,
-   "actualPct": 13.3
-  },
-  {
-   "range": "25-50%",
-   "n": 1052,
-   "predictedPct": 36.3,
-   "actualPct": 37.1
-  },
-  {
-   "range": "50-75%",
-   "n": 467,
-   "predictedPct": 60.6,
-   "actualPct": 52
-  },
-  {
-   "range": "75-100%",
-   "n": 195,
-   "predictedPct": 85.2,
-   "actualPct": 81.5
-  }
- ],
+ "races": 117,
+ "horses": 1181,
+ "raceDays": 12,
+ "randomTop1Pct": 11,
+ "top1Wins": 32,
+ "top1WinPct": 27.4,
+ "top1InTop3Pct": 62.4,
+ "winnerInTop3PicksPct": 65.8,
  "altiliOptimizer": {
   "20": {
-   "coupons": 39,
-   "hits": 1,
-   "hitRatePct": 2.6,
-   "avgModelHitProbPct": 0.59,
+   "coupons": 10,
+   "hits": 0,
+   "hitRatePct": 0,
+   "avgModelHitProbPct": 0.58,
    "avgTicketTL": 20
   },
   "100": {
-   "coupons": 39,
-   "hits": 1,
-   "hitRatePct": 2.6,
-   "avgModelHitProbPct": 2.02,
-   "avgTicketTL": 92.92
+   "coupons": 10,
+   "hits": 0,
+   "hitRatePct": 0,
+   "avgModelHitProbPct": 1.96,
+   "avgTicketTL": 90.38
   },
   "250": {
-   "coupons": 39,
-   "hits": 1,
-   "hitRatePct": 2.6,
-   "avgModelHitProbPct": 3.64,
-   "avgTicketTL": 235.28
+   "coupons": 10,
+   "hits": 0,
+   "hitRatePct": 0,
+   "avgModelHitProbPct": 3.62,
+   "avgTicketTL": 233.63
   },
   "500": {
-   "coupons": 39,
-   "hits": 1,
-   "hitRatePct": 2.6,
-   "avgModelHitProbPct": 5.49,
-   "avgTicketTL": 467.04
+   "coupons": 10,
+   "hits": 0,
+   "hitRatePct": 0,
+   "avgModelHitProbPct": 5.52,
+   "avgTicketTL": 453.75
   },
   "1000": {
-   "coupons": 39,
-   "hits": 2,
-   "hitRatePct": 5.1,
-   "avgModelHitProbPct": 8.07,
-   "avgTicketTL": 942.28
+   "coupons": 10,
+   "hits": 0,
+   "hitRatePct": 0,
+   "avgModelHitProbPct": 8.46,
+   "avgTicketTL": 918
   }
  },
- "caveat": "AGF/ganyan girdileri KAPANIŞ değerleridir (yarış öncesi sabah değerleri değil); bu, ölçülen isabeti olduğundan yüksek gösterir. Küçük örnek; geçmiş performans gelecek sonuçların göstergesi değildir."
+ "reference": {
+  "train": {
+   "from": "2026-09-13",
+   "to": "2026-09-30",
+   "races": 248,
+   "top1Wins": 78,
+   "top1WinPct": 31.5,
+   "top1InTop3Pct": 64.5,
+   "winnerInTop3PicksPct": 64.5,
+   "randomTop1Pct": 10.1
+  },
+  "allRaces": {
+   "from": "2026-09-13",
+   "to": "2026-10-12",
+   "races": 365,
+   "top1Wins": 110,
+   "top1WinPct": 30.1,
+   "top1InTop3Pct": 63.8,
+   "winnerInTop3PicksPct": 64.9,
+   "randomTop1Pct": 10.4
+  },
+  "legacyAllRacesIncludingNonRunners": {
+   "from": "2026-09-13",
+   "to": "2026-10-12",
+   "races": 365,
+   "top1Wins": 108,
+   "top1WinPct": 29.6,
+   "top1InTop3Pct": 63.3,
+   "winnerInTop3PicksPct": 65.2,
+   "randomTop1Pct": 10,
+   "note": "Eski arayüz oranı: tüm 365 koşu (eğitim dâhil), koşmayan atlar dâhil."
+  }
+ },
+ "caveat": "Yalnız ayrılmış test koşuları (eğitim günleri hariç). AGF/ganyan girdileri KAPANIŞ değerleridir (yarış öncesi değerler değil); bu, ölçülen isabeti olduğundan yüksek gösterir. Küçük örnek; geçmiş performans gelecek sonucu garanti etmez."
 }
