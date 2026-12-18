@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { ShieldAlert, AlertTriangle, Database, RefreshCw, X, FileCode2, Menu } from 'lucide-react';
-import axios from 'axios';
 import { auth } from '../lib/firebase';
 import { apiUrl } from '../lib/api';
 
@@ -20,8 +19,6 @@ export function AdminDashboard({ onClose, onLogout, systemErrors, onClearErrors 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
   // API State
-  const [hybridData, setHybridData] = useState<any>(null);
-  const [hybridLoading, setHybridLoading] = useState(false);
 
   const [tp, setTp] = useState<{ enabled: boolean; active: boolean; endsAt: string | null } | null>(null);
   const [tpEnd, setTpEnd] = useState('');
@@ -68,15 +65,6 @@ export function AdminDashboard({ onClose, onLogout, systemErrors, onClearErrors 
     return () => { cancelled = true; };
   }, [activeTab]);
 
-  useEffect(() => {
-    if (activeTab === 'api') {
-      setHybridLoading(true);
-      axios.get(`/api/hybrid-data/türkiye`)
-        .then(res => setHybridData(res.data))
-        .catch(err => console.error(err))
-        .finally(() => setHybridLoading(false));
-    }
-  }, [activeTab]);
 
   return (
     <div className="fixed inset-0 bg-gray-900/90 z-[60] flex items-center justify-center p-4 lg:p-12 backdrop-blur-md">
@@ -255,47 +243,6 @@ export function AdminDashboard({ onClose, onLogout, systemErrors, onClearErrors 
                 <div>
                   <h3 className="text-xl font-bold">{t('admin.api.title')}</h3>
                   <p className="text-sm mt-2 text-gray-500">{t('admin.api.desc')}</p>
-                </div>
-                
-                <div className="bg-gray-900 rounded-3xl border border-gray-800 p-6 shadow-sm text-white mt-4">
-                  <div className="flex items-center gap-2 mb-4">
-                    <div className="p-2 bg-indigo-500 rounded-xl text-white">
-                      <RefreshCw size={20} className={hybridLoading ? "animate-spin" : ""} />
-                    </div>
-                    <div>
-                      <h3 className="font-black text-white text-lg">Hibrit Veri Entegrasyonu</h3>
-                      <p className="text-xs font-bold text-indigo-400 uppercase tracking-widest">Scraping & Caching Proxy</p>
-                    </div>
-                  </div>
-
-                  {hybridData ? (
-                    <div className="mt-4 flex flex-col gap-4">
-                       <div className="bg-gray-800/50 rounded-xl p-3 border border-gray-700">
-                         <div className="flex justify-between items-center mb-1">
-                           <span className="text-[10px] font-bold text-gray-400 uppercase">Veri Sağlayıcı (Maliyet Optimize)</span>
-                           <RefreshCw size={14} className="text-yellow-400" />
-                         </div>
-                         <p className="text-sm font-black text-indigo-300 leading-tight">{hybridData.provider}</p>
-                       </div>
-                       
-                       <div className="bg-gray-800/50 rounded-xl p-3 border border-gray-700">
-                         <span className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">Son Senkronizasyon Logu</span>
-                         <p className="text-xs font-medium text-gray-300 font-mono leading-relaxed">
-                           {'> '} {hybridData.data?.message}<br/>
-                           {'> '} Önbellek Bellek TTL: 15 Gömülü Bekleme<br/>
-                           {'> '} Durum: <span className="text-emerald-400">{hybridData.data?.status}</span>
-                         </p>
-                       </div>
-
-                       <div className="flex gap-2">
-                          <span className="bg-yellow-500/20 text-yellow-500 text-xs px-2 py-1 rounded-md font-bold border border-yellow-500/30 flex items-center gap-1">
-                            <Database size={12} /> Redis Proxy Aktif
-                          </span>
-                       </div>
-                    </div>
-                  ) : (
-                    <p className="text-sm text-gray-500">Entegrasyon verisi bekleniyor...</p>
-                  )}
                 </div>
               </div>
             )}

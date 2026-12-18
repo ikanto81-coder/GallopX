@@ -447,38 +447,9 @@ export default function App() {
         return;
       }
 
-      // No program horses for this race — only then use demo generator (labeled)
-      const hippodrome = apiTracks.find((t) => t.id === race.hippodromeId);
-      if (!hippodrome) {
-        setCurrentHorses(apiHorses);
-        return;
-      }
-
-      setIsGeneratingHorses(true);
-      try {
-        const response = await axios.post("/api/generate-race-horses", {
-          raceId: race.id,
-          hippodromeName: hippodrome.name,
-          country: hippodrome.country,
-          raceName: race.name,
-          trackType: race.trackType,
-        });
-        if (response.data && response.data.horses) {
-          setCurrentHorses(response.data.horses);
-          if (response.data.source === 'demo' && dataSource !== 'demo') {
-            // Keep primary bulletin source, but race card is demo-filled
-            setApiMetaWarning(
-              response.data.warning ||
-                'Seçili koşu için program atı yok; demo kart gösteriliyor.',
-            );
-          }
-        }
-      } catch (err) {
-        console.log(`[Info] Using static horses due to fetch error.`);
-        setCurrentHorses(apiHorses);
-      } finally {
-        setIsGeneratingHorses(false);
-      }
+      // No program horses for this race — demo generator removed; show empty state
+      setCurrentHorses([]);
+      return;
     }
     loadRaceHorses();
   }, [selectedRaceId, apiRaces, apiTracks, apiHorses, dataSource]);

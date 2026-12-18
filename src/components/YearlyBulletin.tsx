@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { Calendar, Globe2, MapPin, Trophy, Navigation, Loader2, Info, X, Users, Crosshair } from 'lucide-react';
-import axios from 'axios';
 import { useLanguage } from '../context/LanguageContext';
 import { APP_IMAGES } from '../assets/images';
 
@@ -129,21 +128,8 @@ export function YearlyBulletin() {
   const handleInspectProgram = async (race: WorldwideRace) => {
     setSelectedRace(race);
     setFetchingHorses(true);
-    try {
-      const response = await axios.post('/api/generate-race-horses', {
-        raceId: race.id,
-        hippodromeName: race.hippodromeName,
-        country: race.country,
-        raceName: race.grade,
-        trackType: race.type === 'Atlı Araba' ? 'Kum' : 'Çim'
-      });
-      setRaceHorses(response.data.horses || []);
-    } catch (err) {
-      console.error("Failed to fetch horses for race", err);
-      setRaceHorses([]);
-    } finally {
-      setFetchingHorses(false);
-    }
+    setRaceHorses([]);
+    setFetchingHorses(false);
   };
 
   const filteredData = filterType === 'Hepsi' 

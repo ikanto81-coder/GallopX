@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Cloud, Droplets, Wind, MapPin, Users, Send, Database, RefreshCw, Zap, Server } from 'lucide-react';
-import { MVP_TURKEY_ONLY, DEFAULT_COUNTRY_LABEL } from '../lib/features';
 import { apiUrl } from '../lib/api';
 import { useLanguage } from '../context/LanguageContext';
 import { hippodromeL } from '../i18n/values';
@@ -18,7 +17,6 @@ export function TrackAndWeatherLive({ hippodromeId, hippodromeName, country, lat
   const { L, tv, language } = useLanguage();
   const [weather, setWeather] = useState<any>(null);
   const [crowdsource, setCrowdsource] = useState<any>(null);
-  const [hybridData, setHybridData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   
   const [newWhisper, setNewWhisper] = useState('');
@@ -32,14 +30,12 @@ export function TrackAndWeatherLive({ hippodromeId, hippodromeName, country, lat
     setLoading(true);
     try {
       const weatherUrl = apiUrl(lat && lng ? `/api/weather/${hippodromeId}?lat=${lat}&lng=${lng}` : `/api/weather/${hippodromeId}`);
-      const [wRes, cRes, hRes] = await Promise.all([
+      const [wRes, cRes] = await Promise.all([
         axios.get(weatherUrl).catch(() => ({ data: null })),
         axios.get(`/api/crowdsource/${hippodromeId}`).catch(() => ({ data: null })),
-        axios.get(`/api/hybrid-data/${MVP_TURKEY_ONLY ? DEFAULT_COUNTRY_LABEL : country}`).catch(() => ({ data: null }))
       ]);
       if (wRes.data) setWeather(wRes.data);
       if (cRes.data) setCrowdsource(cRes.data);
-      if (hRes.data) setHybridData(hRes.data);
     } catch (e) {
       console.error(e);
     } finally {

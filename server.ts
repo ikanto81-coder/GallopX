@@ -576,7 +576,7 @@ async function startServer() {
     ["/api/billing/checkout", "/api/billing/polar/checkout", "/api/billing/iyzico/checkout", "/api/billing/paytr/token"],
     limitCheckout,
   );
-  app.use(["/api/analyze-weather-horse", "/api/generate-race-horses"], limitAi);
+  app.use("/api/analyze-weather-horse", limitAi);
   app.use("/api/crowdsource", (req, res, next) => (req.method === "POST" ? limitUgc(req, res, next) : next()));
   app.use("/api", (req, res, next) => {
     // webhooks/notify have their own budget
@@ -1128,106 +1128,6 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     }
   });
 
-  apiRouter.post("/generate-race-horses", async (req, res) => {
-    const { raceId, hippodromeName, country, raceName, trackType } = req.body;
-    if (!raceId) return res.status(400).json({ error: "Missing raceId" });
-    if (typeof raceId !== "string" || raceId.length > 128) {
-      return res.status(400).json({ error: "Invalid raceId" });
-    }
-    {
-      const t = await resolveTier(req);
-      const dp = await resolveDailyProgram().catch(() => null);
-      if (dp && (dp.data.races || []).some((r: any) => r.id === raceId) && raceLockedForTier(dp, raceId, t.tier)) {
-        return res.status(403).json({ error: 'race_locked', tier: t.tier });
-      }
-    }
-
-    try {
-      if (memoryCache.has(raceId)) {
-         return res.json({ horses: memoryCache.get(raceId) });
-      }
-
-      const trHorses = ["Burgas", "Secret Power", "Vincitore", "Feroz", "Wardenclyffe", "Eğil Ateşi", "Anadolu Koparan", "Denso", "Madras", "Gülhatmi", "Oğlum Doruk", "Call To Victory", "Çaldıran", "Aegean Finale"];
-      const trJockeys = ["V. Abiş", "M. Çelik", "G. Kocakaya", "Ö. Yıldırım", "H. Karataş", "S. Boyraz", "A. Sözen", "E. Çizik", "M. Kaya"];
-      const trTrainers = ["İ. Bekiroğulları", "B. Ege", "S. Taşbek", "H. Yüzbaşı", "M. Kaya", "T. Türkmen", "S. Gürkan"];
-      
-      const enHorses = ["City Of Troy", "Auguste Rodin", "White Birch", "Los Angeles", "Kyprios", "Goliath", "Rebel's Romance", "Charyn", "Paddington", "Inspiral"];
-      const enJockeys = ["R. Moore", "W. Buick", "O. Murphy", "T. Marquand", "J. Doyle", "C. Soumillon"];
-      const enTrainers = ["A. O'Brien", "C. Appleby", "J. Gosden", "R. Varian", "W. Haggas"];
-
-      const horsePhotoIds = [
-        "1553284965-83fd3e82fa5a", 
-        "1599557434151-5bcf41e8c792", 
-        "1534067332219-543160e1dcb3", 
-        "1599557434057-a36a2818de7c", 
-        "1612444391696-6b2160b2eb34", 
-        "1592398502573-0498b368db55",
-        "1551884831-bfebd5a4b702",
-        "1598974357801-cbca100e65d3",
-        "1588610547000-845873919da0",
-        "1534073828943-f801091bb18c"
-      ];
-
-      const useTr = MVP_TURKEY_ONLY || country === 'Türkiye' || isTurkeyCountry(country);
-      const horsesToSelectFrom = useTr ? trHorses : enHorses;
-      const jockeysToSelectFrom = useTr ? trJockeys : enJockeys;
-      const trainersToSelectFrom = useTr ? trTrainers : enTrainers;
-
-      // Randomize array safely
-      const shuffledHorses = [...horsesToSelectFrom].sort(() => 0.5 - Math.random());
-      const shuffledJockeys = [...jockeysToSelectFrom].sort(() => 0.5 - Math.random());
-      const shuffledPhotos = [...horsePhotoIds].sort(() => 0.5 - Math.random());
-
-      const numHorses = 8 + Math.floor(Math.random() * 5); // 8 to 12 horses
-
-      const generatedHorses = Array.from({ length: Math.min(numHorses, shuffledHorses.length) }).map((_, i) => ({
-        id: `gen_${raceId}_${i}`,
-        name: shuffledHorses[i],
-        age: 3 + Math.floor(Math.random() * 4),
-        jockey: shuffledJockeys[i % shuffledJockeys.length],
-        trainer: trainersToSelectFrom[Math.floor(Math.random() * trainersToSelectFrom.length)],
-        weight: 54 + Math.floor(Math.random() * 6),
-        preferredTrack: ['good', 'soft', 'heavy', 'fast'][Math.floor(Math.random() * 4)],
-        preferredTrackType: trackType === 'Kum' ? 'Kum' : 'Çim',
-        imageUrl: shuffledHorses[i] === "Denso" 
-          ? "https://lh3.googleusercontent.com/d/1_QX7L6Q4V9JyyIR5wRAoJUBQPExBIIVy" 
-          : `https://images.unsplash.com/photo-${shuffledPhotos[i % shuffledPhotos.length]}?auto=format&fit=crop&q=80&w=1000`,
-        stats: { starts: 10 + Math.floor(Math.random() * 15), firsts: Math.floor(Math.random() * 6), seconds: Math.floor(Math.random() * 5), thirds: Math.floor(Math.random() * 4) },
-        condition: { fitness: 80 + Math.floor(Math.random() * 20), stamina: 80 + Math.floor(Math.random() * 20), injuryRisk: Math.floor(Math.random() * 10), muscleTone: "Sıkı" },
-        bettingHistory: { openingOdds: 2.0 + i, closingOdds: 1.5 + i, volume: "Yüksek", trend: Math.random() > 0.5 ? "Düşüyor" : "Yükseliyor" },
-        history: [
-          { date: "2026-05-10", position: 1 + Math.floor(Math.random() * 7), trackCondition: 'good', trackType: trackType, distance: 1600 }
-        ],
-        gallops: [
-          { date: "2026-05-18", distance: 1000, timeSeconds: 61 + Math.floor(Math.random() * 4), rating: 8 + Math.floor(Math.random() * 3) }
-        ]
-      }));
-
-      // AGF ve Canlı Oran entegrasyonu (gerçekçi dağılım)
-      let currentAgf = 100;
-      generatedHorses.forEach((h, index) => {
-          const share = index === generatedHorses.length - 1 ? currentAgf : Math.floor(currentAgf * (Math.random() * 0.4));
-          currentAgf -= share;
-          (h as any).agf = share;
-          (h as any).liveOdds = (100 / (share || 1)).toFixed(2);
-      });
-      
-      memoryCache.set(raceId, generatedHorses);
-      capMap(memoryCache, 1000);
-
-      // Simulate a small network delay to feel like "fetching live active horses"
-      await new Promise(r => setTimeout(r, 600));
-
-      res.json({
-        horses: generatedHorses,
-        source: 'demo',
-        warning: 'Üretilmiş demo at kartı — canlı TJK programı değil.',
-      });
-    } catch (e: any) {
-      console.error(e);
-      res.status(500).json({ error: "Failed to generate horses", source: 'demo' });
-    }
-  });
 
   // Program-backed data: browser/CDN may reuse 30s, then serve stale up to 60s while revalidating.
   const programCacheHeaders = (req: any, res: any, next: any) => {
@@ -1447,15 +1347,7 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       capMap(crowdsourceDB, 500);
     }
     
-    // Simulate some static initial data if empty
     const data = crowdsourceDB.get(hippodromeId)!;
-    if (Object.keys(data.conditionVotes).length === 0) {
-       data.conditionVotes = { 'Ağır': 1, 'Islak': 3, 'Çim Normal': 15, 'Kum Normal': 10 };
-       data.whispers.push({ 
-         id: '1', text: "Pist beklendiğinden daha ağır, iç kulvarlar su tutmuş durumda. Dış kulvar avantajlı.", 
-         upvotes: 45, timestamp: new Date().toISOString() 
-       });
-    }
     res.json(data);
   });
 
@@ -1495,57 +1387,6 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     res.json({ success: true, whisper: newWhisper });
   });
 
-  // 3. HYBRID DATA INTEGRATION (LOCAL TJK SCRAPING & CACHED GLOBAL API) - Cost $0
-  apiRouter.get("/hybrid-data/:country", async (req, res) => {
-     const { country } = req.params;
-     if (!country || country.length > 64) {
-        return res.status(400).json({ error: "Invalid country" });
-     }
-     const cacheKey = `hybrid_data_${country}`;
-     
-     if (memoryCache.has(cacheKey)) {
-        return res.json(memoryCache.get(cacheKey));
-     }
-
-     try {
-       // Simulate Web Scraping for Turkey (TJK) or hitting Free Tier APIs for Global
-       let provider = "";
-       let data = {};
-       
-       if (isTurkeyCountry(country) || country.toLowerCase() === 'türkiye' || country.toLowerCase() === 'turkey') {
-         provider = "TJK Web Scraper (BeautifulSoup/Playwright simulated)";
-         data = {
-            message: "TJK AGF ve anlık bülten verisi başarıyla scrape edildi.",
-            agfUpdates: { 'h_tr1': 45.2, 'h_tr1_2': 12.5 },
-            status: "success"
-         };
-       } else if (MVP_TURKEY_ONLY) {
-         return res.status(404).json({
-           error: "International hybrid data disabled — MVP is Turkey-only (change #9).",
-           scope: "turkey-only",
-         });
-       } else {
-         provider = "The Racing API / TPD API (Free Tier Cached)";
-         data = {
-            message: "Küresel API kullanılarak veriler çekildi ve Redis/Memory cache'e alındı. API kullanım kotası optimize edildi.",
-            oddsUpdates: { 'h_uk1': 1.15, 'h_fr1': 3.2 },
-            status: "success"
-         };
-       }
-       
-       const payload = { provider, data, timestamp: new Date().toISOString() };
-       // Cache heavily to prevent API limits
-       memoryCache.set(cacheKey, payload);
-       capMap(memoryCache, 1000);
-       
-       // Simulate network delay
-       await new Promise(resolve => setTimeout(resolve, 800));
-       
-       res.json(payload);
-     } catch (e) {
-       res.status(500).json({ error: "Failed to integrate hybrid data" });
-     }
-  });
 
   // --- Billing (Polar > iyzico > PayTR > Stripe) ---
   apiRouter.get("/billing/status", (_req, res) => {
