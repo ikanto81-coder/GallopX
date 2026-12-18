@@ -78,12 +78,30 @@ export function snapshotPath(dir: string, date: string) {
   return path.join(dir, `agf-${date}.json`);
 }
 
+// TUR 6: snapshots are written once per day and never change afterwards, but every /api/alerts poll
+// (each logged-in user, every 3 min) and each snapshot endpoint re-read and re-parsed the file.
+// Found snapshots are kept in memory for 60 s; "not found" is never cached, so the morning snapshot
+// is visible as soon as it is written.
+export const SNAPSHOT_CACHE_TTL_MS = 60_000;
+const snapshotCache = new Map<string, { at: number; snap: AgfSnapshot }>();
+let listCache: { at: number; dir: string; dates: string[] } | null = null;
+const fresh = (at: number, now: number) => now >= at && now - at < SNAPSHOT_CACHE_TTL_MS;
+
 export function readSnapshot(date: string): AgfSnapshot | null {
   const dir = snapshotDir();
   if (!dir) return null;
+  const key = dir + '|' + date;
+  const now = Date.now();
+  const hit = snapshotCache.get(key);
+  if (hit && fresh(hit.at, now)) return hit.snap;
   try {
-    return JSON.parse(fs.readFileSync(snapshotPath(dir, date), 'utf8'));
+    const snap = JSON.parse(fs.readFileSync(snapshotPath(dir, date), 'utf8')) as AgfSnapshot;
+    snapshotCache.delete(key);
+    snapshotCache.set(key, { at: now, snap });
+    while (snapshotCache.size > 60) snapshotCache.delete(snapshotCache.keys().next().value as string);
+    return snap;
   } catch {
+    snapshotCache.delete(key);
     return null;
   }
 }
@@ -91,12 +109,19 @@ export function readSnapshot(date: string): AgfSnapshot | null {
 export function listSnapshots(): string[] {
   const dir = snapshotDir();
   if (!dir) return [];
+  const now = Date.now();
+  if (listCache && listCache.dir === dir && fresh(listCache.at, now)) return [...listCache.dates];
   try {
-    return fs.readdirSync(dir).map((f) => f.match(/^agf-(\d{4}-\d{2}-\d{2})\.json$/)?.[1]).filter(Boolean).sort() as string[];
+    const dates = fs.readdirSync(dir).map((f) => f.match(/^agf-(\d{4}-\d{2}-\d{2})\.json$/)?.[1]).filter(Boolean).sort() as string[];
+    listCache = { at: now, dir, dates };
+    return [...dates];
   } catch {
     return [];
   }
 }
+
+/** Test helper. */
+export function __clearSnapshotCacheForTests(): void { snapshotCache.clear(); listCache = null; }
 
 /** Snapshot window: from 09:30 Istanbul until first race; we take one per day, first eligible tick. */
 export const SNAPSHOT_HOUR = 9;

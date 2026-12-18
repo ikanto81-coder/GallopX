@@ -76,17 +76,61 @@ export async function resolveTier(req: Request): Promise<TierInfo> {
   if (!id?.uid) return { tier: 'guest', plan: 'free' };
   // Allowlisted Google admin (verified email): full admin + Premium, keeps uid for per-user features.
   if (isAdminGoogleEmail(id.email, id.emailVerified)) return { tier: 'admin', plan: 'premium', uid: id.uid };
+  const stored = await readUserPlanFields(id.uid);
+  if (!stored.ok) return liftForTestPremium({ tier: 'free', plan: 'free', uid: id.uid });
+  const plan = resolveEffectivePlan(stored.subscriptionPlan, stored.subscriptionExpiresAt);
+  return liftForTestPremium({ tier: tierForPlan(plan), plan, uid: id.uid });
+}
+
+// ---------- Short-lived cache of users/{uid} plan fields (TUR 6) ----------
+// Every authenticated API request resolves the tier, and one app open makes several such requests
+// (horses, races, tracks, alerts, ...). Without a cache each of them reads users/{uid} from Firestore.
+// Only the stored plan fields are cached (60 s, per uid); the effective plan (expiry) and the
+// Test Premium switch are recomputed on every request, so time-based changes are never delayed.
+// Payment webhooks write Firestore directly (payment code untouched): a plan change made elsewhere
+// becomes visible within at most 60 s. Errors are never cached.
+export const TIER_PLAN_CACHE_TTL_MS = 60_000;
+const TIER_PLAN_CACHE_MAX = 20_000;
+type StoredPlan = { ok: true; subscriptionPlan: any; subscriptionExpiresAt: any } | { ok: false };
+const planCache = new Map<string, { at: number; subscriptionPlan: any; subscriptionExpiresAt: any }>();
+const planInflight = new Map<string, Promise<StoredPlan>>();
+
+async function readUserPlanFieldsUncached(uid: string): Promise<StoredPlan> {
   try {
     const app = await getFirebaseAdmin();
-    if (!app) return liftForTestPremium({ tier: 'free', plan: 'free', uid: id.uid });
+    if (!app) return { ok: false };
     const admin = await loadFirebaseAdmin();
-    const snap = await resolveFirestore(admin, app).collection('users').doc(id.uid).get();
+    const snap = await resolveFirestore(admin, app).collection('users').doc(uid).get();
     const d = snap.exists ? snap.data() || {} : {};
-    const plan = resolveEffectivePlan(d.subscriptionPlan, d.subscriptionExpiresAt);
-    return liftForTestPremium({ tier: tierForPlan(plan), plan, uid: id.uid });
+    return { ok: true, subscriptionPlan: d.subscriptionPlan, subscriptionExpiresAt: d.subscriptionExpiresAt };
   } catch {
-    return liftForTestPremium({ tier: 'free', plan: 'free', uid: id.uid });
+    return { ok: false };
   }
+}
+
+async function readUserPlanFields(uid: string): Promise<StoredPlan> {
+  const now = Date.now();
+  const hit = planCache.get(uid);
+  if (hit && now >= hit.at && now - hit.at < TIER_PLAN_CACHE_TTL_MS) {
+    return { ok: true, subscriptionPlan: hit.subscriptionPlan, subscriptionExpiresAt: hit.subscriptionExpiresAt };
+  }
+  const pending = planInflight.get(uid);
+  if (pending) return pending;
+  const p = readUserPlanFieldsUncached(uid).then((r) => {
+    if (r.ok) {
+      planCache.delete(uid);
+      planCache.set(uid, { at: Date.now(), subscriptionPlan: r.subscriptionPlan, subscriptionExpiresAt: r.subscriptionExpiresAt });
+      while (planCache.size > TIER_PLAN_CACHE_MAX) planCache.delete(planCache.keys().next().value as string);
+    }
+    return r;
+  }).finally(() => { planInflight.delete(uid); });
+  planInflight.set(uid, p);
+  return p;
+}
+
+/** Drop one user's cached plan (or all). */
+export function invalidateTierPlanCache(uid?: string): void {
+  if (uid) planCache.delete(uid); else planCache.clear();
 }
 
 const raceNoOf = (r: any) => {

@@ -274,6 +274,18 @@ function injectRouteSeo(html: string, pathname: string, base: string): string {
   return out;
 }
 
+// TUR 6: index.html was read from disk synchronously on every HTML page view (/, /index.html, SPA routes).
+// Keep it in memory for 60 s; a new deploy replaces the container, so the file never changes in place for long.
+let indexHtmlCache: { file: string; at: number; raw: string } | null = null;
+function readIndexHtmlCached(indexFile: string): string {
+  const now = Date.now();
+  const c = indexHtmlCache;
+  if (c && c.file === indexFile && now >= c.at && now - c.at < 60_000) return c.raw;
+  const raw = fs.readFileSync(indexFile, "utf8");
+  indexHtmlCache = { file: indexFile, at: now, raw };
+  return raw;
+}
+
 function sendInjectedIndex(
   res: import("express").Response,
   distPath: string,
@@ -282,7 +294,7 @@ function sendInjectedIndex(
   const indexFile = path.join(distPath, "index.html");
   const base = getPublicAppUrl();
   try {
-    const raw = fs.readFileSync(indexFile, "utf8");
+    const raw = readIndexHtmlCached(indexFile);
     let html = applyAppUrlPlaceholders(raw, base);
     html = injectRouteSeo(html, pathname, base);
     res.status(200).type("html").send(html);
@@ -1101,8 +1113,9 @@ async function startServer() {
     });
   });
 
-  // AI Generated Race Cards Cache
+  // Weather cache (Open-Meteo), 15 min TTL per hippodrome
   const memoryCache = new Map<string, any>();
+  const WEATHER_CACHE_TTL_MS = 15 * 60_000;
 
   // AI Analysis endpoint
   apiRouter.post("/analyze-weather-horse", safe(geminiLoginGate), limitGeminiPerUser, async (req, res) => {
@@ -1345,8 +1358,11 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     const { lat: queryLat, lng: queryLng } = req.query;
     
     const cacheKey = `weather_${hippodromeId}`;
-    if (memoryCache.has(cacheKey)) {
-      return res.json(memoryCache.get(cacheKey));
+    // TUR 6: the entry was kept forever (comment said 15 min), so weather never refreshed until restart.
+    const cachedWeather = memoryCache.get(cacheKey);
+    if (cachedWeather && Date.now() - cachedWeather.cachedAt < WEATHER_CACHE_TTL_MS) {
+      const { cachedAt: _cachedAt, ...weatherOut } = cachedWeather;
+      return res.json(weatherOut);
     }
 
     const track = STATIC_HIPPODROMES.find(t => t.id === hippodromeId) || HIPPODROMES.find(t => t.id === hippodromeId);
@@ -1375,7 +1391,8 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       };
       
       // Cache for 15 minutes (900 seconds)
-      memoryCache.set(cacheKey, payload);
+      memoryCache.set(cacheKey, { ...payload, cachedAt: Date.now() });
+      capMap(memoryCache, 500);
       res.json(payload);
     } catch (e) {
       console.error("[WeatherAPI] Error fetching weather:", e);

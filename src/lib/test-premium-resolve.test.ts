@@ -46,6 +46,8 @@ describe('resolveTier with Test Premium', () => {
     const after = await resolveTier(req('good'));
     expect(after.tier).toBe('free'); expect(after.testPremium).toBeUndefined();
     state.plan = 'standard';
+    // TUR 6: stored plan is cached 60 s per user; the changed plan is read again after the TTL.
+    vi.setSystemTime(new Date('2027-02-01T09:01:01.000Z'));
     expect((await resolveTier(req('good'))).tier).toBe('standard'); // back to the real plan
   });
   it('guests stay guest before and after endsAt', async () => {

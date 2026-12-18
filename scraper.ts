@@ -6,7 +6,33 @@ import { filterNewsItems } from './src/lib/news-filter.js';
 
 const parser = new Parser();
 
-export async function fetchNews(countryCode: string = 'tr') {
+// TUR 6: short in-memory cache. Every /api/data/news request used to fetch Google News RSS again;
+// logged-in users bypass the nginx microcache, so each of them hit Google. 5 min is fine for headlines.
+export const NEWS_CACHE_TTL_MS = 5 * 60_000;
+export const NEWS_EMPTY_CACHE_TTL_MS = 60_000; // failures/empty results cached briefly to avoid hammering Google
+const newsCache = new Map<string, { at: number; ttl: number; data: any[] }>();
+const newsInflight = new Map<string, Promise<any[]>>();
+
+export async function fetchNews(countryCode: string = 'tr'): Promise<any[]> {
+  if (MVP_TURKEY_ONLY) countryCode = DEFAULT_NEWS_COUNTRY;
+  const key = String(countryCode || 'tr').toLowerCase();
+  const hit = newsCache.get(key);
+  const now = Date.now();
+  if (hit && now >= hit.at && now - hit.at < hit.ttl) return hit.data;
+  const pending = newsInflight.get(key);
+  if (pending) return pending;
+  const p = fetchNewsUncached(key).then((data) => {
+    newsCache.set(key, { at: Date.now(), ttl: data.length ? NEWS_CACHE_TTL_MS : NEWS_EMPTY_CACHE_TTL_MS, data });
+    return data;
+  }).finally(() => { newsInflight.delete(key); });
+  newsInflight.set(key, p);
+  return p;
+}
+
+/** Test helper. */
+export function __clearNewsCacheForTests(): void { newsCache.clear(); newsInflight.clear(); }
+
+async function fetchNewsUncached(countryCode: string): Promise<any[]> {
   try {
     if (MVP_TURKEY_ONLY) countryCode = DEFAULT_NEWS_COUNTRY;
     let query = 'at yarışı';
