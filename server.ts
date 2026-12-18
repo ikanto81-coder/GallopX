@@ -26,14 +26,19 @@ import {
   getPaytrStatus,
   paytrTestMode,
   amountKurusForPlan,
-  encodeMerchantOid,
-  decodeMerchantOid,
   buildUserBasket,
   createPaytrTokenHash,
   verifyPaytrNotifyHash,
   resolveClientIp,
   planLabelTr,
 } from './src/lib/paytr-billing.js';
+import {
+  PaytrOrderStore,
+  paytrOrdersFile,
+  generateMerchantOid,
+  processPaytrNotification,
+} from './src/lib/paytr-orders.js';
+import { invalidateTierPlanCache } from './src/lib/tier-access.js';
 import {
   polarConfigured,
   getPolarStatus,
@@ -1494,12 +1499,49 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
     });
   });
 
+  // TUR 7: PayTR identity comes only from a verified Firebase ID token or admin session (never from request body).
+  async function resolvePaytrIdentity(req: any): Promise<{ uid: string; email?: string | null } | null> {
+    const authHeader = req.headers.authorization || "";
+    const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    let identity: { uid: string; email?: string | null } | null = null;
+    if (idToken) {
+      identity = await verifyFirebaseIdToken(idToken);
+    }
+    if (!identity?.uid) {
+      const session = readAdminSession(req);
+      if (session?.email) {
+        identity = { uid: `admin:${session.email}`, email: session.email };
+      }
+    }
+    return identity?.uid ? identity : null;
+  }
+
+  const paytrOrders = new PaytrOrderStore(paytrOrdersFile());
+
   // --- Pre-registration mode: SALES_ENABLED!=true closes every checkout endpoint ---
   const preorders = new PreorderStore(preorderFile());
   const salesGate = (_req: any, res: any, next: any) => {
     if (salesEnabled()) return next();
     return res.status(403).json({ ok: false, error: "sales_closed", preorder: true, message: "Satışlar geçici olarak kapalı. Ön kayıt yapabilirsiniz." });
   };
+  // TUR 7: PayTR payment request requires login first, so guests get 401 even while sales are closed.
+  apiRouter.post("/billing/paytr/token", async (req: any, _res: any, next: any) => {
+    try {
+      const identity = await resolvePaytrIdentity(req);
+      if (!identity) {
+        return _res.status(401).json({
+          ok: false,
+          error: "login_required",
+          message:
+            "Ödeme için giriş yapmanız gerekiyor. Google ile veya yönetici hesabıyla oturum açın.",
+        });
+      }
+      req.paytrIdentity = identity;
+      return next();
+    } catch (e) {
+      return next(e);
+    }
+  });
   apiRouter.post(["/billing/checkout", "/billing/polar/checkout", "/billing/iyzico/checkout", "/billing/paytr/token"], salesGate);
 
   apiRouter.post("/preorder/register", async (req, res) => {
@@ -2036,25 +2078,9 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
 
   apiRouter.post("/billing/paytr/token", async (req, res) => {
     try {
-      const authHeader = req.headers.authorization || "";
-      const idToken = authHeader.startsWith("Bearer ")
-        ? authHeader.slice(7).trim()
-        : "";
-
-      // Firebase Bearer OR admin cookie session (gallopx_admin)
-      let identity: { uid: string; email?: string | null } | null = null;
-      if (idToken) {
-        identity = await verifyFirebaseIdToken(idToken);
-      }
-      if (!identity?.uid) {
-        const session = readAdminSession(req);
-        if (session?.email) {
-          identity = {
-            uid: `admin:${session.email}`,
-            email: session.email,
-          };
-        }
-      }
+      // Firebase Bearer OR admin cookie session (gallopx_admin); resolved by the login gate above.
+      const identity: { uid: string; email?: string | null } | null =
+        (req as any).paytrIdentity || (await resolvePaytrIdentity(req));
       if (!identity?.uid) {
         return res.status(401).json({
           ok: false,
@@ -2088,7 +2114,9 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
       const testMode = paytrTestMode();
       const amount = amountKurusForPlan(planRaw);
       const paymentAmount = String(amount);
-      const merchantOid = encodeMerchantOid(identity.uid, planRaw);
+      // TUR 7: random alphanumeric merchant_oid; the order (uid, plan, amount) is stored and looked up 1:1 by the webhook.
+      const merchantOid = generateMerchantOid();
+      paytrOrders.create({ merchantOid, uid: identity.uid, email: identity.email, plan: planRaw, amountKurus: amount });
       const email = identity.email || `${identity.uid}@users.gallopx.local`;
       const userIp = resolveClientIp(req as any);
       const userBasket = buildUserBasket(planRaw, amount);
@@ -2214,40 +2242,25 @@ Bana kısa, çarpıcı ve gerçekçi bir yorum ile birlikte (0-100 arası) bir t
         return res.status(400).type("text/plain").send("BAD HASH");
       }
 
-      if (status === "success") {
-        const decoded = decodeMerchantOid(merchantOid);
-        if (decoded) {
-          const claim = await claimBillingEvent(merchantOid, {
-            uid: decoded.uid,
-            plan: decoded.plan,
-            provider: "paytr",
-            amount: totalAmount,
-          });
-          if (claim === "duplicate") {
-            console.log(
-              `[billing/paytr/notify] duplicate oid=${merchantOid} — OK without re-upgrade`,
-            );
-          } else {
-            const result = await updateUserPlanInFirestore(decoded.uid, decoded.plan);
-            console.log(
-              `[billing/paytr/notify] success oid=${merchantOid} uid=${decoded.uid} plan=${decoded.plan} result=${result} claim=${claim} amount=${totalAmount}`,
-            );
-          }
-        } else {
-          console.warn(
-            "[billing/paytr/notify] success but could not decode merchant_oid:",
-            merchantOid,
-          );
-        }
-      } else {
-        console.log(`[billing/paytr/notify] non-success status=${status} oid=${merchantOid}`);
+      // TUR 7: 1:1 order lookup by merchant_oid, amount check, already_activated guard, plan cache invalidation.
+      const outcome = await processPaytrNotification(
+        paytrOrders,
+        { merchantOid, status, totalAmount },
+        {
+          grant: (uid, plan) => updateUserPlanInFirestore(uid, plan as any),
+          invalidatePlanCache: (uid) => invalidateTierPlanCache(uid),
+        },
+      );
+      if (outcome === "grant_failed") {
+        // Not OK: PayTR retries the notification later.
+        return res.status(500).type("text/plain").send("GRANT FAILED");
       }
 
       return res.status(200).type("text/plain").send("OK");
     } catch (e: any) {
       console.error("[billing/paytr/notify] error:", e);
-      // Still OK so PayTR does not retry forever on our bugs; log for ops
-      return res.status(200).type("text/plain").send("OK");
+      // TUR 7: not OK, so PayTR retries instead of the payment being silently lost.
+      return res.status(500).type("text/plain").send("ERROR");
     }
   });
 
